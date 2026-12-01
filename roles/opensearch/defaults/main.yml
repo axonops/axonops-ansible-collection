@@ -5,7 +5,7 @@
 
 # --- Version and Installation -----------------------------------------------
 
-opensearch_version: "3.8.0"
+opensearch_version: "3.9.0"
 opensearch_download_url: "https://artifacts.opensearch.org/releases/bundle/opensearch"
 
 # Architecture of the OpenSearch bundle to download. Derived from the host's
@@ -40,6 +40,10 @@ opensearch_bootstrap_memory_lock: true
 # --- JVM Configuration ------------------------------------------------------
 
 opensearch_heap_size: "1g"
+
+# Add -XX:-UseBASE64Intrinsics to jvm.options to mitigate CVE-2026-114938.
+# Set to false to opt out.
+opensearch_jvm_disable_base64_intrinsics: true
 
 # Custom temp directory (useful when /tmp is mounted noexec, e.g. CIS-hardened
 # builds and Amazon Linux 2023). Used for both -Djava.io.tmpdir and the
