@@ -78,6 +78,8 @@ options:
         description:
             - Maximum number of adaptive repair segments in flight across the cluster at the same time.
             - Set to -1 (the default) to let AxonOps auto-calculate based on cluster topology.
+            - Any value below 1 is treated as -1. Values above 1024 are capped at 1024.
+            - Requires axon-server 2.1.0 or later.
         required: false
         type: int
     repairaheadofschedule:
@@ -85,6 +87,7 @@ options:
             - Allow tables that are ahead of schedule to use spare repair slots when cluster health is green.
             - Should normally be left disabled. Enable only to make repairs run faster than strictly needed.
             - The default is false.
+            - Requires axon-server 2.1.0 or later.
         required: false
         type: bool
     excludedtables:
@@ -108,6 +111,7 @@ options:
     segmenttargetsizemb:
         description:
             - The target size in MB for each segment.
+            - The valid range is 16 to 10240.
             - The default is 1024.
         required: false
         type: int
@@ -174,6 +178,19 @@ from ansible_collections.axonops.axonops.plugins.module_utils.axonops_utils impo
     dicts_are_different, get_axonops_instance
 
 
+MAX_CONCURRENT_SEGMENTS_AUTO = -1
+MAX_CONCURRENT_SEGMENTS_CAP = 1024
+
+
+def normalise_max_concurrent_segments(value: int) -> int:
+    """
+    Return the value axon-server stores, so the comparison with the current settings is idempotent
+    """
+    if value < 1:
+        return MAX_CONCURRENT_SEGMENTS_AUTO
+    return min(value, MAX_CONCURRENT_SEGMENTS_CAP)
+
+
 def run_module():
     module_args = make_module_args({
         'active': {'type': 'bool', 'default': True},
@@ -214,7 +231,7 @@ def run_module():
 
     missing = [k for k in ('MaxConcurrentSegments', 'RepairAheadOfSchedule') if k not in saas_settings]
     if missing:
-        module.fail_json(msg=f"axon-server >= 2.0.41 required (missing {', '.join(missing)})", **result)
+        module.fail_json(msg=f"axon-server >= 2.1.0 required (missing {', '.join(missing)})", **result)
 
     current_setting = {
         'active': saas_settings['Active'],
@@ -234,7 +251,7 @@ def run_module():
         'excludedtables': module.params['excludedtables'],
         'filter_twcs': module.params['filter_twcs'],
         'gc_grace': module.params['gc_grace'],
-        'maxconcurrentsegments': module.params['maxconcurrentsegments'],
+        'maxconcurrentsegments': normalise_max_concurrent_segments(module.params['maxconcurrentsegments']),
         'maxsegmentspertable': module.params['maxsegmentspertable'],
         'repairaheadofschedule': module.params['repairaheadofschedule'],
         'segmentretries': module.params['segmentretries'],

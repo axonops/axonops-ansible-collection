@@ -205,12 +205,12 @@ Manages **Adaptive Repair** in AxonOps.
 * `--maxsegmentspertable` Max Segments Per Table.
 * `--segmenttargetsizemb` Segment Target Size in MB.
 * `--segmenttimeout` Timeout per segment, e.g. `3h`.
-* `--maxconcurrentsegments` Maximum number of repair segments running at once across the cluster. `-1` calculates it
-  from the cluster topology.
+* `--maxconcurrentsegments` Maximum number of repair segments running at once across the cluster, up to `1024`. `-1`
+  calculates it from the cluster topology.
 * `--repairaheadofschedule` Let tables that are ahead of schedule use spare repair slots (`true`/`false`). Normally
   leave disabled.
 
-The `--maxconcurrentsegments` and `--repairaheadofschedule` options require axon-server 2.0.41 or later.
+The `--maxconcurrentsegments` and `--repairaheadofschedule` options require axon-server 2.1.0 or later.
 
 #### Examples:
 

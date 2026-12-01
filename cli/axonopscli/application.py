@@ -84,7 +84,7 @@ class Application:
 
         adaptive_repair_parser.add_argument('--maxconcurrentsegments', type=int, required=False,
                                             help='Max repair segments running at once across the cluster. '
-                                                 '-1 calculates it from the cluster topology')
+                                                 '-1 calculates it from the cluster topology, maximum 1024')
 
         adaptive_repair_parser.add_argument('--repairaheadofschedule', type=str.lower, required=False,
                                             choices=['true', 'false'],

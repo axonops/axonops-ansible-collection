@@ -89,7 +89,7 @@ Thresholds are starting points calibrated for typical production workloads. Re-e
 
 ## Adaptive Repair
 
-> **Requires axon-server ≥ 2.0.41.**
+> **Requires axon-server ≥ 2.1.0.**
 
 Configure Adaptive Repair via the `adaptive_repair` variable:
 
@@ -107,13 +107,15 @@ adaptive_repair:
   excludedtables: []
 ```
 
+A key that is left out is set to its default on every run.
+
 | Variable | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | bool | `true` | Enable or disable Adaptive Repair |
 | `gc_grace` | int | `86400` | Skip tables whose `gc_grace_seconds` is below this value |
-| `maxconcurrentsegments` | int | `-1` | Max repair segments in flight across the cluster. `-1` = auto-calculated from cluster topology |
+| `maxconcurrentsegments` | int | `-1` | Max repair segments in flight across the cluster, up to `1024`. `-1` = auto-calculated from cluster topology |
 | `repairaheadofschedule` | bool | `false` | Allow tables ahead of schedule to use spare slots when cluster health is green |
-| `segmenttargetsizemb` | int | `1024` | Target segment size in MB |
+| `segmenttargetsizemb` | int | `1024` | Target segment size in MB, from `16` to `10240` |
 | `segmentretries` | int | `3` | Max retries before failing a segment |
 | `segmenttimeout` | str | `2h` | Timeout per segment |
 | `maxsegmentspertable` | int | `0` | Max segments per table (0 = let AxonOps decide) |
