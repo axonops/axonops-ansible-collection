@@ -61,6 +61,20 @@
       notify:
         - restart axon-dash
 
+- name: Gather installed packages for the axon-dash compatibility check
+  ansible.builtin.package_facts:
+    manager: auto
+  when: axon_dash_state != 'absent'
+
+- name: Check axon-server compatibility
+  ansible.builtin.include_tasks: dash_compat.yml
+  vars:
+    _dash_compat_server_version: >-
+      {{ (ansible_facts.packages['axon-server'] | default([{'version': axon_server_version | default('')}]))[0].version
+         | split('-') | first }}
+    _dash_compat_dash_version: "{{ (ansible_facts.packages['axon-dash'] | default([{'version': ''}]))[0].version | split('-') | first }}"
+  when: axon_dash_state != 'absent'
+
 - name: "Configure dashboard"
   ansible.builtin.template:
     src: axon-dash.yml.j2

@@ -1,7 +1,7 @@
 ---
 axon_server_state: present
 axon_server_hum: false
-axon_server_version: latest
+axon_server_version: "2.1.0"
 
 # If you're setting up on-premises AxonOps you will need a License Key
 #axon_server_license_key: xxx

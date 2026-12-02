@@ -142,16 +142,12 @@ def run_module():
                 'uuid': logcollector_api_output['uuid'],
                 'present': True,
                 'name': logcollector_api_output['name'],
-                'interval': logcollector_api_output['interval'],
-                'timeout': logcollector_api_output['timeout'],
                 'filename': logcollector_api_output['filename'],
-                'dateFormat': logcollector_api_output['dateFormat'],
-                'infoRegex': logcollector_api_output['infoRegex'],
-                'warningRegex': logcollector_api_output['warningRegex'],
-                'errorRegex': logcollector_api_output['errorRegex'],
-                'debugRegex': logcollector_api_output['debugRegex'],
-                'readonly': logcollector_api_output['readonly'],
             }
+            # the API may omit optional fields on existing collectors
+            for key in ('interval', 'timeout', 'dateFormat', 'infoRegex', 'warningRegex',
+                        'errorRegex', 'debugRegex', 'readonly'):
+                current_logcollector[key] = logcollector_api_output.get(key, module_args[key]['default'])
 
         else:
             logcollectors.append(logcollector_api_output)

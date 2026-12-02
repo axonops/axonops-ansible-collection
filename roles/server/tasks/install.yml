@@ -4,6 +4,7 @@
     axon_server_versioned_package: "axon-server={{ axon_server_version }}"
   when:
     - ansible_os_family == 'Debian'
+    - axon_server_state == 'present'
     - axon_server_version is defined
     - axon_server_version != 'latest'
 
@@ -12,14 +13,16 @@
     axon_server_versioned_package: "axon-server-{{ axon_server_version }}"
   when:
     - ansible_os_family == 'RedHat'
+    - axon_server_state == 'present'
     - axon_server_version is defined
     - axon_server_version != 'latest'
 
+# dnf only removes the exact version named, so the version is left out when removing
 - name: Set package name without version (for latest)
   ansible.builtin.set_fact:
     axon_server_versioned_package: "axon-server"
   when:
-    - axon_server_version is not defined or axon_server_version == 'latest'
+    - axon_server_version is not defined or axon_server_version == 'latest' or axon_server_state != 'present'
 
 - name: Ensure Axon server is installed.
   when: ansible_os_family == "Debian"

@@ -1,0 +1,18 @@
+---
+# axon-server >= 2.1.0 requires axon-dash >= 2.1.0.
+# An empty or non-numeric version (such as "latest") is unknown and is not compared.
+- name: Check that axon-dash is compatible with axon-server
+  ansible.builtin.assert:
+    that:
+      - _dash_compat_dash_version is version('2.1.0', '>=')
+    fail_msg: >-
+      axon-server {{ _dash_compat_server_version }} requires axon-dash 2.1.0 or later
+      (found {{ _dash_compat_dash_version }}). Set axon_dash_version to 2.1.0 or later,
+      set axon_dash_state to latest, upgrade axon-dash first, or pin axon_server_version
+      below 2.1.0.
+  when:
+    - _dash_compat_server_version is match('^[0-9]+(\.[0-9]+)+$')
+    - _dash_compat_dash_version is match('^[0-9]+(\.[0-9]+)+$')
+    - _dash_compat_server_version is version('2.1.0', '>=')
+
+# code: language=ansible

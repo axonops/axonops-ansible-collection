@@ -453,25 +453,27 @@ This allows you to enable or disable adaptive repair settings for your cluster.
 
 #### List of Parameters
 
-| Parameter             | Description                                                                      | Type    | Default |
-|-----------------------|----------------------------------------------------------------------------------|---------|---------|
-| `enabled`             | Enable or disable adaptive repair                                                | boolean | `true`  |
-| `excludedtables`      | List of tables to exclude from adaptive repair.                                  | List    | `[]`    |
-| `gc_grace`            | Set the GC grace period.                                                         | integer | `86400` |
-| `maxsegmentspertable` | Set the maximum number of segments per table to repair in a single repair cycle. | integer | `0`     |
-| `segmentretries`      | Set the number of retries for each segment in case of failure.                   | integer | `3`     |
-| `segmenttargetsizemb` | Set the target size in MB for each segment repaired at time (`0` lets AxonOps decide). | integer | `0`     |
-| `filter_twcs`         | Ignore TWCS tables.                                                              | boolean | `true`  |
-| `segmenttimeout`      | Set the timeout in seconds for each segment repair operation.                    | String  | `2h`    |
-| `tableparallelism`    | Set the number of tables processed in parallel.                                  | integer | `10`    |
-| `cluster_type`        | Override the role-level `cluster_type` for this task only.                      | String  | (unset) |
-| `auth_token`          | Override the role-level `auth_token` for this task only.                        | String  | (unset) |
-| `api_token`           | Override the role-level `api_token` for this task only.                         | String  | (unset) |
-| `username`            | Override the role-level `username` for this task only.                          | String  | (unset) |
-| `password`            | Override the role-level `password` for this task only.                          | String  | (unset) |
+| Parameter               | Description                                                                                                                                | Type    | Default |
+|-------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|---------|---------|
+| `enabled`               | Enable or disable adaptive repair                                                                                                          | boolean | `true`  |
+| `excludedtables`        | List of tables to exclude from adaptive repair.                                                                                            | List    | `[]`    |
+| `gc_grace`              | Set the GC grace period.                                                                                                                   | integer | `86400` |
+| `maxsegmentspertable`   | Set the maximum number of segments per table to repair in a single repair cycle.                                                           | integer | `0`     |
+| `segmentretries`        | Set the number of retries for each segment in case of failure.                                                                             | integer | `3`     |
+| `segmenttargetsizemb`   | Set the target size in MB for each segment repaired at a time, from `16` to `10240`.                                                       | integer | `1024`  |
+| `filter_twcs`           | Ignore TWCS tables.                                                                                                                        | boolean | `true`  |
+| `segmenttimeout`        | Set the timeout in seconds for each segment repair operation.                                                                              | String  | `2h`    |
+| `maxconcurrentsegments` | Maximum number of repair segments running at the same time across the cluster, up to `1024`. `-1` calculates it from the cluster topology. | integer | `-1`    |
+| `repairaheadofschedule` | Let tables that are ahead of schedule use spare repair slots while cluster health is green. Normally leave disabled.                       | boolean | `false` |
+| `cluster_type`          | Override the role-level `cluster_type` for this task only.                                                                                 | String  | (unset) |
+| `auth_token`            | Override the role-level `auth_token` for this task only.                                                                                   | String  | (unset) |
+| `api_token`             | Override the role-level `api_token` for this task only.                                                                                    | String  | (unset) |
+| `username`              | Override the role-level `username` for this task only.                                                                                     | String  | (unset) |
+| `password`              | Override the role-level `password` for this task only.                                                                                     | String  | (unset) |
 
-See [Authentication & Settings](#authentication--settings) for how these fall back to role variables and then
-environment variables when left unset.
+Repair settings that are left out are set to their default on every run. `cluster_type` and the authentication settings
+fall back to role variables and then environment variables instead, see
+[Authentication & Settings](#authentication--settings).
 
 #### Enable Adaptive Repair
 
@@ -523,19 +525,21 @@ The default is `86400` seconds (1 day).
     - role: axonops.axonops.configurations
 ```
 
-#### Set Table Parallelism
+#### Set Max Concurrent Segments
 
-It is suggested to keep this value at least as the number of table in the cluster.
+Set this to a value that fits the capacity of the cluster. Leave it unset (or `-1`) to let AxonOps calculate it from
+the cluster topology. It replaces `tableparallelism`, which is no longer supported. Requires axon-server 2.1.0 or later.
+Values below 1 are treated as `-1` and values above `1024` are capped at `1024`.
 
 ```yaml
-- name: Set Table Parallelism for Adaptive Repair
+- name: Set Max Concurrent Segments for Adaptive Repair
   hosts: localhost
   vars:
     org: mycompany
     cluster: production-cluster
     adaptive_repair:
       enabled: true
-      tableparallelism: 100
+      maxconcurrentsegments: 8
 
   roles:
     - role: axonops.axonops.configurations

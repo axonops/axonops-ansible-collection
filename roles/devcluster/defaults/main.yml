@@ -10,7 +10,7 @@ devcluster_opensearch_version: "3.9.0"
 devcluster_opensearch_java_opts: "-Xms512m -Xmx512m"
 
 # --- AxonOps server ----------------------------------------------------------
-devcluster_axon_server_version: "latest"
+devcluster_axon_server_version: "2.1.0"
 
 # --- AxonOps dash ------------------------------------------------------------
 devcluster_axon_dash_version: "latest"

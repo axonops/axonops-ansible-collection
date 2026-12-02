@@ -35,7 +35,7 @@ The stack runs OpenSearch (metrics backend), axon-server, axon-dash, and one to 
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `devcluster_axon_server_version` | `latest` | Image tag for `axon-server`. Pin to a specific version (e.g. `1.0.42`) to prevent unexpected upgrades when `devcluster_pull_policy: always`. |
+| `devcluster_axon_server_version` | `2.1.0` | Image tag for `axon-server`. A pinned version prevents unexpected upgrades when `devcluster_pull_policy: always`. |
 
 ### AxonOps Dash
 

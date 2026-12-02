@@ -260,7 +260,7 @@ def run_module():
             elements = {key: value for key, value in elements_matches}
 
             for key, value in elements.items():
-                old_alert_expr[key] = value.replace('|',',')
+                old_alert_expr[key] = re.sub(r'\\(["\\])', r'\1', value.replace('|', ','))
 
         else:
             module.fail_json(msg=r'pattern not found for expr ' + old_alert['expr'])
@@ -360,7 +360,8 @@ def run_module():
 
     # create the event string for expr
     events_string = "events{{{message_str}{level_str}{source_str}{type_str}}}".format(
-        message_str=",message=\"{}\"".format(module.params['content']) if module.params['content'] else '',
+        message_str=",message=\"{}\"".format(
+            module.params['content'].replace('\\', '\\\\').replace('"', '\\"')) if module.params['content'] else '',
         level_str=",level=\"{}\"".format(module.params['level'].replace(',', '|')) if module.params['level'] else '',
         source_str=",source=\"{}\"".format(
             module.params['source'].replace(',', '|')) if module.params['source'] else '',
