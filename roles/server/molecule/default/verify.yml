@@ -12,15 +12,25 @@
         axon_server_config_text: "{{ axon_server_config.content | b64decode }}"
 
     - name: Assert Reports v2 axon_reporting_url is templated and legacy axon_dash_url is not
-      # converge installs axon_server_version=latest, which resolves to a real
-      # version >= 2.0.39, so the new-syntax branch must be selected.
+      # The default axon_server_version is >= 2.0.39, so the new-syntax branch
+      # must be selected.
       ansible.builtin.assert:
         that:
           - "'axon_reporting_url:' in axon_server_config_text"
           - "'axon_dash_url:' not in axon_server_config_text"
         fail_msg: >-
           Expected axon_reporting_url (Reports v2), not legacy axon_dash_url, for
-          axon_server_version=latest.
+          the default axon_server_version.
+
+    - name: Gather installed package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Assert the default axon-server version is installed
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages['axon-server'][0].version is match('2\.1\.0(-|$)')
+        fail_msg: "Expected axon-server 2.1.0 to be installed by default."
 
     - name: Assert LDAP port is rendered as an integer
       ansible.builtin.assert:
@@ -48,3 +58,35 @@
           ansible.builtin.assert:
             that:
               - "'must be an integer between 1 and 65535' in ansible_failed_result.msg"
+
+    - name: Check that an incompatible axon-dash is rejected
+      block:
+        - name: Run the compatibility check with axon-dash 2.0.40  # noqa: var-naming[no-role-prefix]
+          ansible.builtin.include_role:
+            name: server
+            tasks_from: dash_compat.yml
+          vars:
+            _dash_compat_server_version: "2.1.0"
+            _dash_compat_dash_version: "2.0.40"
+
+        - name: Fail if the incompatible axon-dash was accepted
+          ansible.builtin.fail:
+            msg: "dash_compat.yml accepted axon-dash 2.0.40."
+      rescue:
+        - name: Assert the incompatible axon-dash is rejected
+          ansible.builtin.assert:
+            that:
+              - "'requires axon-dash 2.1.0 or later' in ansible_failed_result.msg"
+
+    - name: Check that compatible or unknown versions are accepted  # noqa: var-naming[no-role-prefix]
+      ansible.builtin.include_role:
+        name: server
+        tasks_from: dash_compat.yml
+      vars:
+        _dash_compat_server_version: "{{ item.server }}"
+        _dash_compat_dash_version: "{{ item.dash }}"
+      loop:
+        - {server: "2.1.0", dash: "2.1.0"}
+        - {server: "2.0.40", dash: "2.0.39"}
+        - {server: "2.1.0", dash: ""}
+        - {server: "latest", dash: "2.0.40"}

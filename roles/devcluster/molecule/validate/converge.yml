@@ -10,7 +10,7 @@
     devcluster_compose_dir: /tmp/axonops-devcluster-test
     devcluster_opensearch_version: "3.9.0"
     devcluster_opensearch_java_opts: "-Xms512m -Xmx512m"
-    devcluster_axon_server_version: "latest"
+    devcluster_axon_server_version: "2.1.0"
     devcluster_axon_dash_version: "latest"
     devcluster_axon_dash_port: 3000
     devcluster_cassandra_version: "5.0"
@@ -28,7 +28,7 @@
           - devcluster_state == "present"
           - devcluster_opensearch_version == "3.9.0"
           - devcluster_opensearch_java_opts == "-Xms512m -Xmx512m"
-          - devcluster_axon_server_version == "latest"
+          - devcluster_axon_server_version == "2.1.0"
           - devcluster_axon_dash_version == "latest"
           - devcluster_axon_dash_port == 3000
           - devcluster_cassandra_version == "5.0"

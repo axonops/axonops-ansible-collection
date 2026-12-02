@@ -22,3 +22,35 @@
         fail_msg: >-
           Expected axon-dash.reporting_url to be templated from axon_dash_reporting_url
           even when axon_dash_reporting_enabled is false.
+
+    - name: Check that an incompatible axon-dash is rejected
+      block:
+        - name: Run the compatibility check with axon-dash 2.0.40  # noqa: var-naming[no-role-prefix]
+          ansible.builtin.include_role:
+            name: dash
+            tasks_from: dash_compat.yml
+          vars:
+            _dash_compat_server_version: "2.1.0"
+            _dash_compat_dash_version: "2.0.40"
+
+        - name: Fail if the incompatible axon-dash was accepted
+          ansible.builtin.fail:
+            msg: "dash_compat.yml accepted axon-dash 2.0.40."
+      rescue:
+        - name: Assert the incompatible axon-dash is rejected
+          ansible.builtin.assert:
+            that:
+              - "'requires axon-dash 2.1.0 or later' in ansible_failed_result.msg"
+
+    - name: Check that compatible or unknown versions are accepted  # noqa: var-naming[no-role-prefix]
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: dash_compat.yml
+      vars:
+        _dash_compat_server_version: "{{ item.server }}"
+        _dash_compat_dash_version: "{{ item.dash }}"
+      loop:
+        - {server: "2.1.0", dash: "2.1.0"}
+        - {server: "2.0.40", dash: "2.0.39"}
+        - {server: "2.1.0", dash: ""}
+        - {server: "latest", dash: "2.0.40"}

@@ -9,6 +9,7 @@ The `dash` role installs and configures the AxonOps Dashboard (axon-dash), which
 - Ansible 2.9 or higher
 - Target system running a supported Linux distribution (RHEL, CentOS, Ubuntu, Debian)
 - AxonOps Server installed and accessible
+- `axon-server` 2.1.0 or later requires `axon-dash` 2.1.0 or later. The role fails when the installed `axon-dash` is older than that and `axon-server` is on the same host, or `axon_server_version` is set.
 - Network connectivity between the dashboard and AxonOps Server
 
 ## Role Variables

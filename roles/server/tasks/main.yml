@@ -29,6 +29,24 @@
   ansible.builtin.include_tasks: ldap_preflight.yml
   when: axon_server_ldap_enabled | bool
 
+- name: Gather installed packages for the axon-dash compatibility check
+  ansible.builtin.package_facts:
+    manager: auto
+  when: axon_server_state == 'present'
+
+# With "latest" an installed axon-server is not upgraded, and a fresh install is >= 2.1.0.
+# A dash that is installed and not pinned is only upgraded when axon_dash_state is latest.
+- name: Check axon-dash compatibility
+  ansible.builtin.include_tasks: dash_compat.yml
+  vars:
+    _dash_compat_installed_server: "{{ (ansible_facts.packages['axon-server'] | default([{'version': '2.1.0'}]))[0].version | split('-') | first }}"
+    _dash_compat_installed_dash: "{{ (ansible_facts.packages['axon-dash'] | default([{'version': ''}]))[0].version | split('-') | first }}"
+    _dash_compat_server_version: "{{ _dash_compat_installed_server if axon_server_version == 'latest' else (axon_server_version | split('-') | first) }}"
+    _dash_compat_dash_version: >-
+      {{ (axon_dash_version | default('', true) | split('-') | first)
+         or ('' if axon_dash_state | default('present') in ['latest', 'absent'] else _dash_compat_installed_dash) }}
+  when: axon_server_state == 'present'
+
 - name: Confirm if TLS is required
   ansible.builtin.assert:
     that:

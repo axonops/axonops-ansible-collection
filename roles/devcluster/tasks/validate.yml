@@ -25,6 +25,18 @@
       - devcluster_axon_dash_port | int <= 65535
     fail_msg: "devcluster_axon_dash_port must be 1-65535, got: {{ devcluster_axon_dash_port }}"
 
+- name: Assert axon-dash is compatible with axon-server
+  ansible.builtin.assert:
+    that:
+      - devcluster_axon_dash_version is version('2.1.0', '>=')
+    fail_msg: >-
+      axon-server {{ devcluster_axon_server_version }} requires axon-dash 2.1.0 or later,
+      got devcluster_axon_dash_version: '{{ devcluster_axon_dash_version }}'
+  when:
+    - devcluster_axon_server_version is match('^[0-9]+(\.[0-9]+)+$')
+    - devcluster_axon_dash_version is match('^[0-9]+(\.[0-9]+)+$')
+    - devcluster_axon_server_version is version('2.1.0', '>=')
+
 - name: Warn if host architecture is not x86_64
   ansible.builtin.debug:
     msg: >-

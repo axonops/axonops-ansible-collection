@@ -8,7 +8,7 @@ See [docs/roles/server.md](../../docs/roles/server.md) for full variable referen
 
 ```yaml
 axon_server_state: present   # present or absent
-axon_server_version: latest  # version to install
+axon_server_version: "2.1.0"  # version to install, or latest
 axon_server_hum: false       # enable human-readable metrics
 axon_server_org_name: mycompany  # required
 ```
@@ -21,7 +21,7 @@ axon_server_org_name: mycompany  # required
     - role: axonops.axonops.server
       vars:
         axon_server_org_name: mycompany
-        axon_server_version: latest
+        axon_server_version: "2.1.0"
         axon_server_cql_hosts:
           - localhost:9042
         axon_server_searchdb_hosts:

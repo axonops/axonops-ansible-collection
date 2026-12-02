@@ -12,6 +12,7 @@ The `server` role installs and configures the AxonOps Server, which is the core 
 - Target system running a supported Linux distribution (RHEL, CentOS, Ubuntu, Debian)
 - A search backend installed and running: either OpenSearch (use the `opensearch` role, preferred for on-premises) or Elasticsearch (use the `elastic` role)
 - Cassandra installed for metrics storage (optional but recommended, use the `cassandra` role)
+- `axon-server` 2.1.0 or later requires `axon-dash` 2.1.0 or later. The role fails before installing when `axon_dash_version`, or the `axon-dash` package already on the same host, is older.
 - Sufficient system resources (minimum 4GB RAM, 20GB disk space)
 
 ## Role Variables
@@ -21,7 +22,7 @@ The `server` role installs and configures the AxonOps Server, which is the core 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `axon_server_state` | `present` | State of the server: `present` or `absent` |
-| `axon_server_version` | `latest` | Version of AxonOps Server to install |
+| `axon_server_version` | `2.1.0` | Version of AxonOps Server to install. Set to `latest` to install the newest available package when none is installed |
 | `axon_server_hum` | `false` | Enable Human Readable IDs |
 | `axon_server_license_key` | - | License key for on-premises AxonOps deployment (required for self-hosted) |
 | `axon_server_org_name` | - | Organisation name used by AxonOps Server (**required**) |
