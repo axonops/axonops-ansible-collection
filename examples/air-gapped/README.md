@@ -21,7 +21,7 @@ All AxonOps packages and third-party downloads are gathered into a **bundle** on
 | OpenLDAP (sample login directory) | distro | internal mirror (EPEL on RHEL) |
 | Java 17 | Zulu 17 or distro OpenJDK 17 | bundle on EL10, Debian 13+ and Ubuntu; internal mirror on EL8/9 and Debian 12 |
 
-Tested on CentOS Stream 10 and Debian 13 with outbound traffic blocked.
+Tested on Rocky Linux 10, CentOS Stream 10 and Debian 13 with outbound traffic blocked.
 
 ## Quick Start
 
@@ -118,9 +118,9 @@ Inbound traffic is untouched. The table is not saved, so a reboot removes it.
 # Debian/Ubuntu: allow every mirror in the apt sources and cut egress
 ssh root@test-host 'bash -s -- --apt-sources' < simulate-airgap.sh
 
-# CentOS Stream: install EPEL first, then pin the repositories to fixed mirrors
+# RHEL family: install EPEL first, then pin each repository to the mirror dnf uses now
 ssh root@test-host 'dnf -y install epel-release'
-ssh root@test-host 'bash -s -- --centos-stream' < simulate-airgap.sh
+ssh root@test-host 'bash -s -- --dnf-repos' < simulate-airgap.sh
 
 # Any other host: allow your own mirror
 ssh root@test-host 'bash -s -- --allow mirror.example.internal' < simulate-airgap.sh
@@ -244,7 +244,7 @@ grep 'Successfully subscribed' /var/log/axonops/axon-agent.log
 
 ## Limitations
 
-- **Tested platforms.** CentOS Stream 10 and Debian 13 were tested with egress blocked. EL8/9, Debian 12 and Ubuntu follow the same code paths but have not been run.
+- **Tested platforms.** Rocky Linux 10, CentOS Stream 10 and Debian 13 were tested with egress blocked. EL8/9, Debian 12 and Ubuntu follow the same code paths but have not been run.
 - **x86_64 only.** The bundle holds amd64 packages and the x64 OpenSearch tarball.
 - **Single host.** For a multi-host layout, copy the bundle repository to each AxonOps host and reuse the same variables. See [`../self-hosted-example`](../self-hosted-example) for the inventory groups.
 - **Elasticsearch is not covered.** Its role only installs from the Elastic repository.
