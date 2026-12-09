@@ -72,6 +72,21 @@ search backend for on-premises deployments.
 - `opensearch_admin_password`: Admin password (use Ansible Vault)
 - `opensearch_domain_name`: Domain for certificate DNs
 
+#### [air-gapped/](air-gapped/)
+Deploys the same single-host AxonOps Server stack as `axon-server.yml` on a RHEL-family, Debian or Ubuntu host with no internet access.
+
+**Features:**
+- `fetch-bundle.sh` downloads and verifies the AxonOps RPMs or debs, the Cassandra and OpenSearch tarballs, the OpenSearch TLS tool and a Zulu 17 JRE on a connected machine
+- The playbook installs the AxonOps packages and third-party downloads from the bundle, and fails early if the host can still reach `packages.axonops.com`
+- `simulate-airgap.sh` blocks outbound traffic on a disposable test host so you can rehearse an offline install
+
+**Key Variables:**
+- `offline_bundle_dir`: Bundle location on the control node
+- `offline_assert_no_internet`: Set to `false` to install from the bundle on a host that can reach the internet
+- `axon_server_version`, `axon_agent_version`, `offline_dash_version`, `cassandra_version`, `opensearch_version`: Must match the versions passed to `fetch-bundle.sh`
+
+See [air-gapped/README.md](air-gapped/README.md) for requirements and details.
+
 ### Cassandra Deployments
 
 #### [cassandra-4.1.yml](cassandra-4.1.yml)

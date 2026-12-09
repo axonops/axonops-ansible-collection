@@ -1,0 +1,376 @@
+---
+# Air-gapped, single-host AxonOps Server stack (RHEL family or Debian/Ubuntu, x86_64).
+#
+# Build the bundle on a connected machine with ./fetch-bundle.sh, then run:
+#   AXON_SERVER_LICENSE_KEY=... ansible-playbook -i inventory axon-server.yml
+#
+# See README.md for the bundle layout and the internal-mirror prerequisites.
+# OS-specific settings are in vars/RedHat.yml and vars/Debian.yml.
+
+- name: Deploy AxonOps Server (air-gapped)
+  hosts: axonops_server
+  become: true
+  vars:
+    # --- Offline bundle ---
+    offline_bundle_dir: "{{ playbook_dir }}/bundle"
+    offline_target_dir: /opt/axonops-offline
+    # Fail early if the host can reach packages.axonops.com.
+    offline_assert_no_internet: true
+
+    # Pin every version: the offline paths build file names from them, and
+    # they must match what fetch-bundle.sh downloaded.
+    axon_server_version: "2.1.0"
+    axon_agent_version: "2.0.36"
+    axon_java_agent: "axon-cassandra5.0-agent-jdk17"
+    axon_java_agent_version: "1.1.2"
+    offline_dash_version: "2.1.0"
+    axon_reporting_version: "1.0.6"
+    cassandra_version: 5.0.9
+    cassandra_cqlai_version: 0.4.4
+    opensearch_version: "3.8.0"
+
+    # --- Java ---
+    # EL8/9 use the distro OpenJDK through the java role. EL10, Debian 13+ and
+    # Ubuntu use the bundled Zulu 17 package instead (see vars/).
+    java_use_zulu: false
+
+    # Set by the Debian pre_tasks; omitted on RHEL.
+    _offline_key_checksum: >-
+      {{ ('sha256:' ~ _offline_axonops_key.stat.checksum) if _offline_axonops_key.stat.checksum is defined else omit }}
+
+    # --- Stack ---
+    axon_server_license_key: "{{ lookup('ansible.builtin.env', 'AXON_SERVER_LICENSE_KEY') }}"
+    install_cassandra: true
+    install_opensearch: true
+    install_openldap: true
+    axon_server_cql_hosts:
+      - localhost:9042
+    axon_dash_listen_address: 0.0.0.0
+    axon_agent_server_host: localhost
+    axon_agent_tls_mode: "disabled"
+    axon_agent_customer_name: "mycompany"
+    axon_server_org_name: "{{ axon_agent_customer_name }}"
+    # The agent queries pool.ntp.org by default.
+    # axon_agent_ntp_server: ntp.example.internal
+
+    # --- Cassandra ---
+    cassandra_cluster_name: axonops
+    cassandra_dc: default
+    cassandra_rack: rack1
+    cassandra_install_format: tar
+    # unarchive runs with remote_src, so a path on the target works as the URL.
+    cassandra_download_url: "{{ offline_target_dir }}/apache-cassandra-{{ cassandra_version }}-bin.tar.gz"
+    cassandra_archive_url: "{{ cassandra_download_url }}"
+    # The cqlsh virtualenv is built with pip from PyPI.
+    cassandra_cqlsh_venv_enabled: false
+    # The role installs cqlai from a GitHub release URL; cassandra_cqlai_binary
+    # points at the copy in the bundle (see vars/).
+    cassandra_start_on_install: true
+    cassandra_start_on_boot: true
+    cassandra_listen_address: "localhost"
+    cassandra_rpc_address: "localhost"
+
+    # --- OpenSearch ---
+    # The role requests <url>/<version>/opensearch-<version>-linux-<arch>.tar.gz.
+    opensearch_download_url: "file://{{ offline_target_dir }}/opensearch"
+    opensearch_tlstool_local_archive: "{{ offline_bundle_dir }}/search-guard-tlstool-1.5.tar.gz"
+    opensearch_cluster_name: axonops
+    opensearch_cluster_type: single-node
+    opensearch_admin_password: "{{ lookup('ansible.builtin.env', 'OPENSEARCH_ADMIN_PASSWORD') }}"
+    opensearch_domain_name: example.com
+    opensearch_network_host: 127.0.0.1
+    axon_server_searchdb_hosts:
+      - "https://127.0.0.1:9200"
+    axon_server_searchdb_username: admin
+    axon_server_searchdb_password: "{{ opensearch_admin_password }}"
+    # The OpenSearch role generates a self-signed CA. Trust a CA-issued
+    # certificate instead in production.
+    axon_server_searchdb_tls_skip_verify: true
+
+    # --- OpenLDAP ---
+    # RHEL: the role would install epel-release; EPEL must already come from the internal mirror.
+    openldap_install_epel: false
+    openldap_admin_password: "{{ lookup('ansible.builtin.env', 'OPENLDAP_ADMIN_PASSWORD') }}"
+    openldap_axon_server_host: localhost
+    openldap_users:
+      - uid: superuser
+        cn: Super User
+        sn: User
+        mail: superuser@example.com
+        password: "{{ lookup('ansible.builtin.env', 'LDAP_SUPERUSER_PASSWORD') }}"
+        groups: [axonops_super]
+      - uid: admin
+        cn: Admin User
+        sn: User
+        mail: admin@example.com
+        password: "{{ lookup('ansible.builtin.env', 'LDAP_ADMIN_USER_PASSWORD') }}"
+        groups: [axonops_admin]
+      - uid: readonly
+        cn: Read Only
+        sn: User
+        mail: readonly@example.com
+        password: "{{ lookup('ansible.builtin.env', 'LDAP_READONLY_PASSWORD') }}"
+        groups: [axonops_readonly]
+      - uid: backup
+        cn: Backup Admin
+        sn: User
+        mail: backup@example.com
+        password: "{{ lookup('ansible.builtin.env', 'LDAP_BACKUP_PASSWORD') }}"
+        groups: [axonops_backup]
+    axon_server_ldap_enabled: "{{ install_openldap | default(false) | bool }}"
+    axon_server_ldap_setting: >-
+      {{ openldap_axon_server_ldap_setting | default({})
+         | combine({'bindPassword': openldap_admin_password}) }}
+
+  pre_tasks:
+    - name: Check the target platform
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family in ['RedHat', 'Debian']
+          - ansible_architecture == 'x86_64'
+        fail_msg: This example supports RHEL-family and Debian/Ubuntu hosts on x86_64.
+
+    - name: Load the OS family settings
+      ansible.builtin.include_vars: "vars/{{ ansible_os_family }}.yml"
+
+    - name: Check the license key is set
+      ansible.builtin.assert:
+        that: axon_server_license_key | length > 0
+        fail_msg: Export AXON_SERVER_LICENSE_KEY before running the playbook.
+
+    # Passwords come from the environment so none are stored in the playbook.
+    # Use Ansible Vault instead if you keep them in an inventory.
+    - name: Check the passwords are set
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.env', item) | length > 0
+        fail_msg: Export {{ item }} before running the playbook.
+        quiet: true
+      loop: >-
+        {{ ['OPENSEARCH_ADMIN_PASSWORD']
+           + (['OPENLDAP_ADMIN_PASSWORD', 'LDAP_SUPERUSER_PASSWORD', 'LDAP_ADMIN_USER_PASSWORD',
+               'LDAP_READONLY_PASSWORD', 'LDAP_BACKUP_PASSWORD'] if install_openldap | bool else []) }}
+
+    - name: Check the offline bundle on the control node
+      delegate_to: localhost
+      become: false
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: _offline_bundle
+      loop: >-
+        {{ _offline_bundle_files
+           + [
+               offline_bundle_dir ~ '/apache-cassandra-' ~ cassandra_version ~ '-bin.tar.gz',
+               offline_bundle_dir ~ '/opensearch-' ~ opensearch_version ~ '-linux-x64.tar.gz',
+               opensearch_tlstool_local_archive
+             ]
+           + ([offline_zulu_pkg | default('Zulu 17 JRE package', true)] if _offline_use_bundled_java | bool else []) }}
+
+    - name: Fail on missing bundle files
+      ansible.builtin.assert:
+        that: _offline_bundle.results | rejectattr('stat.exists') | list | length == 0
+        quiet: true
+        fail_msg: >-
+          Missing from {{ offline_bundle_dir }}:
+          {{ _offline_bundle.results | rejectattr('stat.exists') | map(attribute='item') | list }}.
+          Run fetch-bundle.sh with matching versions.
+
+    - name: Probe the public AxonOps package server
+      ansible.builtin.uri:
+        url: https://packages.axonops.com/yum/
+        timeout: 5
+      register: _internet_probe
+      failed_when: false
+      when: offline_assert_no_internet | bool
+
+    - name: Fail when the host is not air-gapped
+      ansible.builtin.assert:
+        that: _internet_probe.status | default(-1) == -1
+        fail_msg: >-
+          {{ inventory_hostname }} reached packages.axonops.com, so this run would
+          not prove an offline install. Block egress or set offline_assert_no_internet: false.
+      when: offline_assert_no_internet | bool
+
+    # Only for this example; review your firewall settings and requirements.
+    - name: Stop firewalld
+      ansible.builtin.systemd:
+        name: firewalld
+        enabled: false
+        state: stopped
+      failed_when: false
+
+    - name: Create offline staging directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ offline_target_dir }}"
+        - "{{ offline_target_dir }}/opensearch/{{ opensearch_version }}"
+
+    - name: Copy the AxonOps local repository
+      ansible.builtin.copy:
+        src: "{{ offline_bundle_dir }}/{{ 'repo' if ansible_os_family == 'RedHat' else 'apt' }}"
+        dest: "{{ offline_target_dir }}/"
+        owner: root
+        group: root
+        mode: "0644"
+        directory_mode: "0755"
+
+    - name: Add the AxonOps local apt repository
+      when: ansible_os_family == 'Debian'
+      block:
+        - name: Install gnupg
+          ansible.builtin.apt:
+            name: gnupg
+            state: present
+            update_cache: true
+
+        # The agent, server and dash roles download the key to this path with
+        # get_url. With the file in place and the checksum set through
+        # module_defaults below, get_url keeps it and makes no request.
+        - name: Copy the AxonOps repository key where the roles expect it
+          ansible.builtin.copy:
+            src: "{{ offline_bundle_dir }}/apt/repo-signing-key.gpg"
+            dest: /tmp/axonops-repo-signing-key.gpg
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Checksum the AxonOps repository key
+          ansible.builtin.stat:
+            path: /tmp/axonops-repo-signing-key.gpg
+            checksum_algorithm: sha256
+          register: _offline_axonops_key
+
+        - name: Install the AxonOps repository keyring
+          ansible.builtin.shell:
+            cmd: gpg --dearmor < /tmp/axonops-repo-signing-key.gpg > /usr/share/keyrings/axonops-archive-keyring.gpg
+            creates: /usr/share/keyrings/axonops-archive-keyring.gpg
+
+        - name: Pin the AxonOps package versions
+          ansible.builtin.copy:
+            dest: /etc/apt/preferences.d/axonops-offline
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {% for pkg, version in {'axon-server': axon_server_version, 'axon-agent': axon_agent_version,
+                                      axon_java_agent: axon_java_agent_version, 'axon-dash': offline_dash_version,
+                                      'axon-reporting': axon_reporting_version}.items() %}
+              Package: {{ pkg }}
+              Pin: version {{ version }}
+              Pin-Priority: 1001
+
+              {% endfor %}
+
+        - name: Add the AxonOps local apt repository
+          ansible.builtin.apt_repository:
+            repo: "{{ _offline_apt_repo_line }}"
+            state: present
+            update_cache: true
+
+    - name: Copy the Cassandra tarball
+      ansible.builtin.copy:
+        src: "{{ offline_bundle_dir }}/apache-cassandra-{{ cassandra_version }}-bin.tar.gz"
+        dest: "{{ cassandra_download_url }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: install_cassandra | bool
+
+    - name: Copy the OpenSearch tarball
+      ansible.builtin.copy:
+        src: "{{ offline_bundle_dir }}/opensearch-{{ opensearch_version }}-linux-x64.tar.gz"
+        dest: "{{ offline_target_dir }}/opensearch/{{ opensearch_version }}/"
+        owner: root
+        group: root
+        mode: "0644"
+      when: install_opensearch | bool
+
+    - name: Install Zulu 17 from the bundle
+      when: _offline_use_bundled_java | bool
+      tags: java
+      block:
+        - name: Copy the Zulu package
+          ansible.builtin.copy:
+            src: "{{ offline_zulu_pkg }}"
+            dest: "{{ offline_target_dir }}/{{ offline_zulu_pkg | basename }}"
+            owner: root
+            group: root
+            mode: "0644"
+
+        # The Azul signing key is not on the host; fetch-bundle.sh verifies
+        # the package against the checksum Azul publishes instead.
+        - name: Install the Zulu RPM
+          ansible.builtin.dnf:
+            name: "{{ offline_target_dir }}/{{ offline_zulu_pkg | basename }}"
+            state: present
+            disable_gpg_check: true
+          when: ansible_os_family == 'RedHat'
+
+        - name: Install the Zulu deb
+          ansible.builtin.apt:
+            deb: "{{ offline_target_dir }}/{{ offline_zulu_pkg | basename }}"
+            state: present
+          when: ansible_os_family == 'Debian'
+
+  # RHEL: the agent and dash roles install the unsigned AxonOps RPMs from
+  # local files without disable_gpg_check, and the dnf module rejects them.
+  # The default also covers the OS packages these two roles install. The
+  # online path avoids this through gpgcheck=0 on the repository.
+  # Debian: the agent, server and dash roles always fetch the repository key
+  # with get_url; with a checksum, get_url keeps the copy placed above.
+  roles:
+    - role: axonops.axonops.java
+      tags: java
+      when: not (_offline_use_bundled_java | bool)
+    - role: axonops.axonops.agent
+      tags: agent, axonops-agent
+      module_defaults:
+        ansible.builtin.dnf:
+          disable_gpg_check: true
+        ansible.builtin.get_url:
+          checksum: "{{ _offline_key_checksum }}"
+    - role: axonops.axonops.cassandra
+      tags: cassandra
+      when: install_cassandra | bool
+    - role: axonops.axonops.opensearch
+      tags: opensearch
+      when: install_opensearch | bool
+    - role: axonops.axonops.openldap
+      tags: openldap
+      when: install_openldap | bool
+    - role: axonops.axonops.server
+      tags: server, axonops-server
+      module_defaults:
+        ansible.builtin.get_url:
+          checksum: "{{ _offline_key_checksum }}"
+    - role: axonops.axonops.dash
+      tags: dash, axonops-dashboard
+      module_defaults:
+        ansible.builtin.dnf:
+          disable_gpg_check: true
+        ansible.builtin.get_url:
+          checksum: "{{ _offline_key_checksum }}"
+
+  post_tasks:
+    - name: Gather installed packages
+      ansible.builtin.package_facts:
+
+    - name: Check installed AxonOps versions
+      ansible.builtin.assert:
+        that:
+          - item.name in ansible_facts.packages
+          - ansible_facts.packages[item.name][0].version == item.version
+        fail_msg: "{{ item.name }} is not installed at {{ item.version }}"
+        quiet: true
+      loop:
+        - {name: axon-server, version: "{{ axon_server_version }}"}
+        - {name: axon-agent, version: "{{ axon_agent_version }}"}
+        - {name: "{{ axon_java_agent }}", version: "{{ axon_java_agent_version }}"}
+        - {name: axon-dash, version: "{{ offline_dash_version }}"}
+        - {name: axon-reporting, version: "{{ axon_reporting_version }}"}
+
+# code: language=ansible

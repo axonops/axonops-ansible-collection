@@ -1,0 +1,266 @@
+<p align="center">
+  <a href="https://axonops.com">
+    <img src="https://digitalis-marketplace-assets.s3.us-east-1.amazonaws.com/AxonopsDigitalMaster_AxonopsFullLogoBlue.jpg" alt="AxonOps" width="300">
+  </a>
+</p>
+
+# Air-Gapped AxonOps Server
+
+Deploy a single-host AxonOps Server stack on a RHEL-family, Debian or Ubuntu host that has no internet access.
+
+All AxonOps packages and third-party downloads are gathered into a **bundle** on a connected machine. The playbook then installs from that bundle. The target only needs your internal OS package mirror.
+
+| Component | Version in this example | Comes from |
+|-----------|-------------------------|------------|
+| AxonOps Server | 2.1.0 | bundle (local yum or apt repository) |
+| AxonOps Dashboard + reporting | 2.1.0 / 1.0.6 | bundle |
+| AxonOps Agent + Cassandra 5.0 Java agent | 2.0.36 / 1.1.2 | bundle |
+| cqlai | 0.4.4 | bundle |
+| Apache Cassandra (metrics store) | 5.0.9 | bundle (tarball) |
+| OpenSearch (search backend) | 3.8.0 | bundle (tarball) |
+| OpenLDAP (sample login directory) | distro | internal mirror (EPEL on RHEL) |
+| Java 17 | Zulu 17 or distro OpenJDK 17 | bundle on EL10, Debian 13+ and Ubuntu; internal mirror on EL8/9 and Debian 12 |
+
+Tested on Rocky Linux 10, CentOS Stream 10 and Debian 13 with outbound traffic blocked.
+
+## Quick Start
+
+```bash
+# 1. On a machine with internet access: download and verify the bundle
+./fetch-bundle.sh --os el        # RHEL family (~1.4 GB)
+./fetch-bundle.sh --os debian    # Debian/Ubuntu (~1.4 GB)
+
+# 2. Copy this directory, bundle included, to the control node in the air-gapped network.
+#    On the control node, check that the copy is intact:
+(cd bundle && sha256sum -c SHA256SUMS)
+
+# 3. Set the host in ./inventory, then deploy
+export AXON_SERVER_LICENSE_KEY='<your license key>'
+export OPENSEARCH_ADMIN_PASSWORD OPENLDAP_ADMIN_PASSWORD \
+  LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD LDAP_READONLY_PASSWORD LDAP_BACKUP_PASSWORD
+ansible-playbook -i inventory axon-server.yml
+```
+
+The dashboard listens on `http://<host>:3000`. Log in as one of the sample LDAP users (`superuser`, `admin`, `readonly` or `backup`) with the password you exported for it.
+
+## Files
+
+| File | Purpose |
+|------|---------|
+| [`axon-server.yml`](axon-server.yml) | The playbook. It installs the whole stack from the bundle |
+| [`vars/RedHat.yml`](vars/RedHat.yml), [`vars/Debian.yml`](vars/Debian.yml) | OS family settings, loaded by the playbook |
+| [`fetch-bundle.sh`](fetch-bundle.sh) | Run on a connected machine. Downloads every artifact, checks it against the publisher's checksum or signature and writes `SHA256SUMS` |
+| [`simulate-airgap.sh`](simulate-airgap.sh) | Testing only. Blocks outbound traffic on a disposable host so you can prove the install works offline |
+| [`inventory`](inventory) | Sample inventory with one `axonops_server` host |
+
+## Requirements
+
+**Target host**
+
+- x86_64, running one of:
+  - RHEL, Rocky, AlmaLinux, Oracle Linux or CentOS Stream 8, 9 or 10
+  - Debian 12 or 13
+  - Ubuntu
+- An internal mirror of the OS repositories: BaseOS, AppStream and EPEL on RHEL, or the distribution archive on Debian/Ubuntu. The roles still install OS packages such as `unzip`, `tar`, `gnupg`, `fuse`, the OpenLDAP server and `python3-ldap`.
+- At least 4 GB of RAM; 8 GB is recommended. With 4 GB, lower the heaps as shown in [Small hosts](#small-hosts).
+
+**Control node**
+
+- Ansible with the `axonops.axonops`, `community.general`, `ansible.posix` and `community.crypto` collections. If the control node is also air-gapped, download the collections where you have internet access and install them from the tarballs:
+
+  ```bash
+  # connected machine
+  ansible-galaxy collection download -p collections/ \
+    axonops.axonops community.general ansible.posix community.crypto
+  # air-gapped control node
+  ansible-galaxy collection install -r collections/requirements.yml
+  ```
+
+- On macOS control nodes, check the bundle with `shasum -a 256 -c SHA256SUMS` instead of `sha256sum -c`.
+
+**Bundle machine**
+
+- `bash`, `curl`, `python3` and `sha256sum`, `sha512sum` or `shasum`. Linux and macOS both work.
+- Optional: `gpg`. With it, the script also checks that the AxonOps apt metadata is signed by the AxonOps repository key.
+
+## Examples
+
+### Use different versions
+
+The versions passed to `fetch-bundle.sh` and the playbook variables must match, because the playbook finds files by version:
+
+```bash
+./fetch-bundle.sh --os debian --opensearch-version 3.9.0 --dash-version 2.1.0
+ansible-playbook -i inventory axon-server.yml -e opensearch_version=3.9.0 -e offline_dash_version=2.1.0
+```
+
+Run `./fetch-bundle.sh --help` for every option. If a version does not exist in the AxonOps repository, the script stops with an error.
+
+### One bundle for a mixed estate
+
+`--os all` downloads both the RPMs and the debs into one bundle (~1.7 GB). The playbook picks the right half for each host.
+
+```bash
+./fetch-bundle.sh --os all
+```
+
+### Rehearse on a disposable test host
+
+`simulate-airgap.sh` turns a throwaway host into an air-gapped one. It adds an nftables table that rejects all outbound traffic except:
+
+- DNS
+- replies on established connections, such as your SSH session
+- the package mirrors you allow
+
+Inbound traffic is untouched. The table is not saved, so a reboot removes it.
+
+```bash
+# Debian/Ubuntu: allow every mirror in the apt sources and cut egress
+ssh root@test-host 'bash -s -- --apt-sources' < simulate-airgap.sh
+
+# RHEL family: install EPEL first, then pin each repository to the mirror dnf uses now
+ssh root@test-host 'dnf -y install epel-release'
+ssh root@test-host 'bash -s -- --dnf-repos' < simulate-airgap.sh
+
+# Any other host: allow your own mirror
+ssh root@test-host 'bash -s -- --allow mirror.example.internal' < simulate-airgap.sh
+
+# Deploy, then restore network access
+ansible-playbook -i inventory axon-server.yml
+ssh root@test-host 'bash -s -- --undo' < simulate-airgap.sh
+```
+
+Do not run `simulate-airgap.sh` on production hosts.
+
+### Install from the bundle on a host that can reach the internet
+
+The playbook stops if the target can reach `packages.axonops.com`, because such a run does not prove that an offline install works. To use the bundle anyway, for example to pin exact versions:
+
+```bash
+ansible-playbook -i inventory axon-server.yml -e offline_assert_no_internet=false
+```
+
+### Small hosts
+
+The roles default to a 1 GB heap each for Cassandra and OpenSearch. On a 4 GB host, OpenSearch is killed by the OOM killer while the stack starts:
+
+```bash
+ansible-playbook -i inventory axon-server.yml -e cassandra_max_heap_size=768M -e opensearch_heap_size=512m
+```
+
+## How It Works
+
+Each role gets its packages in a different way. This is how the playbook keeps each one off the internet.
+
+### AxonOps packages
+
+| Role | RHEL family ([`vars/RedHat.yml`](vars/RedHat.yml)) | Debian/Ubuntu ([`vars/Debian.yml`](vars/Debian.yml)) |
+|------|----------------------------------------------------|------------------------------------------------------|
+| `server` | The role has no option to install from a file. `bundle/repo` holds the real yum metadata and only the packages needed. It is used as a `file://` repository through `axonops_redhat_repository` | `bundle/apt` holds the real apt metadata, still signed by AxonOps, and only the packages needed. It is used as a `file:` repository through `axonops_debian_repository` |
+| `agent` | Offline path: `has_internet_access: false` plus `axon_java_agent_force_offline_install: true`. The agent installs only when both are set | The offline path only handles `.rpm` files. The role installs with apt from the local repository. `axon_agent_public_repository: absent` stops it adding `packages.axonops.com` |
+| `dash` | Offline path: `axon_dash_download_path` and `axon_reporting_download_path` | apt from the local repository. The role would install `axon-dash-<version>`, which apt cannot resolve, so `axon_dash_version` is empty and an apt pin selects `offline_dash_version` |
+
+Each OS family needs one more workaround:
+
+- **RHEL:** the AxonOps RPMs are not GPG-signed. The online install works because the repository files set `gpgcheck=0`. The offline paths of the `agent` and `dash` roles install local RPM files without `disable_gpg_check`, so `dnf` rejects them. The playbook sets `disable_gpg_check: true` through `module_defaults` on those two roles only. This also applies to the OS packages those roles install. `fetch-bundle.sh` checks every RPM against the checksum in the AxonOps repository metadata.
+- **Debian/Ubuntu:** the `agent`, `server` and `dash` roles always download the AxonOps signing key with `get_url`. Even when the file is already there, `get_url` makes a conditional request unless it has a checksum. The playbook copies the key from the bundle to the path the roles use. It then sets that key's checksum through `module_defaults` on those three roles, so `get_url` keeps the file and makes no request.
+
+### Third-party components
+
+| Role | Online source | Offline approach |
+|------|---------------|------------------|
+| `cassandra` | `downloads.apache.org`, cqlai from GitHub, cqlsh virtualenv from PyPI | The tarball is copied to the host and `cassandra_download_url` points at it. `cassandra_cqlai_binary` points at the cqlai package in the bundle. `cassandra_cqlsh_venv_enabled: false` |
+| `opensearch` | `artifacts.opensearch.org`, tlstool from Maven Central | `opensearch_download_url: file://...` and `opensearch_tlstool_local_archive` |
+| `java` | OS repositories, or Zulu from Azul | The role always adds Azul's online repository on EL10, on Debian 13+ and on Ubuntu, so there the playbook skips it and installs the bundled Zulu 17 package. Debian 13 has no OpenJDK 17. EL8/9 and Debian 12 use the distro OpenJDK 17 through the role |
+| `openldap` | OS repositories (+ `epel-release` on RHEL) | `openldap_install_epel: false`. EPEL must already be configured on RHEL |
+
+## Bundle Layout
+
+```text
+bundle/
+├── SHA256SUMS                                  checksum of every file, for transfer checks
+├── repo/                                       --os el: partial copy of https://packages.axonops.com/yum
+│   ├── repodata/                               repomd.xml, primary/filelists/other.xml.gz
+│   └── Packages/                               <sha256>-axon-server-2.1.0-1.x86_64.rpm, ...
+├── apt/                                        --os debian: partial copy of https://packages.axonops.com/apt
+│   ├── repo-signing-key.gpg                    AxonOps repository key
+│   ├── dists/axonops-apt/                      InRelease, Release, Release.gpg, main/binary-{amd64,all}/Packages
+│   └── pool/axonops-apt/                       axon-server_2.1.0_amd64_<hash>.deb, ...
+├── apache-cassandra-5.0.9-bin.tar.gz
+├── opensearch-3.8.0-linux-x64.tar.gz
+├── search-guard-tlstool-1.5.tar.gz
+├── zulu17.<build>-ca-jre17.<version>-linux.x86_64.rpm   --os el (skip with --no-zulu)
+└── zulu17.<build>-ca-jre17.<version>-linux_amd64.deb    --os debian (skip with --no-zulu)
+```
+
+## Variables
+
+These variables are specific to this example. The usual role variables (`opensearch_admin_password`, `openldap_users` and so on) work as in [`../axon-server.yml`](../axon-server.yml).
+
+| Variable | Type | Default | Example |
+|----------|------|---------|---------|
+| `offline_bundle_dir` | path (control node) | `{{ playbook_dir }}/bundle` | `/srv/axonops-bundle` |
+| `offline_target_dir` | path (target) | `/opt/axonops-offline` | `/var/lib/axonops-offline` |
+| `offline_assert_no_internet` | bool | `true` | `false` |
+| `axon_server_version` | string | `2.1.0` | `2.1.0` |
+| `axon_agent_version` | string | `2.0.36` | `2.0.36` |
+| `axon_java_agent` | string | `axon-cassandra5.0-agent-jdk17` | `axon-cassandra5.0-agent-jdk17` |
+| `axon_java_agent_version` | string | `1.1.2` | `1.1.2` |
+| `offline_dash_version` | string | `2.1.0` | `2.1.0` |
+| `axon_reporting_version` | string | `1.0.6` | `1.0.6` |
+| `cassandra_version` | string | `5.0.9` | `5.0.9` |
+| `cassandra_cqlai_version` | string | `0.4.4` | `0.4.4` |
+| `opensearch_version` | string | `3.8.0` | `3.9.0` |
+| `axon_agent_ntp_server` | string | unset (`pool.ntp.org`) | `ntp.example.internal` |
+| `AXON_SERVER_LICENSE_KEY` | environment variable | none, required | `export AXON_SERVER_LICENSE_KEY=...` |
+| `OPENSEARCH_ADMIN_PASSWORD` | environment variable | none, required | `export OPENSEARCH_ADMIN_PASSWORD=...` |
+| `OPENLDAP_ADMIN_PASSWORD` | environment variable | none, required with `install_openldap` | `export OPENLDAP_ADMIN_PASSWORD=...` |
+| `LDAP_SUPERUSER_PASSWORD`, `LDAP_ADMIN_USER_PASSWORD`, `LDAP_READONLY_PASSWORD`, `LDAP_BACKUP_PASSWORD` | environment variables | none, required with `install_openldap` | `export LDAP_ADMIN_USER_PASSWORD=...` |
+
+Set the dashboard version with `offline_dash_version`, not `axon_dash_version`. The OS family files derive `axon_dash_version` from it: on Debian it must stay empty, as explained in [How It Works](#how-it-works). The playbook also builds the package paths (`axon_agent_download_path`, `cassandra_cqlai_binary` and the rest) from these versions. You do not need to set them.
+
+## Verification
+
+At the end of a run, the playbook checks that every AxonOps package is installed at its pinned version. To check by hand:
+
+```bash
+systemctl is-active axon-server axon-dash axon-reporting axon-agent cassandra opensearch slapd
+rpm -q axon-server axon-agent axon-dash axon-reporting                 # RHEL
+dpkg-query -W axon-server axon-agent axon-dash axon-reporting          # Debian/Ubuntu
+grep 'Successfully subscribed' /var/log/axonops/axon-agent.log
+```
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---------|---------------|
+| `Missing from .../bundle: [...]` | The bundle does not match the playbook versions or the OS family. Rerun `fetch-bundle.sh` with the same versions and the right `--os` |
+| `... reached packages.axonops.com` | The host is not air-gapped. Block egress, or set `offline_assert_no_internet=false` |
+| `Failed to validate GPG signature for axon-...` | RHEL: a role installed a local RPM without the `module_defaults` from this playbook. Keep the `module_defaults` blocks when you copy the roles section |
+| `Request failed` on `Download AxonOps apt repository key` | Debian: `get_url` ran without the checksum from `module_defaults`. Keep the `module_defaults` blocks and the pre_tasks that copy the key |
+| `securityadmin.sh ... Connection refused` | OpenSearch was killed by the OOM killer (`systemctl status opensearch`). See [Small hosts](#small-hosts) |
+| `No route to host` while downloading from Azul or `github.com` | A role variable still points online. Check that the `java` role is skipped where the bundled Zulu is used, and that `cassandra_cqlai_binary` is set |
+| NTP warnings in `axon-agent.log` | Set `axon_agent_ntp_server` to an internal NTP server |
+
+## Limitations
+
+- **Tested platforms.** Rocky Linux 10, CentOS Stream 10 and Debian 13 were tested with egress blocked. EL8/9, Debian 12 and Ubuntu follow the same code paths but have not been run.
+- **x86_64 only.** The bundle holds amd64 packages and the x64 OpenSearch tarball.
+- **Single host.** For a multi-host layout, copy the bundle repository to each AxonOps host and reuse the same variables. See [`../self-hosted-example`](../self-hosted-example) for the inventory groups.
+- **Elasticsearch is not covered.** Its role only installs from the Elastic repository.
+
+## Security Notes
+
+- The playbook reads every password from the environment and stops if one is missing. If you move them into an inventory, store them in [Ansible Vault](https://docs.ansible.com/ansible/latest/vault_guide/).
+- The `firewalld` stop task is only there so the example works out of the box. Remove it and configure proper firewall rules in production.
+- `axon_server_searchdb_tls_skip_verify: true` suits the self-signed OpenSearch certificates on a single host. Use `opensearch_tls_mode: custom` with CA-issued certificates in production.
+
+## Related Documentation
+
+- [AxonOps Server role](../../docs/roles/server.md)
+- [OpenSearch role](../../docs/roles/opensearch.md)
+- [Role documentation index](../../docs/roles/README.md)
+
+***
+
+This project is maintained by [AxonOps](https://axonops.com). For support, visit [axonops.com/contact](https://axonops.com/contact).

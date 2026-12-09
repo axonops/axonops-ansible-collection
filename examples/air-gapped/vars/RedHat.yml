@@ -1,0 +1,41 @@
+---
+# RHEL family: the AxonOps RPMs come from bundle/repo, a partial copy of
+# https://packages.axonops.com/yum.
+
+# agent, dash and reporting have an offline path that copies the RPM from the
+# control node. The agent installs only when both flags are set.
+has_internet_access: false
+axon_java_agent_force_offline_install: true
+axon_dash_version: "{{ offline_dash_version }}"
+
+_offline_rpms: "{{ offline_bundle_dir }}/repo/Packages"
+axon_agent_download_path: >-
+  {{ lookup('ansible.builtin.fileglob', _offline_rpms ~ '/*-axon-agent-' ~ axon_agent_version ~ '-1.x86_64.rpm') }}
+axon_java_agent_download_path: >-
+  {{ lookup('ansible.builtin.fileglob', _offline_rpms ~ '/*-' ~ axon_java_agent ~ '-' ~ axon_java_agent_version ~ '-1.noarch.rpm') }}
+axon_dash_download_path: >-
+  {{ lookup('ansible.builtin.fileglob', _offline_rpms ~ '/*-axon-dash-' ~ offline_dash_version ~ '-1.x86_64.rpm') }}
+axon_reporting_download_path: >-
+  {{ lookup('ansible.builtin.fileglob', _offline_rpms ~ '/*-axon-reporting-' ~ axon_reporting_version ~ '-1.x86_64.rpm') }}
+
+# The server role only installs from a yum repository, so every axonops-yum*
+# repository file points at the bundle copied to the target.
+axonops_redhat_repository: "file://{{ offline_target_dir }}/repo"
+axon_agent_redhat_repository: "file://{{ offline_target_dir }}/repo"
+
+_offline_cqlai_pkg: >-
+  {{ lookup('ansible.builtin.fileglob', _offline_rpms ~ '/*-cqlai-' ~ cassandra_cqlai_version ~ '-1.x86_64.rpm') }}
+cassandra_cqlai_binary: "{{ offline_target_dir }}/repo/Packages/{{ _offline_cqlai_pkg | basename }}"
+
+# EL8/9: the java role installs the distro OpenJDK from the internal mirror.
+# EL10: the java role always adds the Azul repository from cdn.azul.com.
+offline_zulu_pkg: "{{ lookup('ansible.builtin.fileglob', offline_bundle_dir ~ '/zulu17.*-ca-jre17.*-linux.x86_64.rpm') }}"
+_offline_use_bundled_java: "{{ ansible_distribution_major_version is version('10', '>=') }}"
+
+_offline_bundle_files:
+  - "{{ offline_bundle_dir }}/repo/repodata/repomd.xml"
+  - "{{ axon_agent_download_path | default('axon-agent ' ~ axon_agent_version ~ ' rpm', true) }}"
+  - "{{ axon_java_agent_download_path | default(axon_java_agent ~ ' ' ~ axon_java_agent_version ~ ' rpm', true) }}"
+  - "{{ axon_dash_download_path | default('axon-dash ' ~ offline_dash_version ~ ' rpm', true) }}"
+  - "{{ axon_reporting_download_path | default('axon-reporting ' ~ axon_reporting_version ~ ' rpm', true) }}"
+  - "{{ _offline_cqlai_pkg | default('cqlai ' ~ cassandra_cqlai_version ~ ' rpm', true) }}"
