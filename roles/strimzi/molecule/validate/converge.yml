@@ -253,7 +253,7 @@
         that:
           - _org_name_msg is defined
           - "'bad-org' in _org_name_msg"
-          - "'only letters' in _org_name_msg"
+          - "'starting with a letter' in _org_name_msg"
         success_msg: "PASS: invalid org name rejected"
 
 # code: language=ansible

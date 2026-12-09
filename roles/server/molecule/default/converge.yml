@@ -23,7 +23,7 @@
         that:
           - org_name_msg is defined
           - "'axon_server_org_name' in org_name_msg"
-          - "'only letters' in org_name_msg"
+          - "'starting with a letter' in org_name_msg"
 
 - name: Converge
   hosts: all

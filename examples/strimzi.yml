@@ -38,7 +38,7 @@
     # Set these to your AxonOps organisation and API key.
     # For SaaS, use agents.axonops.cloud:443 with TLS
     # For on-prem, use your server hostname:1888 with TLS disabled
-    strimzi_axon_agent_org: "YOUR-ORG"
+    strimzi_axon_agent_org: "your-org"
     strimzi_axon_agent_key: "YOUR-KEY"
     strimzi_axon_agent_server_host: agents.axonops.cloud
     # Port and TLS mode are auto-detected from the host
@@ -56,7 +56,7 @@
 #   gather_facts: false
 #
 #   vars:
-#     strimzi_axon_agent_org: "MY-ORG"
+#     strimzi_axon_agent_org: "my-org"
 #     strimzi_axon_agent_key: "MY-KEY"
 #
 #     strimzi_clusters:
@@ -84,7 +84,7 @@
 #   gather_facts: false
 #
 #   vars:
-#     strimzi_axon_agent_org: "MY-ORG"
+#     strimzi_axon_agent_org: "my-org"
 #     strimzi_axon_agent_key: "MY-KEY"
 #     strimzi_axon_agent_server_host: "axonops.internal.example.com"
 #

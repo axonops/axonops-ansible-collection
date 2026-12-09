@@ -203,7 +203,7 @@
           vars:
             k8ssandra_clusters:
               - name: bad-org
-                axon_agent_org: "my_org.1"
+                axon_agent_org: "1org"
         - name: "TEST 11 - Fail if validation passed"
           ansible.builtin.fail:
             msg: "Role accepted an invalid org name"
@@ -217,7 +217,7 @@
         that:
           - _org_name_msg is defined
           - "'bad-org' in _org_name_msg"
-          - "'only letters' in _org_name_msg"
+          - "'starting with a letter' in _org_name_msg"
         success_msg: "PASS: invalid org name rejected"
 
 # code: language=ansible

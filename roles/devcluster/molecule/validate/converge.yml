@@ -142,7 +142,7 @@
           ansible.builtin.include_role:
             name: devcluster
           vars:
-            devcluster_axonops_org: "demo1"
+            devcluster_axonops_org: "demo-"
         - name: "TEST 9 - Fail if validation passed"
           ansible.builtin.fail:
             msg: "Role accepted an invalid org name"
@@ -156,7 +156,7 @@
         that:
           - _org_name_msg is defined
           - "'devcluster_axonops_org' in _org_name_msg"
-          - "'only letters' in _org_name_msg"
+          - "'starting with a letter' in _org_name_msg"
         success_msg: "PASS: invalid org name rejected"
 
     - name: "TEST 9 - Accept a valid org name"
@@ -164,6 +164,6 @@
         name: devcluster
         tasks_from: validate.yml
       vars:
-        devcluster_axonops_org: "My-Org"
+        devcluster_axonops_org: "my-org2"
 
 # code: language=ansible

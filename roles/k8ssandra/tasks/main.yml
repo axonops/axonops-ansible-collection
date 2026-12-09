@@ -46,11 +46,11 @@
 - name: Validate AxonOps org name format
   ansible.builtin.assert:
     that:
-      - (item.axon_agent_org | default(k8ssandra_axon_agent_org)) is regex('[A-Za-z-]+', match_type='fullmatch')
+      - (item.axon_agent_org | default(k8ssandra_axon_agent_org)) is regex('[a-z]([0-9a-z-]*[0-9a-z])?', match_type='fullmatch')
     fail_msg: >-
       AxonOps org name '{{ item.axon_agent_org | default(k8ssandra_axon_agent_org) }}'
-      for cluster '{{ item.name }}' is invalid: only letters (A-Z, a-z) and
-      dashes are allowed. Check axon_agent_org or k8ssandra_axon_agent_org.
+      for cluster '{{ item.name }}' is invalid: use lowercase letters, digits and dashes,
+      starting with a letter and not ending with a dash. Check axon_agent_org or k8ssandra_axon_agent_org.
   loop: "{{ k8ssandra_clusters }}"
   loop_control:
     label: "{{ item.name }}"

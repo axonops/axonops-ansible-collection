@@ -41,7 +41,7 @@
     # Set these to your AxonOps organisation and API key.
     # For SaaS, use agents.axonops.cloud:443
     # For on-prem, use your server hostname:1888
-    k8ssandra_axon_agent_org: "YOUR-ORG"
+    k8ssandra_axon_agent_org: "your-org"
     k8ssandra_axon_agent_key: "YOUR-KEY"
     k8ssandra_axon_agent_server_host: agents.axonops.cloud
     # k8ssandra_axon_agent_server_port is auto-detected from the host
@@ -67,7 +67,7 @@
 # Deploy multiple clusters in a single playbook run:
 #
 #   vars:
-#     k8ssandra_axon_agent_org: "MY-ORG"
+#     k8ssandra_axon_agent_org: "my-org"
 #     k8ssandra_axon_agent_key: "MY-KEY"
 #     k8ssandra_clusters:
 #       - name: cluster-prod

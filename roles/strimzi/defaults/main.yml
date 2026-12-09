@@ -33,7 +33,7 @@ strimzi_operator_wait_timeout: 300
 #       broker_replicas: 3
 #       controller_replicas: 3
 #       broker_storage_size: 10Gi
-#       axon_agent_org: "MY-ORG"
+#       axon_agent_org: "my-org"
 #       axon_agent_key: "MY-KEY"
 #
 # Example (custom mode):

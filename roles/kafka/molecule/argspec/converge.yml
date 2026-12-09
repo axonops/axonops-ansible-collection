@@ -93,4 +93,4 @@
         that:
           - org_name_msg is defined
           - "'kafka_axonops_org' in org_name_msg"
-          - "'only letters' in org_name_msg"
+          - "'starting with a letter' in org_name_msg"

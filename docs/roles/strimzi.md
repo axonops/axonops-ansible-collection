@@ -70,7 +70,7 @@ These defaults apply to all clusters unless overridden per-cluster.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `strimzi_axon_agent_org` | `""` | **Required.** AxonOps organisation identifier. Letters (A-Z, a-z) and dashes only. |
+| `strimzi_axon_agent_org` | `""` | **Required.** AxonOps organisation identifier. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash. |
 | `strimzi_axon_agent_key` | `""` | **Required.** AxonOps API key |
 | `strimzi_axon_agent_server_host` | `agents.axonops.cloud` | AxonOps server hostname |
 | `strimzi_axon_agent_server_port` | Auto-detected | `443` for SaaS, `1888` for on-prem |
@@ -103,7 +103,7 @@ These defaults apply to all clusters unless overridden per-cluster.
 | `rack_topology_key` | `strimzi_rack_topology_key` | Rack awareness key |
 | `listeners` | `strimzi_listeners` | Kafka listener configuration |
 | `kafka_config` | — | Additional Kafka broker config (dict) |
-| `axon_agent_org` | `strimzi_axon_agent_org` | AxonOps org. Letters (A-Z, a-z) and dashes only. The per-cluster value is validated too. |
+| `axon_agent_org` | `strimzi_axon_agent_org` | AxonOps org. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash. The per-cluster value is validated too. |
 | `axon_agent_key` | `strimzi_axon_agent_key` | AxonOps API key |
 | `axon_agent_server_host` | `strimzi_axon_agent_server_host` | AxonOps server host |
 | `axon_agent_server_port` | `strimzi_axon_agent_server_port` | AxonOps server port |
@@ -147,7 +147,7 @@ Deploy a 3-broker, 3-controller Kafka cluster with AxonOps monitoring:
   gather_facts: false
 
   vars:
-    strimzi_axon_agent_org: "MY-ORG"
+    strimzi_axon_agent_org: "my-org"
     strimzi_axon_agent_key: "MY-KEY"
 
     strimzi_clusters:
@@ -170,7 +170,7 @@ Deploy a 3-broker, 3-controller Kafka cluster with AxonOps monitoring:
   gather_facts: false
 
   vars:
-    strimzi_axon_agent_org: "MY-ORG"
+    strimzi_axon_agent_org: "my-org"
     strimzi_axon_agent_key: "MY-KEY"
 
     strimzi_clusters:
@@ -199,7 +199,7 @@ Deploy a 3-broker, 3-controller Kafka cluster with AxonOps monitoring:
   gather_facts: false
 
   vars:
-    strimzi_axon_agent_org: "MY-ORG"
+    strimzi_axon_agent_org: "my-org"
     strimzi_axon_agent_key: "not-used"
     strimzi_axon_agent_server_host: "axonops.internal.example.com"
     # Port (1888) and TLS mode (disabled) are auto-detected for non-SaaS hosts
@@ -224,7 +224,7 @@ Deploy a 3-broker, 3-controller Kafka cluster with AxonOps monitoring:
   gather_facts: false
 
   vars:
-    strimzi_axon_agent_org: "MY-ORG"
+    strimzi_axon_agent_org: "my-org"
     strimzi_axon_agent_key: "MY-KEY"
 
     strimzi_clusters:
@@ -249,7 +249,7 @@ Deploy a 3-broker, 3-controller Kafka cluster with AxonOps monitoring:
   gather_facts: false
 
   vars:
-    strimzi_axon_agent_org: "MY-ORG"
+    strimzi_axon_agent_org: "my-org"
     strimzi_axon_agent_key: "MY-KEY"
 
     strimzi_clusters:
@@ -278,7 +278,7 @@ Deploy a 3-broker, 3-controller Kafka cluster with AxonOps monitoring:
   vars:
     strimzi_install_operator: false
 
-    strimzi_axon_agent_org: "MY-ORG"
+    strimzi_axon_agent_org: "my-org"
     strimzi_axon_agent_key: "MY-KEY"
 
     strimzi_clusters:
@@ -298,7 +298,7 @@ Deploy a 3-broker, 3-controller Kafka cluster with AxonOps monitoring:
   gather_facts: false
 
   vars:
-    strimzi_axon_agent_org: "MY-ORG"
+    strimzi_axon_agent_org: "my-org"
     strimzi_axon_agent_key: "MY-KEY"
 
     strimzi_clusters:
