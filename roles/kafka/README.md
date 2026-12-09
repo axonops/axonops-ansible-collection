@@ -357,7 +357,7 @@ Listeners and the controller quorum voter list are derived automatically from th
 | `kafka_node_ip` | IP this node advertises in `advertised.listeners`. Defaults to `ansible_default_ipv4.address`. Override for multi-homed hosts. | str | no |  |
 | `kafka_cluster_id` | KRaft cluster UUID. Auto-generated and persisted to disk on first format when unset. Set to force a specific UUID. | str | no |  |
 | `kafka_checksum` | Checksum of the Kafka archive in `algorithm:value` form. Fetched from the Apache download site when unset. | str | no |  |
-| `kafka_axonops_org` | Organisation name in AxonOps. Required when `kafka_axonops_agent_enabled=true`. | str | no |  |
+| `kafka_axonops_org` | Organisation name in AxonOps. Required when `kafka_axonops_agent_enabled=true`. Letters (A-Z, a-z) and dashes only. | str | no |  |
 | `kafka_axonops_key` | AxonOps SaaS API key. Required when connecting to `agents.axonops.cloud`. | str | no |  |
 | `kafka_axonops_cluster_name` | Cluster name shown in AxonOps. Required when `kafka_axonops_agent_enabled=true`, the Kafka Java agent fails without it. | str | no |  |
 | `kafka_axonops_agent_version` | Pin the AxonOps agent version. Leave unset to install the latest available. | str | no |  |

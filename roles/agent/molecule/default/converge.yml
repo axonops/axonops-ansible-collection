@@ -1,4 +1,30 @@
 ---
+- name: Reject an invalid org name
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: "Invalid characters in axon_agent_customer_name"
+      block:
+        - name: Include the role with an invalid org name
+          ansible.builtin.include_role:
+            name: agent
+          vars:
+            axon_agent_customer_name: "molecule1"
+        - name: Fail if validation passed
+          ansible.builtin.fail:
+            msg: "Role accepted an invalid org name"
+      rescue:
+        - name: Record the failure message
+          ansible.builtin.set_fact:
+            org_name_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: Assert the invalid org name was rejected
+      ansible.builtin.assert:
+        that:
+          - org_name_msg is defined
+          - "'axon_agent_customer_name' in org_name_msg"
+          - "'only letters' in org_name_msg"
+
 - name: Converge
   hosts: all
   vars:

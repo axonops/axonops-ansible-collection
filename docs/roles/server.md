@@ -25,7 +25,7 @@ The `server` role installs and configures the AxonOps Server, which is the core 
 | `axon_server_version` | `2.1.0` | Version of AxonOps Server to install. Set to `latest` to install the newest available package when none is installed |
 | `axon_server_hum` | `false` | Enable Human Readable IDs |
 | `axon_server_license_key` | - | License key for on-premises AxonOps deployment (required for self-hosted) |
-| `axon_server_org_name` | - | Organisation name used by AxonOps Server (**required**) |
+| `axon_server_org_name` | - | Organisation name used by AxonOps Server (**required**). Letters (A-Z, a-z) and dashes only. |
 
 ### Network Configuration
 

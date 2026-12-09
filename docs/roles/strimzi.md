@@ -70,7 +70,7 @@ These defaults apply to all clusters unless overridden per-cluster.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `strimzi_axon_agent_org` | `""` | **Required.** AxonOps organisation identifier |
+| `strimzi_axon_agent_org` | `""` | **Required.** AxonOps organisation identifier. Letters (A-Z, a-z) and dashes only. |
 | `strimzi_axon_agent_key` | `""` | **Required.** AxonOps API key |
 | `strimzi_axon_agent_server_host` | `agents.axonops.cloud` | AxonOps server hostname |
 | `strimzi_axon_agent_server_port` | Auto-detected | `443` for SaaS, `1888` for on-prem |
@@ -103,7 +103,7 @@ These defaults apply to all clusters unless overridden per-cluster.
 | `rack_topology_key` | `strimzi_rack_topology_key` | Rack awareness key |
 | `listeners` | `strimzi_listeners` | Kafka listener configuration |
 | `kafka_config` | — | Additional Kafka broker config (dict) |
-| `axon_agent_org` | `strimzi_axon_agent_org` | AxonOps org |
+| `axon_agent_org` | `strimzi_axon_agent_org` | AxonOps org. Letters (A-Z, a-z) and dashes only. The per-cluster value is validated too. |
 | `axon_agent_key` | `strimzi_axon_agent_key` | AxonOps API key |
 | `axon_agent_server_host` | `strimzi_axon_agent_server_host` | AxonOps server host |
 | `axon_agent_server_port` | `strimzi_axon_agent_server_port` | AxonOps server port |

@@ -67,7 +67,7 @@ These defaults apply to all clusters unless overridden per-cluster.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `k8ssandra_axon_agent_org` | `""` | **Required.** AxonOps organisation identifier |
+| `k8ssandra_axon_agent_org` | `""` | **Required.** AxonOps organisation identifier. Letters (A-Z, a-z) and dashes only. |
 | `k8ssandra_axon_agent_key` | `""` | **Required.** AxonOps API key |
 | `k8ssandra_axon_agent_server_host` | `agents.axonops.cloud` | AxonOps server hostname. Use `agents.axonops.cloud` for SaaS or your on-prem hostname |
 | `k8ssandra_axon_agent_server_port` | Auto-detected | `443` for SaaS, `1888` for on-prem |
@@ -98,7 +98,7 @@ Provide basic settings and the role generates the full CR:
 | `memory_request` | `k8ssandra_memory_request` | Memory request |
 | `heap_size` | `k8ssandra_heap_size` | JVM heap size |
 | `soft_pod_anti_affinity` | `k8ssandra_soft_pod_anti_affinity` | Soft pod anti-affinity |
-| `axon_agent_org` | `k8ssandra_axon_agent_org` | AxonOps org |
+| `axon_agent_org` | `k8ssandra_axon_agent_org` | AxonOps org. Letters (A-Z, a-z) and dashes only. The per-cluster value is validated too. |
 | `axon_agent_key` | `k8ssandra_axon_agent_key` | AxonOps API key |
 | `axon_agent_server_host` | `k8ssandra_axon_agent_server_host` | AxonOps server host |
 | `axon_agent_server_port` | `k8ssandra_axon_agent_server_port` | AxonOps server port |

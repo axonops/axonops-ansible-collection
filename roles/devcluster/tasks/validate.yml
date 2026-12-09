@@ -18,6 +18,12 @@
       - devcluster_cassandra_version | string in ['5.0', '4.1', '4.0']
     fail_msg: "devcluster_cassandra_version must be '5.0', '4.1', or '4.0', got: '{{ devcluster_cassandra_version }}'"
 
+- name: Assert devcluster_axonops_org format
+  ansible.builtin.assert:
+    that:
+      - devcluster_axonops_org is regex('[A-Za-z-]+', match_type='fullmatch')
+    fail_msg: "devcluster_axonops_org '{{ devcluster_axonops_org }}' is invalid: only letters (A-Z, a-z) and dashes are allowed."
+
 - name: Assert devcluster_axon_dash_port is a valid port number
   ansible.builtin.assert:
     that:

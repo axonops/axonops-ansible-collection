@@ -136,4 +136,34 @@
           - "'discovery.type=single-node' in _rendered_1node.services.opensearch.environment"
         success_msg: "PASS: OpenSearch security plugin disabled and single-node mode set"
 
+    - name: "TEST 9 - Reject an org name with invalid characters"
+      block:
+        - name: "TEST 9 - Include the role with an invalid org name"
+          ansible.builtin.include_role:
+            name: devcluster
+          vars:
+            devcluster_axonops_org: "demo1"
+        - name: "TEST 9 - Fail if validation passed"
+          ansible.builtin.fail:
+            msg: "Role accepted an invalid org name"
+      rescue:
+        - name: "TEST 9 - Record the failure message"
+          ansible.builtin.set_fact:
+            _org_name_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: "TEST 9 - Assert the invalid org name was rejected"
+      ansible.builtin.assert:
+        that:
+          - _org_name_msg is defined
+          - "'devcluster_axonops_org' in _org_name_msg"
+          - "'only letters' in _org_name_msg"
+        success_msg: "PASS: invalid org name rejected"
+
+    - name: "TEST 9 - Accept a valid org name"
+      ansible.builtin.include_role:
+        name: devcluster
+        tasks_from: validate.yml
+      vars:
+        devcluster_axonops_org: "My-Org"
+
 # code: language=ansible

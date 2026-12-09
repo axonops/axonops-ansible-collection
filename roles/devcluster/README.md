@@ -56,7 +56,7 @@ The stack runs OpenSearch (metrics backend), axon-server, axon-dash, and one to 
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `devcluster_axonops_org` | `demo` | Organisation name shown in the AxonOps UI. This value is used to identify the cluster in axon-server. |
+| `devcluster_axonops_org` | `demo` | Organisation name shown in the AxonOps UI. This value is used to identify the cluster in axon-server. Letters (A-Z, a-z) and dashes only. |
 
 ### Registry
 
