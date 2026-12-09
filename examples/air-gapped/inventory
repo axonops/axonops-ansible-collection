@@ -1,0 +1,2 @@
+[axonops_server]
+axonops.example.internal ansible_user=root
