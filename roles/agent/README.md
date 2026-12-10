@@ -9,7 +9,7 @@ There are a few configuration options you'll need to update to match your enviro
 # Leave as the default (agents.axonops.cloud) to connect to the SaaS service
 axon_agent_server_host: agents.axonops.cloud
 # This is used to identify your Organization
-axon_agent_customer_name: MyCompany
+axon_agent_customer_name: mycompany
 # The default is to use the server hostname, override if needed
 axon_agent_host_name: "{{ ansible_hostname }}"
 ```
@@ -39,7 +39,7 @@ axon_agent_tls_cafile: /path/to/ca.crt
 - hosts: cassandra
   gather_facts: true
   vars:
-    axon_agent_customer_name: MyCompany
+    axon_agent_customer_name: mycompany
   roles:
     - role: axonops.axonops.agent
       tags: axonops-agent

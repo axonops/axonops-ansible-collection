@@ -69,3 +69,28 @@
         that:
           - argspec_missing_msg is defined
           - "'Validation of arguments failed' in argspec_missing_msg"
+
+    - name: "Invalid characters in kafka_axonops_org"
+      block:
+        - name: Include the role with an invalid org name
+          ansible.builtin.include_role:
+            name: kafka
+          vars:
+            kafka_node_id: 1
+            kafka_axonops_agent_enabled: true
+            kafka_axonops_org: "my_org"
+            kafka_axonops_cluster_name: argspec
+        - name: Fail if validation passed
+          ansible.builtin.fail:
+            msg: "Role accepted an invalid org name"
+      rescue:
+        - name: Record the failure message
+          ansible.builtin.set_fact:
+            org_name_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: Assert the invalid org name was rejected
+      ansible.builtin.assert:
+        that:
+          - org_name_msg is defined
+          - "'kafka_axonops_org' in org_name_msg"
+          - "'starting with a letter' in org_name_msg"

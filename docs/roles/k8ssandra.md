@@ -67,7 +67,7 @@ These defaults apply to all clusters unless overridden per-cluster.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `k8ssandra_axon_agent_org` | `""` | **Required.** AxonOps organisation identifier |
+| `k8ssandra_axon_agent_org` | `""` | **Required.** AxonOps organisation identifier. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash. |
 | `k8ssandra_axon_agent_key` | `""` | **Required.** AxonOps API key |
 | `k8ssandra_axon_agent_server_host` | `agents.axonops.cloud` | AxonOps server hostname. Use `agents.axonops.cloud` for SaaS or your on-prem hostname |
 | `k8ssandra_axon_agent_server_port` | Auto-detected | `443` for SaaS, `1888` for on-prem |
@@ -98,7 +98,7 @@ Provide basic settings and the role generates the full CR:
 | `memory_request` | `k8ssandra_memory_request` | Memory request |
 | `heap_size` | `k8ssandra_heap_size` | JVM heap size |
 | `soft_pod_anti_affinity` | `k8ssandra_soft_pod_anti_affinity` | Soft pod anti-affinity |
-| `axon_agent_org` | `k8ssandra_axon_agent_org` | AxonOps org |
+| `axon_agent_org` | `k8ssandra_axon_agent_org` | AxonOps org. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash. The per-cluster value is validated too. |
 | `axon_agent_key` | `k8ssandra_axon_agent_key` | AxonOps API key |
 | `axon_agent_server_host` | `k8ssandra_axon_agent_server_host` | AxonOps server host |
 | `axon_agent_server_port` | `k8ssandra_axon_agent_server_port` | AxonOps server port |
@@ -134,7 +134,7 @@ Deploy a 3-node Cassandra 5.x cluster with AxonOps monitoring:
   gather_facts: false
 
   vars:
-    k8ssandra_axon_agent_org: "MY-ORG"
+    k8ssandra_axon_agent_org: "my-org"
     k8ssandra_axon_agent_key: "MY-KEY"
 
     k8ssandra_clusters:
@@ -158,7 +158,7 @@ Deploy a 3-node Cassandra 5.x cluster with AxonOps monitoring:
   gather_facts: false
 
   vars:
-    k8ssandra_axon_agent_org: "MY-ORG"
+    k8ssandra_axon_agent_org: "my-org"
     k8ssandra_axon_agent_key: "MY-KEY"
 
     k8ssandra_clusters:
@@ -187,7 +187,7 @@ Deploy a 3-node Cassandra 5.x cluster with AxonOps monitoring:
   gather_facts: false
 
   vars:
-    k8ssandra_axon_agent_org: "MY-ORG"
+    k8ssandra_axon_agent_org: "my-org"
     k8ssandra_axon_agent_key: "MY-KEY"
 
     k8ssandra_clusters:
@@ -218,7 +218,7 @@ Deploy several independent clusters in one run:
   gather_facts: false
 
   vars:
-    k8ssandra_axon_agent_org: "MY-ORG"
+    k8ssandra_axon_agent_org: "my-org"
     k8ssandra_axon_agent_key: "MY-KEY"
 
     k8ssandra_clusters:
@@ -247,7 +247,7 @@ Deploy several independent clusters in one run:
   gather_facts: false
 
   vars:
-    k8ssandra_axon_agent_org: "MY-ORG"
+    k8ssandra_axon_agent_org: "my-org"
     k8ssandra_axon_agent_key: "MY-KEY"
     k8ssandra_axon_agent_server_host: "axonops.internal.example.com"
     # Port auto-detected as 1888 for non-SaaS hosts
@@ -291,7 +291,7 @@ Pass additional environment variables to the Cassandra container:
   gather_facts: false
 
   vars:
-    k8ssandra_axon_agent_org: "MY-ORG"
+    k8ssandra_axon_agent_org: "my-org"
     k8ssandra_axon_agent_key: "MY-KEY"
 
     k8ssandra_clusters:
@@ -321,7 +321,7 @@ If cert-manager and k8ssandra-operator are already installed:
     k8ssandra_install_cert_manager: false
     k8ssandra_install_operator: false
 
-    k8ssandra_axon_agent_org: "MY-ORG"
+    k8ssandra_axon_agent_org: "my-org"
     k8ssandra_axon_agent_key: "MY-KEY"
 
     k8ssandra_clusters:

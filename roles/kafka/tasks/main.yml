@@ -26,6 +26,14 @@
   when: kafka_axonops_agent_enabled | bool
   tags: always
 
+- name: Validate kafka_axonops_org format
+  ansible.builtin.assert:
+    that:
+      - kafka_axonops_org is regex('[a-z]([0-9a-z-]*[0-9a-z])?', match_type='fullmatch')
+    fail_msg: "kafka_axonops_org '{{ kafka_axonops_org }}' is invalid: use lowercase letters, digits and dashes, starting with a letter and not ending with a dash."
+  when: kafka_axonops_agent_enabled | bool
+  tags: always
+
 - name: Warn about replication factor of 1 in multi-node play
   ansible.builtin.debug:
     msg: >-

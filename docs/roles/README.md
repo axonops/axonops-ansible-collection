@@ -283,7 +283,7 @@ Deploy Cassandra 5.x on Kubernetes with AxonOps monitoring:
 - hosts: localhost
   connection: local
   vars:
-    k8ssandra_axon_agent_org: "MY-ORG"
+    k8ssandra_axon_agent_org: "my-org"
     k8ssandra_axon_agent_key: "MY-KEY"
     k8ssandra_clusters:
       - name: my-cluster
@@ -307,7 +307,7 @@ Deploy Kafka on Kubernetes with AxonOps monitoring:
 - hosts: localhost
   connection: local
   vars:
-    strimzi_axon_agent_org: "MY-ORG"
+    strimzi_axon_agent_org: "my-org"
     strimzi_axon_agent_key: "MY-KEY"
     strimzi_clusters:
       - name: my-kafka

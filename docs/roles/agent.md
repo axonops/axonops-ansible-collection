@@ -18,7 +18,7 @@ The `agent` role installs and configures the AxonOps Agent on Cassandra nodes. T
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `axon_agent_server_host` | Server name or IP where the AxonOps server is running | `agents.axonops.cloud` or `192.168.1.10` |
-| `axon_agent_customer_name` | Organization name to identify your deployment | `mycompany` |
+| `axon_agent_customer_name` | Organization name to identify your deployment. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash. | `mycompany` |
 
 ### Java Agent Configuration
 

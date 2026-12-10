@@ -28,6 +28,20 @@
   when: item.custom_specs is not defined
   tags: always
 
+- name: Validate AxonOps org name format
+  ansible.builtin.assert:
+    that:
+      - (item.axon_agent_org | default(strimzi_axon_agent_org)) is regex('[a-z]([0-9a-z-]*[0-9a-z])?', match_type='fullmatch')
+    fail_msg: >-
+      AxonOps org name '{{ item.axon_agent_org | default(strimzi_axon_agent_org) }}'
+      for cluster '{{ item.name }}' is invalid: use lowercase letters, digits and dashes,
+      starting with a letter and not ending with a dash. Check axon_agent_org or strimzi_axon_agent_org.
+  loop: "{{ strimzi_clusters }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.custom_specs is not defined
+  tags: always
+
 # --- Strimzi Operator -------------------------------------------------------
 
 - name: Install Strimzi operator

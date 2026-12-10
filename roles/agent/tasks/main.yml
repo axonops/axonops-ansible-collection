@@ -5,6 +5,12 @@
       - axon_agent_customer_name is defined
     fail_msg: "You must configured the axon_agent_customer_name variable."
 
+- name: Validate axon_agent_customer_name format
+  ansible.builtin.assert:
+    that:
+      - axon_agent_customer_name is regex('[a-z]([0-9a-z-]*[0-9a-z])?', match_type='fullmatch')
+    fail_msg: "axon_agent_customer_name '{{ axon_agent_customer_name }}' is invalid: use lowercase letters, digits and dashes, starting with a letter and not ending with a dash."
+
 - name: Confirm if SSL is required
   ansible.builtin.assert:
     that:

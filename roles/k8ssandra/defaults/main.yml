@@ -38,7 +38,7 @@ k8ssandra_operator_wait_timeout: 300
 #       dc_size: 3
 #       storage_size: 10Gi
 #       heap_size: 1G
-#       axon_agent_org: "MY-ORG"
+#       axon_agent_org: "my-org"
 #       axon_agent_key: "MY-KEY"
 #
 # Example (custom mode):

@@ -1,4 +1,19 @@
 ---
+- name: Preflight check
+  ansible.builtin.assert:
+    that:
+      - axon_server_state is defined
+      - axon_server_state in ['present', 'absent']
+      - axon_server_org_name is defined
+      - axon_server_org_name | length > 0
+    fail_msg: "axon_server_state must be 'present' or 'absent', and axon_server_org_name must be set."
+
+- name: Validate axon_server_org_name format
+  ansible.builtin.assert:
+    that:
+      - axon_server_org_name is regex('[a-z]([0-9a-z-]*[0-9a-z])?', match_type='fullmatch')
+    fail_msg: "axon_server_org_name '{{ axon_server_org_name }}' is invalid: use lowercase letters, digits and dashes, starting with a letter and not ending with a dash."
+
 - name: Add warning if no licence key
   ansible.builtin.debug:
     msg: "WARNING: No license key provided. Axon Server will run in development mode with limited features and a warning message on the UI. Please provide a valid license key to unlock all features and remove the warning message."
@@ -15,15 +30,6 @@
   ansible.builtin.include_tasks: "repo/{{ ansible_os_family }}.yml"
   tags:
     - axon_server_repo
-
-- name: Preflight check
-  ansible.builtin.assert:
-    that:
-      - axon_server_state is defined
-      - axon_server_state in ['present', 'absent']
-      - axon_server_org_name is defined
-      - axon_server_org_name | length > 0
-    fail_msg: "axon_server_state must be 'present' or 'absent', and axon_server_org_name must be set."
 
 - name: Validate LDAP settings
   ansible.builtin.include_tasks: ldap_preflight.yml

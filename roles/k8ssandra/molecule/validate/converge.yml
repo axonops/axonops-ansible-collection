@@ -195,4 +195,29 @@
           - _multi_dc_rendered.spec.cassandra.datacenters[1].size == 3
         success_msg: "PASS: Multi-DC renders correctly"
 
+    - name: "TEST 11 - Reject an org name with invalid characters"
+      block:
+        - name: "TEST 11 - Include the role with an invalid org name"
+          ansible.builtin.include_role:
+            name: k8ssandra
+          vars:
+            k8ssandra_clusters:
+              - name: bad-org
+                axon_agent_org: "1org"
+        - name: "TEST 11 - Fail if validation passed"
+          ansible.builtin.fail:
+            msg: "Role accepted an invalid org name"
+      rescue:
+        - name: "TEST 11 - Record the failure message"
+          ansible.builtin.set_fact:
+            _org_name_msg: "{{ ansible_failed_result | to_json }}"
+
+    - name: "TEST 11 - Assert the invalid org name was rejected"
+      ansible.builtin.assert:
+        that:
+          - _org_name_msg is defined
+          - "'bad-org' in _org_name_msg"
+          - "'starting with a letter' in _org_name_msg"
+        success_msg: "PASS: invalid org name rejected"
+
 # code: language=ansible

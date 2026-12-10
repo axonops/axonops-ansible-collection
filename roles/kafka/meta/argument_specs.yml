@@ -398,7 +398,7 @@ argument_specs:
         description: Checksum of the Kafka archive in C(algorithm:value) form. Fetched from the Apache download site when unset.
       kafka_axonops_org:
         type: str
-        description: Organisation name in AxonOps. Required when O(kafka_axonops_agent_enabled=true).
+        description: Organisation name in AxonOps. Required when O(kafka_axonops_agent_enabled=true). Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash.
       kafka_axonops_key:
         type: str
         no_log: true

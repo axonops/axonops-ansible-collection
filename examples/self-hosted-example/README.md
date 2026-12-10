@@ -151,7 +151,7 @@ AxonOps Server variables, set on `axonops_server`:
 
 | Variable | Description |
 |----------|-------------|
-| `axon_server_org_name` | **Required.** Organisation name. Must match `axon_agent_customer_name` on the Cassandra nodes |
+| `axon_server_org_name` | **Required.** Organisation name. Must match `axon_agent_customer_name` on the Cassandra nodes. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash. |
 | `axon_server_searchdb_hosts` | List of OpenSearch API URLs, derived from the `axonops_searchdb` group. Use `https://` with the Security plugin enabled |
 | `axon_server_searchdb_username` | Username for AxonOps Server to connect to OpenSearch (typically `admin`) |
 | `axon_server_searchdb_password` | Must match `opensearch_admin_password` |
@@ -177,7 +177,7 @@ Defines the `axonops_cassandra` nodes plus an `axonops_server` group so agents k
 | `cassandra_dc` / `cassandra_rack` | Topology. `cassandra_dc` must match `axon_server_local_dc` |
 | `cassandra_seeds` | Derived from the `axonops_cassandra` group |
 | `axon_agent_server_host` | Derived from the `axonops_server` group. Remove it to use the SaaS environment (role default `agents.axonops.cloud`) |
-| `axon_agent_customer_name` | Must match `axon_server_org_name` on the AxonOps Server |
+| `axon_agent_customer_name` | Must match `axon_server_org_name` on the AxonOps Server. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash. |
 | `axon_java_agent` | Agent JAR matching your Cassandra and JDK version |
 
 ## AxonOps Server Version Compatibility

@@ -19,7 +19,7 @@ Deploys AxonOps Agent alongside Apache Cassandra on target hosts.
 - `axon_agent_version`: AxonOps Agent version (role default is empty, which installs the latest)
 - `axon_java_agent`: Java agent package (e.g., `axon-cassandra4.1-agent`)
 - `axon_agent_server_host`: AxonOps Server endpoint
-- `axon_agent_customer_name`: Organization identifier
+- `axon_agent_customer_name`: Organization identifier. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash.
 - `install_cassandra`: Set to `false` if Cassandra is already installed
 
 ### Server Deployment
@@ -127,7 +127,7 @@ Deploys Apache Kafka 4.0 in KRaft mode (no ZooKeeper) with the AxonOps Agent.
 
 **Key Variables:**
 - `kafka_node_id`: Unique per host, set in the inventory (`kafka1 kafka_node_id=1`)
-- `kafka_axonops_org`: AxonOps organisation name (must match `axon_server_org_name`)
+- `kafka_axonops_org`: AxonOps organisation name (must match `axon_server_org_name`). Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash.
 - `kafka_axonops_cluster_name`: Cluster name shown in AxonOps
 - `kafka_axonops_server_host`: AxonOps Server host, or remove it and set `kafka_axonops_key` for SaaS
 
