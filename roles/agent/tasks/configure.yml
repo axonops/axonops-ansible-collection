@@ -7,7 +7,7 @@
     dest: /etc/axonops/axon-agent.yml
     owner: axonops
     group: axonops
-    mode: "0644"
+    mode: "0640"
 
 - name: Make sure axon-agent.service.d directory is present if needed
   ansible.builtin.file:
