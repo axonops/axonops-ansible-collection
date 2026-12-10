@@ -73,6 +73,8 @@ packages manually once Reports v2 is confirmed working.
 |----------|---------|-------------|
 | `axon_agent_public_repository` | `present` | Enable public repository |
 | `axon_agent_beta_repository` | `absent` | Enable beta repository |
+| `axonops_debian_repository` | `deb https://packages.axonops.com/apt axonops-apt main` | Debian repository as `deb URI SUITE COMPONENT`, without options (e.g. an internal mirror) |
+| `axonops_debian_repository_key_url` | `https://packages.axonops.com/apt/repo-signing-key.gpg` | URL of the Debian repository signing key. Hosts that already have the key keep it: if the mirror signs with another key, delete `/tmp/axonops-repo-signing-key.gpg` and `/usr/share/keyrings/axonops-archive-keyring.gpg` on them |
 | `has_internet_access` | `true` | Whether the system has internet access |
 
 ## Dependencies

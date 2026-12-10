@@ -8,6 +8,12 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Added
 
+- **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
+  `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
+  key URL. `agent`, `dash` and `cqlai` now read `axonops_debian_repository`, as `server`
+  already did, and all four take the key from the new `axonops_debian_repository_key_url`,
+  so an internal mirror can replace `packages.axonops.com`. Defaults are unchanged.
+
 - **CLI: `--cluster-type` flag**: `cli/axonopscli` accepted only Cassandra clusters. Every
   component built its API URL with a hardcoded `cassandra` segment, so the CLI could not target a
   DSE or Kafka cluster no matter what was passed. Added a global `--cluster-type` flag (env var

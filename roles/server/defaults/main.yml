@@ -82,4 +82,5 @@ axon_server_public_repository: present
 axon_server_beta_repository: absent
 
 axonops_debian_repository: "deb https://packages.axonops.com/apt axonops-apt main"
+axonops_debian_repository_key_url: https://packages.axonops.com/apt/repo-signing-key.gpg
 axonops_redhat_repository: "https://packages.axonops.com/yum"

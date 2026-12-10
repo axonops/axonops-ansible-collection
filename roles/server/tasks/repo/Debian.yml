@@ -13,7 +13,7 @@
 
 - name: Download AxonOps apt repository key
   ansible.builtin.get_url:
-    url: https://packages.axonops.com/apt/repo-signing-key.gpg
+    url: "{{ axonops_debian_repository_key_url }}"
     dest: /tmp/axonops-repo-signing-key.gpg
     mode: '0644'
 
@@ -31,7 +31,7 @@
 
 - name: Set AxonOps apt repository
   ansible.builtin.apt_repository:
-    repo: "deb [signed-by=/usr/share/keyrings/axonops-archive-keyring.gpg] {{ axonops_debian_repository.split('deb ')[1] }}"
+    repo: "deb [signed-by=/usr/share/keyrings/axonops-archive-keyring.gpg] {{ axonops_debian_repository.split('deb ', 1)[1] }}"
     state: "present"
     update_cache: true
     validate_certs: "{{ axon_server_validate_certs | default(true) }}"
