@@ -1,5 +1,38 @@
 ---
 
+# Before the first apt run: needrestart would restart the JVM holding the Java agent jar.
+- name: Configure needrestart exclusions
+  when: ansible_os_family == "Debian"
+  block:
+    - name: Check needrestart exclusions are a list of unit names
+      ansible.builtin.assert:
+        that:
+          - axon_agent_needrestart_exclude is not none
+          - axon_agent_needrestart_exclude is not string
+          - axon_agent_needrestart_exclude is not mapping
+          - axon_agent_needrestart_exclude | reject('match', '^[A-Za-z0-9:_.@-]+\Z') | list | length == 0
+        fail_msg: "axon_agent_needrestart_exclude must be a list of systemd unit names; got {{ axon_agent_needrestart_exclude }}"
+
+    - name: Ensure needrestart conf.d directory exists
+      ansible.builtin.file:
+        path: /etc/needrestart/conf.d
+        state: directory
+        mode: "0755"
+      when: axon_agent_needrestart_exclude | length > 0
+
+    - name: Keep needrestart from restarting the monitored services
+      ansible.builtin.template:
+        src: needrestart.conf.j2
+        dest: /etc/needrestart/conf.d/axonops.conf
+        mode: "0644"
+      when: axon_agent_needrestart_exclude | length > 0
+
+    - name: Remove needrestart exclusions when none are configured
+      ansible.builtin.file:
+        path: /etc/needrestart/conf.d/axonops.conf
+        state: absent
+      when: axon_agent_needrestart_exclude | length == 0
+
 - name: Include Debian repos
   ansible.builtin.import_tasks: repo/Debian.yml
   when: ansible_os_family == "Debian"

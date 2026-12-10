@@ -23,6 +23,9 @@ axon_agent_upper_lower_case_dse_template_var: DSE
 # Set this true to include the "dse" or "cassandra" section in axon-agent.yml. This is not normally required in recent versions.
 axon_agent_include_service_config: false
 
+# systemd units needrestart must not restart after an upgrade of the Java agent jar (Debian family).
+axon_agent_needrestart_exclude: []
+
 axon_agent_install: true
 axon_agent_configure: true
 
