@@ -16,7 +16,7 @@ Deploys AxonOps Agent alongside Apache Cassandra on target hosts.
 - Connects to AxonOps Server or SaaS
 
 **Key Variables:**
-- `axon_agent_version`: AxonOps Agent version (role default is empty, which installs the latest)
+- `axon_agent_version` / `axon_java_agent_version`: AxonOps Agent and Java agent versions (role defaults are empty, which installs the latest)
 - `axon_java_agent`: Java agent package (e.g., `axon-cassandra4.1-agent`)
 - `axon_agent_server_host`: AxonOps Server endpoint
 - `axon_agent_customer_name`: Organization identifier. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash.
