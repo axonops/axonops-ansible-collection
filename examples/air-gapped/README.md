@@ -157,7 +157,7 @@ Each role gets its packages in a different way. This is how the playbook keeps e
 | Role | RHEL family ([`vars/RedHat.yml`](vars/RedHat.yml)) | Debian/Ubuntu ([`vars/Debian.yml`](vars/Debian.yml)) |
 |------|----------------------------------------------------|------------------------------------------------------|
 | `server` | The role has no option to install from a file. `bundle/repo` holds the real yum metadata and only the packages needed. It is used as a `file://` repository through `axonops_redhat_repository` | `bundle/apt` holds the real apt metadata, still signed by AxonOps, and only the packages needed. It is used as a `file:` repository through `axonops_debian_repository` |
-| `agent` | Offline path: `has_internet_access: false` plus `axon_java_agent_force_offline_install: true`. The agent installs only when both are set | The offline path only handles `.rpm` files. The role installs with apt from the local repository. `axon_agent_public_repository: absent` stops it adding `packages.axonops.com` |
+| `agent` | Offline path: `has_internet_access: false` plus `axon_java_agent_force_offline_install: true`. The agent installs only when both are set | The offline path only handles `.rpm` files. The role installs with apt from the local repository, set through `axonops_debian_repository` |
 | `dash` | Offline path: `axon_dash_download_path` and `axon_reporting_download_path` | apt from the local repository. The role would install `axon-dash-<version>`, which apt cannot resolve, so `axon_dash_version` is empty and an apt pin selects `offline_dash_version` |
 
 Each OS family needs one more workaround:

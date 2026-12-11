@@ -23,11 +23,17 @@ axon_agent_upper_lower_case_dse_template_var: DSE
 # Set this true to include the "dse" or "cassandra" section in axon-agent.yml. This is not normally required in recent versions.
 axon_agent_include_service_config: false
 
+# systemd units needrestart must not restart after an upgrade of the Java agent jar (Debian family).
+axon_agent_needrestart_exclude: []
+
 axon_agent_install: true
 axon_agent_configure: true
 
 # repository
 axon_agent_public_repository: present
+# Debian: the AxonOps apt source and its signing key (e.g. an internal mirror).
+axonops_debian_repository: "deb https://packages.axonops.com/apt axonops-apt main"
+axonops_debian_repository_key_url: https://packages.axonops.com/apt/repo-signing-key.gpg
 axon_agent_beta_repository: absent
 axon_agent_dev_repository: absent
 
