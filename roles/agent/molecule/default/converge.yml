@@ -25,7 +25,32 @@
           - "'axon_agent_customer_name' in org_name_msg"
           - "'starting with a letter' in org_name_msg"
 
-- name: Converge
+- name: Converge with only axon_agent_version set
+  hosts: all
+  vars:
+    axon_agent_customer_name: molecule
+  roles:
+    - role: agent
+      vars:
+        axon_java_agent: "axon-cassandra5.0-agent-jdk17"
+        axon_agent_version: "2.0.21"
+  post_tasks:
+    - name: Gather installed packages
+      ansible.builtin.package_facts:
+
+    - name: Assert axon-agent is pinned and the Java agent is not
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages['axon-agent'][0].version == '2.0.21'
+          - axon_java_agent_pkg == 'axon-cassandra5.0-agent-jdk17'
+          - ansible_facts.packages['axon-cassandra5.0-agent-jdk17'][0].version != '1.0.10'
+
+    - name: Remove the Java agent so the next play can pin it
+      ansible.builtin.package:
+        name: axon-cassandra5.0-agent-jdk17
+        state: absent
+
+- name: Converge with only axon_java_agent_version set
   hosts: all
   vars:
     axon_agent_customer_name: molecule
@@ -93,10 +118,10 @@
     - name: Gather installed packages
       ansible.builtin.package_facts:
 
-    - name: Assert the Java agent pin applied without axon_agent_version
+    - name: Assert the Java agent is pinned and axon-agent is not
       ansible.builtin.assert:
         that:
-          - "'axon-agent' in ansible_facts.packages"
+          - axon_agent_pkg == 'axon-agent'
           - ansible_facts.packages['axon-cassandra5.0-agent-jdk17'][0].version == '1.0.10'
 
 # code: language=ansible
