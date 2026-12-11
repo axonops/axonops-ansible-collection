@@ -25,8 +25,12 @@ The `agent` role installs and configures the AxonOps Agent on Cassandra nodes. T
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `axon_java_agent` | `axon-cassandra5.0-agent-jdk17` | Java agent version to install. Options: `axon-cassandra3.11-agent`, `axon-cassandra4.1-agent`, `axon-cassandra5.0-agent-jdk17`, `axon-dse6.0-agent`, `axon-dse6.7-agent`, `axon-dse5.1-agent`, or empty string to skip |
-| `axon_agent_version` | `""` (latest) | Version of the `axon-agent` package to install. Required for offline installation |
-| `axon_java_agent_version` | `""` (latest) | Version of the Java agent package to install, independently of `axon_agent_version`. Required for offline installation |
+| `axon_agent_version` | `""` (latest) | Version of the `axon-agent` package to install. Required when `has_internet_access` is `false` |
+| `axon_java_agent_version` | `""` (latest) | Version of the Java agent package to install, independently of `axon_agent_version`. Required for an offline install (`has_internet_access: false` or `axon_java_agent_force_offline_install: true`) when `axon_java_agent` is set |
+| `axon_agent_download_path` | _unset_ | Offline install (`has_internet_access: false`): path on the control node to the `axon-agent` `.rpm` or `.deb`. Requires `axon_agent_version` |
+| `axon_java_agent_download_path` | _unset_ | Offline install: path on the control node to the Java agent `.rpm` or `.deb`. Requires `axon_java_agent_version` |
+| `has_internet_access` | `true` | When `false`, both packages are copied from the control node and installed |
+| `axon_java_agent_force_offline_install` | `false` | Install only the Java agent from `axon_java_agent_download_path`, even with internet access |
 
 ### Network Configuration
 
@@ -181,7 +185,7 @@ None
 - **needrestart**: upgrading the axon-agent or Java agent package can make `needrestart`, in automatic mode, restart the Cassandra or Kafka service (whose JVM holds the Java agent jar open) on every host of the play at once. The [AxonOps documentation](https://axonops.com/docs/get_started/agent_setup/) warns about this and recommends removing `needrestart`; `axon_agent_needrestart_exclude` keeps it but leaves the restart to you.
 - **Service Configuration**: By default, the role does not include the service-specific configuration in `axon-agent.yml` unless `axon_agent_include_service_config` is set to `true`
 - **Repository Management**: The role supports public, beta, and dev repositories. Use `axon_agent_public_repository`, `axon_agent_beta_repository`, and `axon_agent_dev_repository` to control which repositories are enabled. On Debian, `axonops_debian_repository` and `axonops_debian_repository_key_url` point the public one at an internal mirror
-- **Offline Installation**: For air-gapped environments, set `has_internet_access: false` and `axon_java_agent_force_offline_install: true`
+- **Offline Installation**: For air-gapped environments, set `has_internet_access: false`. Both packages are then copied from the control node (`axon_agent_download_path` and `axon_java_agent_download_path`) and installed. With internet access, `axon_java_agent_force_offline_install: true` installs only the Java agent from `axon_java_agent_download_path`. An offline install needs `axon_java_agent_version` and `axon_java_agent_download_path` unless `axon_java_agent` is empty; with `has_internet_access: false` it also needs `axon_agent_version` and `axon_agent_download_path`
 
 ## Tags
 
