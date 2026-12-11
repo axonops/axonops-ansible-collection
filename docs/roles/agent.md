@@ -58,6 +58,7 @@ The `agent` role installs and configures the AxonOps Agent on Cassandra nodes. T
 |----------|---------|-------------|
 | `axon_agent_start_at_boot` | `true` | Enable the agent to start at boot |
 | `axon_agent_state` | `present` | State of the agent: `present` or `absent` |
+| `axon_agent_needrestart_exclude` | `[]` | Debian/Ubuntu: systemd units, e.g. `["cassandra"]`, that `needrestart` must not restart after a package upgrade. Written to `/etc/needrestart/conf.d/axonops.conf` |
 | `axon_agent_ntp_server` | undefined | NTP server written to `axon-agent.yml`. Not set by default |
 | `axon_agent_key` | - | Agent key for the AxonOps server or SaaS organisation |
 | `axon_agent_cluster_name` | - | Cluster name reported by the agent |
@@ -177,6 +178,7 @@ None
 
 - **Sudoers Configuration**: The role automatically configures sudo permissions for the axonops user to manage the Cassandra service
 - **Automatic Cassandra Configuration**: You can optionally configure the role to automatically add the AxonOps agent configuration to Cassandra's `cassandra-env.sh` file by setting `axon_agent_cassandra_config_directory` and `axon_agent_cassandra_config`. Prefer sourcing the options file (`. /usr/share/axonops/axonops-jvm.options`), shipped by AxonOps Cassandra agents >= 1.1.0 for 3.11/4.0/4.1/5.0; older agents use the raw `-javaagent:` line. The role matches any existing AxonOps line and replaces it, so switching methods on an existing install does not add the agent twice. Check the [AxonOps documentation](https://axonops.com/docs/get_started/agent_setup/) for the correct configuration line for your Cassandra version
+- **needrestart**: upgrading the axon-agent or Java agent package can make `needrestart`, in automatic mode, restart the Cassandra or Kafka service (whose JVM holds the Java agent jar open) on every host of the play at once. The [AxonOps documentation](https://axonops.com/docs/get_started/agent_setup/) warns about this and recommends removing `needrestart`; `axon_agent_needrestart_exclude` keeps it but leaves the restart to you.
 - **Service Configuration**: By default, the role does not include the service-specific configuration in `axon-agent.yml` unless `axon_agent_include_service_config` is set to `true`
 - **Repository Management**: The role supports public, beta, and dev repositories. Use `axon_agent_public_repository`, `axon_agent_beta_repository`, and `axon_agent_dev_repository` to control which repositories are enabled
 - **Offline Installation**: For air-gapped environments, set `has_internet_access: false` and `axon_java_agent_force_offline_install: true`
