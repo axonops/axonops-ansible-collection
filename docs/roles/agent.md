@@ -25,8 +25,8 @@ The `agent` role installs and configures the AxonOps Agent on Cassandra nodes. T
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `axon_java_agent` | `axon-cassandra5.0-agent-jdk17` | Java agent version to install. Options: `axon-cassandra3.11-agent`, `axon-cassandra4.1-agent`, `axon-cassandra5.0-agent-jdk17`, `axon-dse6.0-agent`, `axon-dse6.7-agent`, `axon-dse5.1-agent`, or empty string to skip |
-| `axon_agent_version` | `""` (latest) | Version of the AxonOps agent to install. Required for offline installation |
-| `axon_java_agent_version` | `1.0.10` | Version of the Java agent to install |
+| `axon_agent_version` | `""` (latest) | Version of the `axon-agent` package to install. Required for offline installation |
+| `axon_java_agent_version` | `""` (latest) | Version of the Java agent package to install, independently of `axon_agent_version`. Required for offline installation |
 
 ### Network Configuration
 

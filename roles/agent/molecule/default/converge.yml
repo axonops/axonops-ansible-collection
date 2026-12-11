@@ -57,7 +57,7 @@
     - role: agent
       vars:
         axon_java_agent: "axon-cassandra5.0-agent-jdk17"
-        axon_agent_version: "2.0.21"
+        # Java agent pinned alone: the pin must apply without axon_agent_version.
         axon_java_agent_version: "1.0.10"
         axon_agent_cassandra_config_directory: /opt/cassandra/conf
         axon_agent_cassandra_config: '. /usr/share/axonops/axonops-jvm.options'
@@ -89,5 +89,14 @@
           - "\"$nrconf{override_rc}->{qr'^cassandra(\\\\.service)?$'} = 0;\" in (_nr_conf.content | b64decode)"
           - "\"$nrconf{override_rc}->{qr'^cassandra@dc1(\\\\.service)?$'} = 0;\" in (_nr_conf.content | b64decode)"
       when: ansible_os_family == 'Debian'
+
+    - name: Gather installed packages
+      ansible.builtin.package_facts:
+
+    - name: Assert the Java agent pin applied without axon_agent_version
+      ansible.builtin.assert:
+        that:
+          - "'axon-agent' in ansible_facts.packages"
+          - ansible_facts.packages['axon-cassandra5.0-agent-jdk17'][0].version == '1.0.10'
 
 # code: language=ansible
