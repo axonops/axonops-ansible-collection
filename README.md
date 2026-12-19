@@ -28,6 +28,10 @@ For more information about Ansible, visit the [Ansible project documentation](ht
 Although this example project has been implemented using Ansible, it is possible to achieve similar results using alternative tools like Chef or Puppet,
 offering flexibility for those who prefer different automation solutions.
 
+## New to Ansible?
+
+The [getting started course](docs/getting-started/README.md) begins with installing Ansible and ends with a three-node Cassandra cluster monitored by a self-hosted AxonOps server. It assumes no knowledge of Ansible or Ansible Galaxy, and there is no need to clone this repository.
+
 ## Before you start
 
 > ⚠️ **BREAKING CHANGE NOTICE**

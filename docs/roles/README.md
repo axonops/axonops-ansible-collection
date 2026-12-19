@@ -2,6 +2,8 @@
 
 This directory contains detailed documentation for each role in the AxonOps Ansible Collection.
 
+New to Ansible? Start with the [getting started course](../getting-started/README.md).
+
 Upgrading a running cluster: see [Upgrading Existing Deployments](../upgrading.md).
 
 ## Available Roles

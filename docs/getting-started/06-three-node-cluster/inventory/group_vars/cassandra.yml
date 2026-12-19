@@ -1,0 +1,12 @@
+---
+cassandra_version: "5.0.9"
+cassandra_cluster_name: learning
+cassandra_dc: dc1
+cassandra_rack: rack1
+cassandra_listen_address: "{{ node_ip }}"
+cassandra_rpc_address: "{{ node_ip }}"
+cassandra_seeds: "{{ hostvars[groups['cassandra'][0]].node_ip }}"
+cassandra_start_on_install: true
+cassandra_start_on_boot: true
+
+cassandra_compaction_throughput: 32MiB/s

@@ -8,6 +8,10 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Added
 
+- **Getting started course**: `docs/getting-started/` has nine lessons that take a reader with no Ansible
+  experience from installing Ansible to a three-node Cassandra cluster monitored by a self-hosted AxonOps
+  server. Each lesson has its own runnable project files.
+
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
   key URL. `agent`, `dash` and `cqlai` now read `axonops_debian_repository`, as `server`

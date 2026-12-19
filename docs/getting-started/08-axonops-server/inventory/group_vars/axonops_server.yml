@@ -1,0 +1,35 @@
+---
+# AxonOps server
+axon_server_org_name: mycompany
+axon_server_license_key: "{{ vault_axonops_license_key }}"
+axon_server_cql_hosts:
+  - localhost:9042
+axon_server_searchdb_hosts:
+  - https://127.0.0.1:9200
+axon_server_searchdb_username: admin
+axon_server_searchdb_password: "{{ vault_opensearch_admin_password }}"
+axon_server_searchdb_tls_skip_verify: true   # OpenSearch uses a self-signed certificate here
+
+# Dashboard
+axon_dash_listen_address: 0.0.0.0
+
+# Cassandra that stores the AxonOps metrics. Separate from the cluster being monitored.
+cassandra_version: "5.0.9"
+cassandra_cluster_name: axonops
+cassandra_dc: axonops
+cassandra_listen_address: localhost
+cassandra_rpc_address: localhost
+cassandra_seeds: localhost
+cassandra_start_on_install: true
+cassandra_start_on_boot: true
+
+# OpenSearch that stores the AxonOps logs, events and configuration
+opensearch_cluster_name: axonops
+opensearch_cluster_type: single-node
+opensearch_heap_size: 1g
+opensearch_network_host: 127.0.0.1
+opensearch_domain_name: example.com
+# Limits for the whole server. The role defaults are too low for a server that also runs Cassandra.
+opensearch_fs_file_max: 2097152
+opensearch_vm_max_map_count: 1048575
+opensearch_admin_password: "{{ vault_opensearch_admin_password }}"
