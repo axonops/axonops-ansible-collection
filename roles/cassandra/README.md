@@ -146,6 +146,8 @@ cassandra_ssl_internode_keystore_file: /etc/cassandra/tls/node-combined.pem
 cassandra_ssl_truststore_file: /etc/cassandra/tls/ca.pem
 ```
 
+The keystore password variables are not used in file mode. For an encrypted key, set `cassandra_ssl_internode_pem_private_key_password` and see [PEM-based TLS](../../docs/roles/cassandra.md#pem-based-tls-cassandra-41) for the formats that work.
+
 **Key requirements:**
 - Private keys must be **PKCS#8** format (`-----BEGIN PRIVATE KEY-----`). Convert PKCS#1 keys with `openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key`.
 - `private_key` / `keystore_file` must contain the private key **and** certificate chain **concatenated** — Cassandra reads both from the same value.

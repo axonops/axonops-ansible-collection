@@ -37,6 +37,16 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **`cassandra` role: PEM files did not work** (#217): without an inline key, the role wrote
+  an empty key to `cassandra.yaml` instead of the paths in
+  `cassandra_ssl_internode_keystore_file`, `cassandra_ssl_client_keystore_file` and the
+  truststore variables. It now writes the paths, on 4.1 and 5.0. The role also stops early
+  when a PEM key or the trusted certificates are missing.
+
+  On 4.1 with PEM, `cassandra_ssl_client_encryption_protocol` had no effect and is now used.
+  A playbook that already sets it to something other than `TLS` changes `cassandra.yaml`,
+  Cassandra restarts, and clients without that protocol cannot connect.
+
 - **`cassandra` role ignored TLS settings on 5.0** (#219):
   `cassandra_ssl_internode_protocol`, `cassandra_cipher_suites_server_encryption` and
   `cassandra_ssl_internode_require_client_auth` had no effect on 5.0. With PEM,
