@@ -114,6 +114,14 @@ All notable changes to this collection are documented here. The format is based 
   `cassandra_ssl_internode_require_client_auth` no longer has a default, and the unused
   variable `cassandra_server_encryption_options_require_client_auth` was removed. Playbooks
   that read them need their own default.
+- **`axon-server.yml` was readable by every local user with access to its folder** (#204): the
+  file holds the search database, CQL and LDAP passwords and the license key, and the
+  `server` role wrote it with mode `0644`. The packages close the `/etc/axonops` folder to
+  other users, but the `kafka` role opens it. The mode of the file is now `0640`, also for
+  existing files after the next run. That run restarts `axon-server`. The role also no longer
+  shows a diff for this file, because `--diff` printed the passwords. Replace these passwords
+  if untrusted local users had access, or if the output of a run with `--diff` was shared or
+  stored.
 
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
