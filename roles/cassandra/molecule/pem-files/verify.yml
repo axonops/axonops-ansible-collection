@@ -1,0 +1,107 @@
+---
+- name: Verify the configuration with PEM files
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  vars:
+    _server: "{{ (verify_yaml.content | b64decode | from_yaml).server_encryption_options }}"
+    _client: "{{ (verify_yaml.content | b64decode | from_yaml).client_encryption_options }}"
+  tasks:
+    - name: Read cassandra.yaml
+      ansible.builtin.slurp:
+        src: "/opt/apache-cassandra-{{ cassandra_version }}/conf/cassandra.yaml"
+      register: verify_yaml
+
+    - name: File paths are written
+      ansible.builtin.assert:
+        that:
+          - _server.keystore == '/etc/cassandra/tls/node.pem'
+          - _server.truststore == '/etc/cassandra/tls/ca.pem'
+          - _client.keystore == '/etc/cassandra/tls/client.pem'
+          - _client.truststore == '/etc/cassandra/tls/client-ca.pem'
+
+    - name: No inline parameters
+      ansible.builtin.assert:
+        that:
+          - item.ssl_context_factory.class_name == 'org.apache.cassandra.security.PEMBasedSslContextFactory'
+          - "'parameters' not in item.ssl_context_factory"
+          - "'store_type' not in item"
+      loop:
+        - "{{ _server }}"
+        - "{{ _client }}"
+      loop_control:
+        label: "{{ item.keystore }}"
+
+    - name: No default password is written
+      ansible.builtin.assert:
+        that: item | select('search', 'password') | length == 0
+      loop:
+        - "{{ _server | list }}"
+        - "{{ _client | list }}"
+
+    - name: Protocol and ciphers are written
+      ansible.builtin.assert:
+        that:
+          - _client.protocol == 'TLSv1.3'
+          - _client.cipher_suites == ['TLS_AES_256_GCM_SHA384']
+
+    - name: Check that wrong settings are rejected
+      ansible.builtin.include_tasks: tasks/rejected.yml
+      loop:
+        - {name: cassandra_ssl_internode_keystore_file, vars: {cassandra_ssl_internode_keystore_file: conf/.keystore}}
+        - {name: cassandra_ssl_client_keystore_file, vars: {cassandra_ssl_client_keystore_file: conf/.keystore}}
+        - {name: cassandra_ssl_internode_pem_private_key, vars: {cassandra_ssl_internode_pem_trusted_certificates: placeholder}}
+        - {name: cassandra_ssl_client_pem_private_key, vars: {cassandra_ssl_client_pem_trusted_certificates: placeholder}}
+        - {name: cassandra_ssl_truststore_file, vars: {cassandra_ssl_truststore_file: conf/.truststore}}
+        - {name: cassandra_ssl_internode_pem_trusted_certificates, vars: {cassandra_ssl_internode_pem_private_key: placeholder}}
+        - {name: cassandra_ssl_client_truststore_file, vars: {cassandra_ssl_client_truststore_file: ""}}
+        - {name: cassandra_ssl_client_pem_trusted_certificates, vars: {cassandra_ssl_client_pem_private_key: placeholder}}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.name }}"
+
+# The template with the role defaults and a few variables. Nothing is installed.
+- name: Verify the rendered template
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - ../../defaults/main.yml
+    - "../../vars/cassandra-{{ '4.1' if cassandra_version.startswith('4.1') else '5.0' }}.yml"
+  vars:
+    cassandra_dc: dc1
+    verify_template: "../../templates/{{ '4.1' if cassandra_version.startswith('4.1') else '5.0' }}.x/cassandra.yaml.j2"
+  tasks:
+    - name: The password of an encrypted key is written
+      ansible.builtin.assert:
+        that:
+          - _yaml.server_encryption_options.keystore_password == 'node "p#1'
+          - _yaml.client_encryption_options.keystore_password == 'client "p#2'
+          - "'truststore_password' not in _yaml.server_encryption_options"
+          - "'truststore' not in _yaml.client_encryption_options"
+      vars:
+        cassandra_ssl_internode_ssl_context_factory: pem
+        cassandra_ssl_internode_pem_private_key_password: 'node "p#1'
+        cassandra_ssl_client_ssl_context_factory: pem
+        cassandra_ssl_client_pem_private_key_password: 'client "p#2'
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+
+    - name: Inline PEM values are still written as parameters
+      ansible.builtin.assert:
+        that:
+          - item.ssl_context_factory.parameters.private_key | trim == 'KEY'
+          - item.ssl_context_factory.parameters.trusted_certificates | trim == 'CA'
+          - "['keystore', 'truststore', 'keystore_password', 'protocol', 'cipher_suites'] | intersect(item) | length == 0"
+      loop:
+        - "{{ _yaml.server_encryption_options }}"
+        - "{{ _yaml.client_encryption_options }}"
+      loop_control:
+        label: "{{ item.ssl_context_factory.class_name }}"
+      vars:
+        cassandra_ssl_internode_ssl_context_factory: pem
+        cassandra_ssl_internode_pem_private_key: KEY
+        cassandra_ssl_internode_pem_trusted_certificates: CA
+        cassandra_ssl_client_ssl_context_factory: pem
+        cassandra_ssl_client_pem_private_key: KEY
+        cassandra_ssl_client_pem_trusted_certificates: CA
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"

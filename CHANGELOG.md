@@ -61,6 +61,21 @@ All notable changes to this collection are documented here. The format is based 
   Where `cassandra_audit_logging_options` is set and `enabled` is not `true`, the next run
   removes that block and restarts Cassandra. `nodetool enableauditlog` then uses the
   Cassandra defaults unless options are passed to it.
+- **`cassandra` role: PEM files did not work** (#217): without an inline key, the role wrote
+  an empty key to `cassandra.yaml` instead of the paths in
+  `cassandra_ssl_internode_keystore_file`, `cassandra_ssl_client_keystore_file` and the
+  truststore variables. It now writes the paths, on 4.1 and 5.0. The role also stops early
+  when a PEM key or the trusted certificates are missing.
+
+  On 4.1 with PEM, `cassandra_ssl_client_encryption_protocol` had no effect and is now used.
+  A playbook that already sets it to something other than `TLS` changes `cassandra.yaml`,
+  Cassandra restarts, and clients without that protocol cannot connect.
+
+- **`cassandra` role ignored TLS settings on 5.0** (#219):
+  `cassandra_ssl_internode_protocol`, `cassandra_cipher_suites_server_encryption` and
+  `cassandra_ssl_internode_require_client_auth` had no effect on 5.0. With PEM,
+  `cassandra_ssl_client_encryption_protocol` and `cassandra_cipher_suites_client_encryption`
+  had no effect either. All of them are now used.
 
 - **mTLS did not work with the `server` role** (#213): `skipVerify` in `axon-server.yml` was
   written as text, such as `'False'`, and axon-server 2.1.0 does not start with that. It is

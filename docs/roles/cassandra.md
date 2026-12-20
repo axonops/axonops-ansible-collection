@@ -235,13 +235,27 @@ The `keystore_password_file` / `truststore_password_file` keys were added in Apa
 Cassandra 4.1 introduced `PEMBasedSslContextFactory`, which accepts PEM-encoded certificates and keys directly — no Java keystore required. The role supports two modes:
 
 - **Inline mode**: PEM content is passed as variable values (stored in Ansible Vault). The role renders a `parameters:` block in `cassandra.yaml`.
-- **File mode**: Leave `pem_private_key` empty and point the existing `keystore_file` / `truststore_file` variables at PEM files on the target node. No `parameters:` block is rendered.
+- **File mode**: Leave `pem_private_key` empty and point the existing `keystore_file` / `truststore_file` variables at PEM files on the target node. No `parameters:` block is rendered. The `cassandra` user must be able to read the files. `cassandra_ssl_files` can copy them from the control node.
+
+Each block, between nodes and for clients, uses one mode for both the key and the trusted certificates. When TLS is on for a block, the role stops if:
+
+- there is no inline key and the keystore path is still the default
+- an inline certificate is set without an inline key
+- there are no trusted certificates for the chosen mode. For clients this applies only with `cassandra_ssl_client_require_client_auth: true`
 
 **Key format requirement.** Cassandra's `PEMBasedSslContextFactory` requires **PKCS#8** private keys (`-----BEGIN PRIVATE KEY-----`). PKCS#1 keys (`-----BEGIN RSA PRIVATE KEY-----`) cause a `GeneralSecurityException: Invalid certificate format` at startup. Convert with:
 
 ```bash
 openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key
 ```
+
+**Encrypted keys.** Set `cassandra_ssl_internode_pem_private_key_password` or `cassandra_ssl_client_pem_private_key_password` only when the key is encrypted. Cassandra treats every key with a password as encrypted. Keys that OpenSSL encrypts with its default settings stopped Cassandra 5.0.9 on Java 17 with `PBES2 SecretKeyFactory not available`. This older format works:
+
+```bash
+openssl pkcs8 -topk8 -v1 PBE-SHA1-3DES -in server.key -out server-encrypted.key
+```
+
+The format is weak by current standards, and the password is in `cassandra.yaml` on the same host. An unencrypted key that only the `cassandra` user can read gives nearly the same protection and is simpler.
 
 **`private_key` concatenation.** The `private_key` parameter must contain the private key **and** the certificate chain concatenated in a single value. Cassandra calls both `extractPrivateKey()` and `extractCertificates()` on the same field.
 
@@ -284,7 +298,7 @@ The settings between nodes and for clients are separate. The last column shows t
 | Variable | Default | Description | Versions |
 |----------|---------|-------------|----------|
 | `cassandra_ssl_internode_protocol` | `TLS` | TLS protocol between nodes. On 5.0, `TLSv1.3` allows only TLS 1.3. On 3.11, do not rely on it to turn off TLS 1.2 | 3.11, 5.0 |
-| `cassandra_ssl_client_encryption_protocol` | `TLS` | TLS protocol for clients. With PEM, used on 5.0 only | all |
+| `cassandra_ssl_client_encryption_protocol` | `TLS` | TLS protocol for clients | all |
 | `cassandra_cipher_suites_server_encryption` | not set | List of cipher suites between nodes | 5.0 |
 | `cassandra_cipher_suites_client_encryption` | not set | List of cipher suites for clients | 4.1, 5.0 |
 | `cassandra_ssl_internode_require_client_auth` | not set | Nodes must show a valid certificate when they connect to each other. If it is not set, 5.0 uses the value of `cassandra_ssl_client_require_client_auth`, and 3.11 uses `false` | 3.11, 5.0 |

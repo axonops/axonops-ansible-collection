@@ -59,6 +59,16 @@
     - not cassandra_version.startswith('3.11')
   tags: always
 
+- name: Check the PEM settings
+  ansible.builtin.include_tasks:
+    file: pem-checks.yml
+    apply:
+      tags: always
+  when: >-
+    cassandra_ssl_internode_ssl_context_factory | default('') == 'pem' or
+    cassandra_ssl_client_ssl_context_factory | default('') == 'pem'
+  tags: always
+
 - name: Check the keystore types
   ansible.builtin.assert:
     that:

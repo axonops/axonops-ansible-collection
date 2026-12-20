@@ -1,0 +1,78 @@
+---
+# Cassandra only reports these mistakes when it starts.
+- name: Check the PEM settings between nodes
+  when:
+    - cassandra_ssl_internode_ssl_context_factory | default('') == 'pem'
+    - cassandra_ssl_internode_encryption != 'none'
+  block:
+    - name: Check that inline values between nodes come with a key
+      ansible.builtin.assert:
+        that: >-
+          _key | length > 0 or
+          (_ca ~ _outbound_key ~ _outbound_ca) | length == 0
+        fail_msg: >-
+          cassandra_ssl_internode_pem_private_key is empty, but another
+          cassandra_ssl_internode_pem_* certificate or key is set. Set the key too, or leave
+          all of them empty and use files.
+        quiet: true
+      vars:
+        _outbound_key: "{{ cassandra_ssl_internode_pem_outbound_private_key | default('', true) }}"
+        _outbound_ca: "{{ cassandra_ssl_internode_pem_outbound_trusted_certificates | default('', true) }}"
+
+    - name: Check that there is a key between nodes
+      ansible.builtin.assert:
+        that: _key | length > 0 or _key_file not in ['', 'conf/.keystore']
+        fail_msg: >-
+          Set cassandra_ssl_internode_pem_private_key, or set
+          cassandra_ssl_internode_keystore_file to a PEM file with the key and its certificates.
+        quiet: true
+
+    - name: Check that there are trusted certificates between nodes
+      ansible.builtin.assert:
+        that: _ca | length > 0 if _key | length > 0 else _ca_file not in ['', 'conf/.truststore']
+        fail_msg: >-
+          Trusted certificates are missing. Set cassandra_ssl_internode_pem_trusted_certificates
+          with an inline key, or cassandra_ssl_truststore_file with a key file.
+        quiet: true
+  vars:
+    _key: "{{ cassandra_ssl_internode_pem_private_key | default('', true) }}"
+    _key_file: "{{ cassandra_ssl_internode_keystore_file | default('', true) }}"
+    _ca: "{{ cassandra_ssl_internode_pem_trusted_certificates | default('', true) }}"
+    _ca_file: "{{ cassandra_ssl_truststore_file | default('', true) }}"
+
+- name: Check the PEM settings for clients
+  when:
+    - cassandra_ssl_client_ssl_context_factory | default('') == 'pem'
+    - cassandra_ssl_client_encryption_enabled | bool
+  block:
+    - name: Check that inline values for clients come with a key
+      ansible.builtin.assert:
+        that: _key | length > 0 or _ca | length == 0
+        fail_msg: >-
+          cassandra_ssl_client_pem_private_key is empty, but
+          cassandra_ssl_client_pem_trusted_certificates is set. Set the key too, or leave
+          both empty and use files.
+        quiet: true
+
+    - name: Check that there is a key for clients
+      ansible.builtin.assert:
+        that: _key | length > 0 or _key_file not in ['', 'conf/.keystore']
+        fail_msg: >-
+          Set cassandra_ssl_client_pem_private_key, or set
+          cassandra_ssl_client_keystore_file to a PEM file with the key and its certificates.
+        quiet: true
+
+    - name: Check that there are trusted certificates for clients
+      ansible.builtin.assert:
+        that: _ca | length > 0 if _key | length > 0 else _ca_file not in ['', 'conf/.truststore']
+        fail_msg: >-
+          cassandra_ssl_client_require_client_auth needs trusted certificates. Set
+          cassandra_ssl_client_pem_trusted_certificates with an inline key, or
+          cassandra_ssl_client_truststore_file with a key file.
+        quiet: true
+      when: cassandra_ssl_client_require_client_auth | bool
+  vars:
+    _key: "{{ cassandra_ssl_client_pem_private_key | default('', true) }}"
+    _key_file: "{{ cassandra_ssl_client_keystore_file | default('', true) }}"
+    _ca: "{{ cassandra_ssl_client_pem_trusted_certificates | default('', true) }}"
+    _ca_file: "{{ cassandra_ssl_client_truststore_file | default('', true) }}"
