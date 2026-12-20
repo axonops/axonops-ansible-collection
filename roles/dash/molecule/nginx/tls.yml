@@ -1,0 +1,23 @@
+---
+# Connect with one TLS version. OPENSSL_CONF removes the limits of the distribution, so
+# that a refusal comes from nginx and not from the client.
+- name: "Connect with {{ tls_version }}"
+  ansible.builtin.shell: >-
+    echo | openssl s_client -connect 127.0.0.1:443 -servername axonops.example.com
+    -{{ tls_version }} -cipher 'DEFAULT@SECLEVEL=0' {{ tls_args | default('') }} 2>&1
+  environment:
+    OPENSSL_CONF: /dev/null
+  register: tls_result
+  changed_when: false
+  failed_when: false
+
+- name: "{{ tls_version }} is {{ 'accepted' if tls_accepted else 'refused' }}"
+  ansible.builtin.assert:
+    that: ('BEGIN CERTIFICATE' in tls_result.stdout) == tls_accepted
+    fail_msg: "{{ tls_result.stdout }}"
+
+- name: "nginx itself refuses {{ tls_version }}"
+  ansible.builtin.assert:
+    that: "'alert ' ~ tls_alert in tls_result.stdout"
+    fail_msg: "{{ tls_result.stdout }}"
+  when: not tls_accepted
