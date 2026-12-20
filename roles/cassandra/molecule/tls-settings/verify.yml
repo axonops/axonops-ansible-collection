@@ -1,0 +1,129 @@
+---
+- name: Verify the TLS settings of Cassandra 5.0
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars.yml
+  tasks:
+    - name: Read cassandra.yaml
+      ansible.builtin.slurp:
+        src: "/opt/apache-cassandra-{{ cassandra_version }}/conf/cassandra.yaml"
+      register: verify_yaml
+
+    - name: The internode settings are in server_encryption_options
+      ansible.builtin.assert:
+        that:
+          - _block.protocol == 'TLSv1.3'
+          - _block.cipher_suites == ['TLS_AES_256_GCM_SHA384']
+          - _block.store_type == 'PKCS12'
+          - _block.require_client_auth is true
+      vars:
+        _block: "{{ (verify_yaml.content | b64decode | from_yaml).server_encryption_options }}"
+
+    - name: The client settings are in client_encryption_options
+      ansible.builtin.assert:
+        that:
+          - _block.protocol == 'TLSv1.3'
+          - _block.cipher_suites == ['TLS_AES_256_GCM_SHA384', 'TLS_AES_128_GCM_SHA256']
+          - _block.store_type == 'PKCS12'
+          - _block.require_client_auth is false
+      vars:
+        _block: "{{ (verify_yaml.content | b64decode | from_yaml).client_encryption_options }}"
+
+    - name: Read the copied files
+      ansible.builtin.stat:
+        path: "/opt/ssl/{{ item }}"
+      loop: "{{ cassandra_ssl_files }}"
+      register: verify_files
+
+    - name: The files are copied when only client TLS is on
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.mode == '0640'
+          - item.stat.pw_name == 'cassandra'
+      loop: "{{ verify_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Include the role with a store type that is not supported
+      block:
+        - name: Include the role
+          ansible.builtin.include_role:
+            name: cassandra
+          vars:
+            cassandra_ssl_client_store_type: PEM
+
+        - name: Fail if the store type was accepted
+          ansible.builtin.fail:
+            msg: The role accepted an unsupported store type.
+      rescue:
+        - name: The error names the variable
+          ansible.builtin.assert:
+            that: "'cassandra_ssl_client_store_type' in ansible_failed_result.msg"
+
+# The template with the role defaults and a few variables. Nothing is installed.
+- name: Verify the rendered template
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - ../../defaults/main.yml
+    - ../../vars/cassandra-5.0.yml
+  vars:
+    cassandra_dc: dc1
+    verify_template: ../../templates/5.0.x/cassandra.yaml.j2
+  tasks:
+    - name: Without settings, only the old keys are written
+      ansible.builtin.assert:
+        that:
+          - _yaml.server_encryption_options.require_client_auth is false
+          - "['protocol', 'cipher_suites', 'store_type'] | intersect(_yaml.server_encryption_options) | length == 0"
+          - _yaml.client_encryption_options.protocol == 'TLS'
+          - _yaml.client_encryption_options.store_type == 'JKS'
+          - _yaml.client_encryption_options.require_client_auth is false
+      vars:
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+
+    - name: Internode follows the client setting
+      ansible.builtin.assert:
+        that:
+          - _yaml.server_encryption_options.require_client_auth is true
+          - _yaml.client_encryption_options.require_client_auth is true
+      vars:
+        cassandra_ssl_client_require_client_auth: true
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+
+    - name: An internode value of false wins over the client setting
+      ansible.builtin.assert:
+        that:
+          - _yaml.server_encryption_options.require_client_auth is false
+          - _yaml.client_encryption_options.require_client_auth is true
+      vars:
+        cassandra_ssl_internode_require_client_auth: false
+        cassandra_ssl_client_require_client_auth: true
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+
+    - name: Protocol and cipher suites are also written with PEM files
+      ansible.builtin.assert:
+        that:
+          - item.protocol == 'TLSv1.3'
+          - item.cipher_suites == ['TLS_AES_256_GCM_SHA384']
+          - item.ssl_context_factory.class_name is search('PEMBasedSslContextFactory')
+          - "'store_type' not in item"
+      loop:
+        - "{{ _yaml.server_encryption_options }}"
+        - "{{ _yaml.client_encryption_options }}"
+      loop_control:
+        label: "{{ item.ssl_context_factory.class_name }}"
+      vars:
+        cassandra_ssl_internode_ssl_context_factory: pem
+        cassandra_ssl_internode_pem_private_key: placeholder
+        cassandra_ssl_internode_pem_trusted_certificates: placeholder
+        cassandra_ssl_client_ssl_context_factory: pem
+        cassandra_ssl_client_pem_private_key: placeholder
+        cassandra_ssl_client_pem_trusted_certificates: placeholder
+        cassandra_ssl_internode_protocol: TLSv1.3
+        cassandra_ssl_client_encryption_protocol: TLSv1.3
+        cassandra_cipher_suites_server_encryption: [TLS_AES_256_GCM_SHA384]
+        cassandra_cipher_suites_client_encryption: [TLS_AES_256_GCM_SHA384]
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"

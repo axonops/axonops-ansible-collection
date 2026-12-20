@@ -1851,9 +1851,19 @@ server_encryption_options:
 {% else %}
   truststore_password: {{ cassandra_ssl_truststore_pass | default("") }}
 {% endif %}
+{% if cassandra_ssl_internode_store_type is defined %}
+  store_type: {{ cassandra_ssl_internode_store_type }}
+{% endif %}
+{% endif %}
+{% if cassandra_ssl_internode_protocol != 'TLS' %}
+  protocol: {{ cassandra_ssl_internode_protocol }}
+{% endif %}
+{% if cassandra_cipher_suites_server_encryption is defined %}
+  cipher_suites:
+  {{ cassandra_cipher_suites_server_encryption | to_nice_yaml(indent=4) | trim | indent(2) }}
 {% endif %}
   # Verify peer server certificates
-  require_client_auth: {{ cassandra_ssl_client_require_client_auth }}
+  require_client_auth: {{ cassandra_ssl_internode_require_client_auth | default(cassandra_ssl_client_require_client_auth) }}
   # Verify that the host name in the certificate matches the connected host
   require_endpoint_verification: {{ cassandra_require_endpoint_verification }}
   # More advanced defaults:
@@ -1919,11 +1929,14 @@ client_encryption_options:
   # protocol: TLS
   # store_type: JKS
   protocol: {{ cassandra_ssl_client_encryption_protocol }}
-  store_type: JKS
+  store_type: {{ cassandra_ssl_client_store_type }}
+{% endif %}
+{% if cassandra_ssl_client_ssl_context_factory | default('') == 'pem' and cassandra_ssl_client_encryption_protocol != 'TLS' %}
+  protocol: {{ cassandra_ssl_client_encryption_protocol }}
+{% endif %}
 {% if cassandra_cipher_suites_client_encryption is defined %}
   cipher_suites:
   {{ cassandra_cipher_suites_client_encryption | to_nice_yaml(indent=4) | trim | indent(2) }}
-{% endif %}
 {% endif %}
   # Verify client certificates
   require_client_auth: {{ cassandra_ssl_client_require_client_auth | default("false") }}

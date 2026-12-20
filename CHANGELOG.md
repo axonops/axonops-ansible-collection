@@ -8,6 +8,11 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Added
 
+- **TLS settings for Cassandra 5.0 in the `cassandra` role** (#219):
+  `cassandra_ssl_internode_store_type` and `cassandra_ssl_client_store_type` set the keystore
+  type (`JKS` or `PKCS12`). With PEM, the client protocol and cipher suites are now written
+  too.
+
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
   key URL. `agent`, `dash` and `cqlai` now read `axonops_debian_repository`, as `server`
@@ -32,6 +37,20 @@ All notable changes to this collection are documented here. The format is based 
   runtime in the shell, so it is correct regardless of the installed agent version.
 
 ### Fixed
+
+- **`cassandra` role ignored TLS settings on 5.0** (#219):
+  `cassandra_ssl_internode_protocol`, `cassandra_cipher_suites_server_encryption` and
+  `cassandra_ssl_internode_require_client_auth` had no effect on 5.0 and are now used. A
+  playbook that already sets them changes `cassandra.yaml`, and Cassandra restarts.
+
+  **Check `cassandra_ssl_internode_require_client_auth` before upgrading.** `true` is now
+  enforced, so the certificate and truststore of every node must be valid for client
+  authentication, or the nodes cannot connect to each other. `false` now turns it off between
+  nodes, even if `cassandra_ssl_client_require_client_auth` is `true`. Without it, 5.0 still
+  uses the client setting.
+
+  `cassandra_ssl_files` are now also copied when only client TLS is on. The unused variable
+  `cassandra_server_encryption_options_require_client_auth` was removed.
 
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
