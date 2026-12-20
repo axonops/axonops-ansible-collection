@@ -364,3 +364,16 @@
       loop: "{{ verify_jvm_files.results }}"
       loop_control:
         label: "{{ item.item }}"
+
+- name: Verify that audit logging is off by default
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the rendered cassandra.yaml
+      ansible.builtin.slurp:
+        src: /opt/apache-cassandra-5.0.9/conf/cassandra.yaml
+      register: verify_default_yaml
+
+    - name: No audit_logging_options block is written
+      ansible.builtin.assert:
+        that: "'audit_logging_options' not in (verify_default_yaml.content | b64decode | from_yaml)"

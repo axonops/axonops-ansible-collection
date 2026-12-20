@@ -121,6 +121,33 @@ no directory task runs for it.
 | `cassandra_authorizer` | `CassandraAuthorizer` | Authorization class |
 | `cassandra_role_manager` | `CassandraRoleManager` | Role manager class |
 
+### Audit logging
+
+Cassandra 4.1 and 5.0 can record logins, schema changes and permission changes. Audit logging is off by default. Set both
+`cassandra_audit_logging_options.enabled` and `cassandra_audit_log_enabled` to `true`:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `cassandra_audit_log_enabled` | `false` | Adds the audit log file to `logback.xml` |
+| `cassandra_audit_logging_options` | `enabled: false`, see `defaults/main.yml` | Written to `audit_logging_options` in `cassandra.yaml` when `enabled` is `true` |
+| `cassandra_audit_log_max_file_size` | `50MB` | Size at which the file is rotated |
+| `cassandra_audit_log_max_file_history` | `30` | Days to keep rotated files |
+| `cassandra_audit_log_total_size` | `5GB` | Maximum size of all rotated files |
+
+```yaml
+cassandra_audit_log_enabled: true
+cassandra_audit_logging_options:
+  enabled: true
+  logger:
+    - class_name: FileAuditLogger
+  included_categories: DDL,DCL,AUTH,ERROR
+```
+
+The events are in `{{ cassandra_log_dir }}/audit/audit.log`, by default `/var/log/cassandra/audit/audit.log`.
+Without `cassandra_audit_log_enabled`, `FileAuditLogger` writes them to `system.log`. Setting
+`cassandra_audit_logging_options` replaces all of its default values, so list every option that is needed. A change
+restarts Cassandra.
+
 ### Performance Tuning
 
 | Variable | Default | Description |

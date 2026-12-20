@@ -56,6 +56,15 @@ All notable changes to this collection are documented here. The format is based 
   `axon_agent_tls_mode: TLS`, the role stopped unless `axon_agent_tls_certfile` and
   `axon_agent_tls_keyfile` were set, and then did not use them. They are now required only
   for `mTLS`.
+- **`cassandra` role ignored `audit_logging_options`** (#212): `defaults/main.yml` defined this
+  variable, but the templates for 4.1 and 5.0 read `cassandra_audit_logging_options`, so
+  nothing was audited and no error was shown. The default now has the name that the templates
+  use. The old name with `enabled: true` stops the play on 4.1 and 5.0, and the message names
+  the new variable. The role also warns if only `cassandra_audit_log_enabled` is set.
+  `cassandra.yaml` holds the `audit_logging_options` block only when `enabled` is `true`.
+  Where `cassandra_audit_logging_options` is set and `enabled` is not `true`, the next run
+  removes that block and restarts Cassandra. `nodetool enableauditlog` then uses the
+  Cassandra defaults unless options are passed to it.
 
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
