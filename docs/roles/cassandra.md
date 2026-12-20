@@ -277,6 +277,24 @@ Store the resulting PEM content in Ansible Vault.
 | `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key |
 | `cassandra_ssl_client_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 
+#### Protocol, cipher suites and client certificates
+
+The settings between nodes and for clients are separate. The last column shows the versions that use each variable.
+
+| Variable | Default | Description | Versions |
+|----------|---------|-------------|----------|
+| `cassandra_ssl_internode_protocol` | `TLS` | TLS protocol between nodes. `TLSv1.3` allows only TLS 1.3 | 3.11, 5.0 |
+| `cassandra_ssl_client_encryption_protocol` | `TLS` | TLS protocol for clients. With PEM, used on 5.0 only | all |
+| `cassandra_cipher_suites_server_encryption` | not set | List of cipher suites between nodes | 3.11, 5.0 |
+| `cassandra_cipher_suites_client_encryption` | not set | List of cipher suites for clients. With PEM, used on 5.0 only | all |
+| `cassandra_ssl_internode_require_client_auth` | not set | Nodes must show a valid certificate when they connect to each other. If it is not set, 5.0 uses the value of `cassandra_ssl_client_require_client_auth`, and 3.11 uses `false` | 3.11, 5.0 |
+| `cassandra_ssl_client_require_client_auth` | `false` | Clients must show a valid certificate. On 4.1 this also applies between nodes | all |
+| `cassandra_ssl_internode_store_type` | not set | Type of the keystore and truststore between nodes: `JKS` or `PKCS12` | 5.0 |
+| `cassandra_ssl_client_store_type` | `JKS` | Type of the keystore and truststore for clients: `JKS` or `PKCS12` | 5.0 |
+| `cassandra_ssl_files` | not set | Files on the control node that the role copies to `cassandra_ssl_path` (`/opt/ssl`) when TLS is on between nodes or for clients | all |
+
+See [TLS 1.3 only](#cassandra-50-with-tls-13-only) for an example.
+
 ## Dependencies
 
 - Java (JDK 11 for Cassandra 4.x, JDK 17 for Cassandra 5.x)
@@ -402,6 +420,61 @@ Store the resulting PEM content in Ansible Vault.
         java_pkg: java-11-openjdk-headless
 
     - role: axonops.axonops.cassandra
+```
+
+### Cassandra 5.0 with TLS 1.3 only
+
+Every node, client and tool must support TLS 1.3. The example uses PKCS12 files with the key and certificate of each node. The same protocol and cipher settings work with PEM.
+
+```yaml
+- name: Deploy Cassandra 5.0 with TLS 1.3 only
+  hosts: cassandra
+  become: true
+  vars:
+    cassandra_version: 5.0.9
+
+    # One keystore for each node, and one truststore with the CA. Both are in the
+    # directory files next to the playbook.
+    cassandra_ssl_files:
+      - "{{ inventory_hostname }}.p12"
+      - truststore.p12
+
+    # Between nodes
+    cassandra_ssl_internode_encryption: all
+    cassandra_ssl_internode_protocol: TLSv1.3
+    cassandra_cipher_suites_server_encryption: [TLS_AES_256_GCM_SHA384]
+    cassandra_ssl_internode_require_client_auth: true
+    cassandra_require_endpoint_verification: true
+    cassandra_ssl_internode_store_type: PKCS12
+    cassandra_ssl_internode_keystore_file: "/opt/ssl/{{ inventory_hostname }}.p12"
+    cassandra_ssl_keystore_pass: "{{ vault_keystore_password }}"
+    cassandra_ssl_truststore_file: /opt/ssl/truststore.p12
+    cassandra_ssl_truststore_pass: "{{ vault_truststore_password }}"
+
+    # For clients
+    cassandra_ssl_client_encryption_enabled: true
+    cassandra_ssl_client_encryption_optional: false
+    cassandra_ssl_client_encryption_protocol: TLSv1.3
+    cassandra_cipher_suites_client_encryption: [TLS_AES_256_GCM_SHA384]
+    cassandra_ssl_client_store_type: PKCS12
+    cassandra_ssl_client_keystore_file: "/opt/ssl/{{ inventory_hostname }}.p12"
+    cassandra_ssl_client_keystore_pass: "{{ vault_keystore_password }}"
+
+    # Optional: allow only the secp384r1 key exchange. With Java 11, use
+    # cassandra_jvm11_server_settings.
+    cassandra_jvm17_server_settings:
+      - -Djdk.tls.namedGroups=secp384r1
+  roles:
+    - role: axonops.axonops.cassandra
+```
+
+Node certificates need the IP address or name of the node as a subject alternative name, and both the server and the client extended key usage, because each node also connects to the others.
+
+Check the result from another host. The first command connects and the second is refused:
+
+```bash
+openssl s_client -connect <node>:9042 -tls1_3 -CAfile ca.crt </dev/null
+openssl s_client -connect <node>:9042 -tls1_2 -CAfile ca.crt </dev/null
 ```
 
 ### Production Configuration Example

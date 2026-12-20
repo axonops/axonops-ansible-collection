@@ -11,6 +11,10 @@ All notable changes to this collection are documented here. The format is based 
 - **API address in the `server` role** (#220): `axon_server_api_listen_address` sets `api_host`
   in `axon-server.yml`, for example to `127.0.0.1` when the dashboard runs on the same host.
   Without it, the file does not change.
+- **TLS settings for Cassandra 5.0 in the `cassandra` role** (#219):
+  `cassandra_ssl_internode_store_type` and `cassandra_ssl_client_store_type` set the keystore
+  type (`JKS` or `PKCS12`). With PEM, the client protocol and cipher suites are now written
+  too.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
@@ -118,6 +122,21 @@ All notable changes to this collection are documented here. The format is based 
   that appeared in output that was shared or stored, for example in CI logs.
 
 - **`agent` role added the agent twice on method switch** (#148): the
+- **`cassandra` role ignored TLS settings on 5.0** (#219):
+  `cassandra_ssl_internode_protocol`, `cassandra_cipher_suites_server_encryption` and
+  `cassandra_ssl_internode_require_client_auth` had no effect on 5.0 and are now used. A
+  playbook that already sets them changes `cassandra.yaml`, and Cassandra restarts.
+
+  **Check `cassandra_ssl_internode_require_client_auth` before upgrading.** `true` is now
+  enforced, so the certificate and truststore of every node must be valid for client
+  authentication, or the nodes cannot connect to each other. `false` now turns it off between
+  nodes, even if `cassandra_ssl_client_require_client_auth` is `true`. Without it, 5.0 still
+  uses the client setting.
+
+  `cassandra_ssl_files` are now also copied when only client TLS is on. The unused variable
+  `cassandra_server_encryption_options_require_client_auth` was removed.
+
+- **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to
   `. /usr/share/axonops/axonops-jvm.options` left both lines and loaded the agent twice. The
