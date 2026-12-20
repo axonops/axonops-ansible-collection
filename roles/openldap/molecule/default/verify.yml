@@ -1,7 +1,7 @@
 ---
 - name: Verify
   hosts: all
-  gather_facts: false
+  gather_facts: true
   vars:
     base_dn: "dc=axonops,dc=local"
     admin_dn: "cn=admin,dc=axonops,dc=local"
@@ -108,3 +108,23 @@
           - openldap_axon_server_ldap_setting.useSSL is boolean
           - openldap_axon_server_ldap_setting.startTLS is boolean
           - openldap_axon_server_ldap_setting.insecureSkipVerify is boolean
+          - openldap_axon_server_ldap_setting.bindDN == admin_dn
+
+    - name: Test the bind account
+      ansible.builtin.include_tasks: tasks/bind_account.yml
+      vars:
+        verify_uri: ldap://localhost
+        verify_user: alice
+        verify_env: {}
+        verify_bind_dn: cn=axonops-lookup,ou=Services,dc=axonops,dc=local
+        verify_bind_pw: 'lookup "pass"#1'
+
+    - name: Wrong bind account settings are rejected
+      ansible.builtin.include_tasks: tasks/bind_rejected.yml
+      loop:
+        - {openldap_bind_user: axonops-lookup}
+        - {openldap_bind_password: some-password}
+        - {openldap_bind_user: "cn=lookup,dc=example", openldap_bind_password: some-password}
+      loop_control:
+        loop_var: verify_settings
+        label: "{{ verify_settings.keys() | join(', ') }}"

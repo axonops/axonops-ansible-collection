@@ -8,6 +8,12 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Added
 
+- **`openldap` role can create a bind account** (#215): `openldap_bind_user` and
+  `openldap_bind_password` create an account that AxonOps Server uses to look up people. It
+  can search, but not write or read password hashes, and it is in no group.
+  `openldap_axon_server_ldap_setting` then uses it as `bindDN`. Without these variables
+  nothing changes.
+
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
   key URL. `agent`, `dash` and `cqlai` now read `axonops_debian_repository`, as `server`

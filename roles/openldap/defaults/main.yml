@@ -61,6 +61,13 @@ openldap_groups:
 #       groups: [axonops_admin]
 openldap_users: []
 
+# Optional account that axon-server uses to look up people. It can search, but not write or
+# read password hashes, and it is in no group. Set both. Without them, axon-server uses the
+# directory administrator.
+# openldap_bind_user: axonops-bind
+# openldap_bind_password: "{{ vault_ldap_bind_password }}"
+openldap_services_ou: "ou=Services"
+
 # Load the memberof + refint overlays so users carry a memberOf attribute.
 # axon-server needs this when rolesAttribute is memberOf.
 # One-way switch: setting it to false after the first run does not remove

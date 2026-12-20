@@ -74,6 +74,20 @@
       openldap_groups.
     quiet: true
 
+- name: Validate the bind account
+  ansible.builtin.assert:
+    that:
+      - _user is match('^[A-Za-z0-9._-]*$')
+      - _password is string
+      - (_user | length > 0) == (_password | length > 0)
+    fail_msg: >-
+      openldap_bind_user and openldap_bind_password must be set together. The user is a plain
+      name with letters, digits, '.', '_' and '-', and the password is a string.
+    quiet: true
+  vars:
+    _user: "{{ openldap_bind_user | default('', true) }}"
+    _password: "{{ openldap_bind_password | default('', true) }}"
+
 - name: Warn license key is not set
   ansible.builtin.debug:
     msg: >-

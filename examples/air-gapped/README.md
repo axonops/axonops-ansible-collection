@@ -54,7 +54,7 @@ If there is no directory yet, set both `axon_server_ldap_enabled: true` and `ins
 
 ```bash
 export OPENLDAP_ADMIN_PASSWORD LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD \
-  LDAP_READONLY_PASSWORD LDAP_BACKUP_PASSWORD
+  LDAP_READONLY_PASSWORD LDAP_BACKUP_PASSWORD LDAP_BIND_PASSWORD
 ```
 
 ## Files
@@ -229,7 +229,7 @@ These variables are specific to this example. The usual role variables, such as 
 | `AXON_SERVER_LICENSE_KEY` | environment variable | none, required | `export AXON_SERVER_LICENSE_KEY=...` |
 | `OPENSEARCH_ADMIN_PASSWORD` | environment variable | none, required | `export OPENSEARCH_ADMIN_PASSWORD=...` |
 | `ldap_directory` | dict | sample values | see [Login](#login) |
-| `LDAP_BIND_PASSWORD` | environment variable | none, required to log in with an existing directory | `export LDAP_BIND_PASSWORD=...` |
+| `LDAP_BIND_PASSWORD` | environment variable | none, required for login | `export LDAP_BIND_PASSWORD=...` |
 | `OPENLDAP_ADMIN_PASSWORD` | environment variable | none, required with `install_openldap` | `export OPENLDAP_ADMIN_PASSWORD=...` |
 | `LDAP_SUPERUSER_PASSWORD`, `LDAP_ADMIN_USER_PASSWORD`, `LDAP_READONLY_PASSWORD`, `LDAP_BACKUP_PASSWORD` | environment variables | none, required with `install_openldap` | `export LDAP_ADMIN_USER_PASSWORD=...` |
 

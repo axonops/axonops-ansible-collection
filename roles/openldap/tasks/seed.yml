@@ -152,3 +152,65 @@
   loop: "{{ openldap_groups }}"
   loop_control:
     label: "{{ item.name }}"
+
+# The account has no uid, so that nobody can log in to AxonOps with it.
+- name: Create the bind account
+  when: openldap_bind_user | default('', true) | length > 0
+  vars:
+    _openldap_services_dn: "{{ openldap_services_ou }},{{ openldap_base_dn }}"
+    _openldap_bind_dn: "cn={{ openldap_bind_user }},{{ _openldap_services_dn }}"
+  block:
+    - name: Create the organizational unit for services
+      community.general.ldap_entry:
+        dn: "{{ _openldap_services_dn }}"
+        server_uri: ldapi:///
+        bind_dn: "{{ openldap_admin_dn }}"
+        bind_pw: "{{ openldap_admin_password }}"
+        objectClass:
+          - organizationalUnit
+
+    - name: Create the entry of the bind account
+      community.general.ldap_entry:
+        dn: "{{ _openldap_bind_dn }}"
+        server_uri: ldapi:///
+        bind_dn: "{{ openldap_admin_dn }}"
+        bind_pw: "{{ openldap_admin_password }}"
+        objectClass:
+          - person
+        attributes:
+          sn: "{{ openldap_bind_user }}"
+
+    - name: Check the password of the bind account
+      community.general.ldap_search:
+        dn: "{{ _openldap_bind_dn }}"
+        scope: base
+        server_uri: ldapi:///
+        bind_dn: "{{ _openldap_bind_dn }}"
+        bind_pw: "{{ openldap_bind_password }}"
+      register: _openldap_bind_check
+      failed_when: false
+      changed_when: false
+      no_log: true
+
+    - name: Set the password of the bind account
+      when: _openldap_bind_check.results is not defined
+      block:
+        - name: Hash the password of the bind account
+          ansible.builtin.command:
+            argv: [slappasswd, -h, "{SSHA}", -T, /dev/stdin]
+            stdin: "{{ openldap_bind_password }}"
+            stdin_add_newline: false
+          register: _openldap_bind_hash
+          changed_when: false
+          no_log: true
+
+        - name: Store the password of the bind account
+          community.general.ldap_attrs:
+            dn: "{{ _openldap_bind_dn }}"
+            server_uri: ldapi:///
+            bind_dn: "{{ openldap_admin_dn }}"
+            bind_pw: "{{ openldap_admin_password }}"
+            state: exact
+            attributes:
+              userPassword: "{{ _openldap_bind_hash.stdout }}"
+          no_log: true

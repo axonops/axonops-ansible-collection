@@ -73,6 +73,9 @@ ldapsearch -x -H ldap://ldap-host -D "uid=alice,ou=People,dc=axonops,dc=local" -
 | `openldap_groups_ou` | string | `ou=Groups` | `ou=Roles` | OU for groups, relative to the base DN. |
 | `openldap_groups` | list | four AxonOps groups (below) | see below | Groups to create. |
 | `openldap_users` | list | `[]` | see below | Users to create. |
+| `openldap_bind_user` | string | unset | `axonops-bind` | Account that axon-server uses to look up people. Set it together with `openldap_bind_password`. See [Bind account](#bind-account). |
+| `openldap_bind_password` | string | unset | `"{{ vault_ldap_bind_password }}"` | Password of the bind account. |
+| `openldap_services_ou` | string | `ou=Services` | `ou=Accounts` | OU of the bind account, relative to the base DN. |
 | `openldap_enable_memberof` | bool | `true` | `false` | Load the `memberof` and `refint` overlays. Required for `rolesAttribute: memberOf`. |
 
 Default `openldap_groups`:
@@ -98,6 +101,19 @@ Each `openldap_users` entry takes:
 | `groups` | no | `[axonops_admin]` | Names from `openldap_groups`. |
 
 The role manages group membership, `cn`, `sn`, `mail` and `description` exactly. A user removed from a group's list is removed from that group on the next run. The role does not delete users that you remove from `openldap_users`.
+
+### Bind account
+
+axon-server needs an account to look up people. With `openldap_bind_user` and `openldap_bind_password`, the role creates `cn=<user>,<services_ou>,<base_dn>` and uses it as `bindDN` in the published setting:
+
+```yaml
+openldap_bind_user: axonops-bind
+openldap_bind_password: "{{ vault_ldap_bind_password }}"
+```
+
+The account can search, but it cannot write or read password hashes. It has no `uid` and no groups, so nobody can log in to AxonOps with it with the default `userFilter`.
+
+To change the password, change the variable and run the role again, then run the `server` role with the new password. Until then, logins fail. Removing the variables does not delete the account, but the published setting uses the directory administrator again.
 
 ### Listeners and TLS
 
@@ -157,7 +173,7 @@ rolesMapping:
     backupAdminRole: cn=axonops_backup,ou=Groups,dc=axonops,dc=local
 ```
 
-Keys are camelCase because axon-server reads them verbatim. The fact has no `bindPassword`, so the admin password never reaches a fact cache. Add it with `combine` from your vault, as in the examples.
+Keys are camelCase because axon-server reads them verbatim. The fact has no `bindPassword`, so no password reaches a fact cache. Add it with `combine` from your vault, as in the examples.
 
 ## Examples
 
@@ -229,12 +245,12 @@ Two playbooks do this, one after the other:
 1. [openldap.yml](../../examples/openldap.yml) installs the directory and prints the values for the second playbook.
 2. [axon-server-ldap.yml](../../examples/axon-server-ldap.yml) connects AxonOps Server. It works the same with any other directory.
 
-When both roles run in one playbook, the published fact can be used instead of writing the setting by hand. It uses the directory administrator as `bindDN`:
+When both roles run in one playbook, the published fact can be used instead of writing the setting by hand. With a [bind account](#bind-account):
 
 ```yaml
 axon_server_ldap_setting: >-
   {{ hostvars[groups['ldap'][0]]['openldap_axon_server_ldap_setting']
-     | combine({'bindPassword': vault_openldap_admin_password}) }}
+     | combine({'bindPassword': vault_ldap_bind_password}) }}
 ```
 
 **License requirement:** axon-server only enables LDAP with a valid license key (`axon_server_license_key`). Without one, the `server` role prints a warning and LDAP login does not work.
@@ -256,7 +272,7 @@ Run these steps once against a real axon-server:
 - **Cleartext by default.** With `openldap_tls_mode: disabled`, bind passwords cross the network unencrypted. The role prints a warning. Use `generate` or `custom` TLS, and LDAPS or StartTLS, for anything beyond local testing.
 - **Anonymous access.** Anonymous clients can read only the root DSE and the schema. Only authenticated binds can read directory entries. `userPassword` is readable by nobody except the entry itself (write) and is only used for authentication.
 - **Passwords.** `openldap_admin_password` and user passwords have no defaults. Store them with ansible-vault or a secrets manager. The role hashes them with `slappasswd` (`{SSHA}`) before it stores them, and hides them from task output (`no_log`).
-- **Bind account for axon-server.** The published setting uses the admin DN as `bindDN`. For a shared environment, create a dedicated user and set `bindDN`/`bindPassword` to that user instead. Any seeded user can search the directory.
+- **Bind account for axon-server.** Without `openldap_bind_user`, the published setting uses the directory administrator as `bindDN`, and `axon-server.yml` then holds the administrator password. Set a [bind account](#bind-account) instead. Any other user can also search the directory.
 - **`insecureSkipVerify`.** With a self-signed certificate (`generate`), axon-server cannot verify the certificate, so the published setting sets `insecureSkipVerify: true` and the role prints a warning. Install the CA on the axon-server host and set `openldap_axon_server_insecure_skip_verify: false`, or use `custom` with a certificate from a trusted CA.
 
 ## How it works

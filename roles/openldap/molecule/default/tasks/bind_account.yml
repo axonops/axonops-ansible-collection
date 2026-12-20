@@ -1,0 +1,69 @@
+---
+# Used by the default and tls scenarios. Set verify_uri, verify_user (a uid) and verify_env.
+- name: Look up a person as the bind account
+  ansible.builtin.command:
+    argv: [ldapsearch, -x, -LLL, -o, ldif-wrap=no, -H, "{{ verify_uri }}", -D, "{{ verify_bind_dn }}", -w, "{{ verify_bind_pw }}",
+           -b, "dc=axonops,dc=local", "(uid={{ verify_user }})", "*", memberOf]
+  environment: "{{ verify_env }}"
+  register: verify_search
+  changed_when: false
+
+- name: Bind account can search
+  ansible.builtin.assert:
+    that:
+      - "'dn: uid=' ~ verify_user ~ ',ou=People,' in verify_search.stdout"
+      - "'memberOf: cn=axonops_' in verify_search.stdout"
+
+- name: Read every entry as the bind account
+  ansible.builtin.command:
+    argv: [ldapsearch, -x, -LLL, -H, "{{ verify_uri }}", -D, "{{ verify_bind_dn }}", -w, "{{ verify_bind_pw }}",
+           -b, "dc=axonops,dc=local", "(objectClass=*)", "*", memberOf, userPassword]
+  environment: "{{ verify_env }}"
+  register: verify_all
+  changed_when: false
+
+- name: Bind account cannot read userPassword
+  ansible.builtin.assert:
+    that:
+      - "'dn: ' ~ verify_bind_dn in verify_all.stdout"
+      - "'userPassword' not in verify_all.stdout"
+
+- name: Bind account has no groups
+  ansible.builtin.assert:
+    that: "'memberOf' not in _own"
+  vars:
+    _own: "{{ (verify_all.stdout.split('\n\n') | select('search', 'dn: ' ~ verify_bind_dn) | list)[0] }}"
+
+- name: Try to write as the bind account
+  ansible.builtin.command:
+    argv: [ldapmodify, -x, -H, "{{ verify_uri }}", -D, "{{ verify_bind_dn }}", -w, "{{ verify_bind_pw }}"]
+    stdin: "{{ item }}"
+  environment: "{{ verify_env }}"
+  register: verify_write
+  changed_when: false
+  failed_when: verify_write.rc != 50
+  loop:
+    - "dn: uid={{ verify_user }},ou=People,dc=axonops,dc=local\nchangetype: modify\nreplace: sn\nsn: changed\n"
+    - "dn: {{ verify_bind_dn }}\nchangetype: modify\nreplace: userPassword\nuserPassword: changed\n"
+    - "dn: {{ verify_bind_dn }}\nchangetype: modify\nreplace: sn\nsn: changed\n"
+  loop_control:
+    label: "{{ item.splitlines()[0] }}, {{ item.splitlines()[2] }}"
+
+- name: Bind account cannot write
+  ansible.builtin.assert:
+    that: verify_write.results | map(attribute='rc') | unique == [50]
+
+- name: Publish the setting with the bind account
+  ansible.builtin.include_role:
+    name: openldap
+    tasks_from: facts.yml
+  vars:
+    openldap_bind_user: axonops-lookup
+    openldap_bind_password: "{{ verify_bind_pw }}"
+
+- name: Published setting uses the bind account
+  ansible.builtin.assert:
+    that:
+      - openldap_axon_server_ldap_setting.bindDN == verify_bind_dn
+      - "'bindPassword' not in openldap_axon_server_ldap_setting"
+      - verify_bind_pw not in (openldap_axon_server_ldap_setting | string)
