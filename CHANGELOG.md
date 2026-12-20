@@ -33,6 +33,16 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **Special characters in passwords broke `axon-server.yml`** (#205): the `server` role wrote
+  the search database user name and password without quotes. A password such as `!Abcdef123`
+  made the file invalid, and others were cut short or read as a number. The search database
+  and CQL credentials and the license key are now quoted and escaped, so every character is
+  kept. Remove any quotes or escaping that were added inside these values as a workaround,
+  such as `"'!Abcdef123'"` for the search database password or `\"` in a CQL password. Spaces
+  at the start or end of the search database credentials are now kept too. If a search
+  database user name or password is set, the file changes once, and `axon-server` restarts on
+  the next run.
+
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to

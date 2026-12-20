@@ -1,3 +1,7 @@
+{# Quote a credential, so that no character in it is read as YAML. Values from vault often end in a newline. #}
+{% macro credential(value) -%}
+{{ ('' if value is none else value) | string | regex_replace('[\r\n]+$', '') | to_json(ensure_ascii=False) }}
+{%- endmacro %}
 host: {{ axon_server_listen_address | default('0.0.0.0') }}  # axon-server listening address (used by axon-agent for connections)
 agents_port: {{ axon_server_agents_port | default('1888') }}  # axon-server listening port for agent connections
 api_port: {{ axon_server_listen_port | default('8080') }}  # axon-server listening port for API (axon-dash) connections
@@ -10,10 +14,10 @@ search_db:
     - {{ host }}
 {% endfor %}
 {% if axon_server_searchdb_username is defined and axon_server_searchdb_username %}
-  username: {{ axon_server_searchdb_username }}
+  username: {{ credential(axon_server_searchdb_username) }}
 {% endif %}
 {% if axon_server_searchdb_password is defined and axon_server_searchdb_password %}
-  password: {{ axon_server_searchdb_password }}
+  password: {{ credential(axon_server_searchdb_password) }}
 {% endif %}
 {% if axon_server_searchdb_tls_skip_verify is defined %}
   skip_verify: {{ axon_server_searchdb_tls_skip_verify | lower }}
@@ -81,7 +85,7 @@ retention:
 
 org_name: {{ axon_server_org_name }}
 {% if axon_server_license_key is defined and axon_server_license_key != "" %}
-license_key: "{{ axon_server_license_key }}"
+license_key: {{ credential(axon_server_license_key) }}
 {% endif %}
 
 {% if axon_server_cql_hosts is defined and axon_server_cql_hosts | length > 0 %}
@@ -89,8 +93,8 @@ cql_hosts:
 {% for host in axon_server_cql_hosts %}
  - {{ host }}
 {% endfor %}
-cql_username: "{{ axon_server_username }}"
-cql_password: "{{ axon_server_password }}"
+cql_username: {{ credential(axon_server_username) }}
+cql_password: {{ credential(axon_server_password) }}
 cql_local_dc: "{{ axon_server_local_dc }}"
 cql_proto_version: 4
 cql_max_searchqueriesparallelism: 100
