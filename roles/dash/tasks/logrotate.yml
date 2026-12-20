@@ -26,7 +26,8 @@
         path: "{{ axon_dash_logrotate_log_path | dirname }}"
       register: _axon_dash_log_dir
 
-    # logrotate refuses to run as root in a folder that another user or group can write to.
+    # logrotate needs "su" in a folder that another user or group can write to. In the default
+    # folder, which belongs to the group axonops, it runs as the user of the dashboard.
     - name: Write the log rotation file
       ansible.builtin.template:
         src: logrotate.j2
@@ -36,9 +37,10 @@
         mode: "0644"
         validate: logrotate -d %s
       vars:
-        _axon_dash_logrotate_su: >-
-          {{ not _axon_dash_log_dir.stat.exists
-             or [_axon_dash_log_dir.stat.pw_name, _axon_dash_log_dir.stat.gr_name] != ['root', 'root'] }}
+        _dir: "{{ _axon_dash_log_dir.stat }}"
+        _owner: "{{ _dir.pw_name | default(_dir.uid | default('axonops'), true) }}"
+        _group: "{{ _dir.gr_name | default(_dir.gid | default('axonops'), true) }}"
+        _axon_dash_logrotate_su: "{{ 'axonops' if _owner == 'root' and _group == 'axonops' else _owner }} {{ _group }}"
 
     - name: List the logs that this file rotates
       ansible.builtin.command: logrotate -d /etc/logrotate.d/axonops-ansible-axon-dash
