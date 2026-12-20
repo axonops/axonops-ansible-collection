@@ -14,6 +14,9 @@ All notable changes to this collection are documented here. The format is based 
 - **Keystore types for Cassandra 5.0 in the `cassandra` role** (#219):
   `cassandra_ssl_internode_store_type` and `cassandra_ssl_client_store_type` can be `JKS` or
   `PKCS12`.
+- **API address in the `server` role** (#220): `axon_server_api_listen_address` sets `api_host`
+  in `axon-server.yml`, for example to `127.0.0.1` when the dashboard runs on the same host.
+  Without it, the file does not change.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
