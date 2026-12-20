@@ -33,6 +33,12 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **mTLS did not work with the `server` role** (#213): `skipVerify` in `axon-server.yml` was
+  written as text, such as `'False'`, and axon-server 2.1.0 does not start with that. It is
+  now a boolean. A missing `axon_server_tls_cafile` now stops the play with a clear message.
+  With `axon_server_tls_mode: mTLS`, the file changes once, and `axon-server` restarts on the
+  next run.
+
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to
