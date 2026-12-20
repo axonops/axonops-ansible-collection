@@ -390,7 +390,7 @@ Connect AxonOps Server to an existing LDAP server or Active Directory:
       startTLS: false
       insecureSkipVerify: false
       base: dc=example,dc=com
-      bindDN: uid=axonops-bind,ou=People,dc=example,dc=com
+      bindDN: cn=axonops-bind,ou=Services,dc=example,dc=com
       bindPassword: "{{ vault_ldap_bind_password }}"
       userFilter: (uid=%s)
       rolesAttribute: memberOf
@@ -425,9 +425,9 @@ Only if there is no directory yet. Then make the axon-server host trust `tls/ca.
     openldap_listen_ldaps: true
     openldap_base_dn: dc=example,dc=com
     openldap_tls_common_name: ldap.example.com
+    openldap_bind_user: axonops-bind    # used by AxonOps Server to look up people
+    openldap_bind_password: "{{ vault_ldap_bind_password }}"
     openldap_users:
-      - uid: axonops-bind    # used by AxonOps Server to look up people
-        password: "{{ vault_ldap_bind_password }}"
       - uid: alice
         password: "{{ vault_alice_password }}"
         groups: [axonops_admin]

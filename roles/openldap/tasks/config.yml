@@ -47,8 +47,12 @@
     ordered: true
     attributes:
       olcAccess:
-        - 'to attrs=userPassword by self write by anonymous auth by * none'
+        - "to attrs=userPassword {{ _openldap_bind_access }}by self write by anonymous auth by * none"
         - 'to * by self read by users read by * none'
+  vars:
+    _openldap_bind_access: >-
+      {{ 'by dn.exact="cn=' ~ openldap_bind_user ~ ',' ~ openldap_services_ou ~ ',' ~ openldap_base_dn ~ '" none '
+         if openldap_bind_user | default('', true) | length > 0 else '' }}
 
 - name: Configure memberof overlay
   community.general.ldap_entry:

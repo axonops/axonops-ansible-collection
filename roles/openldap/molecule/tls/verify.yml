@@ -71,3 +71,14 @@
           - openldap_axon_server_ldap_setting.startTLS is boolean
           - openldap_axon_server_ldap_setting.insecureSkipVerify is boolean
           - openldap_axon_server_ldap_setting.useSSL
+
+    - name: Test the bind account over LDAPS
+      ansible.builtin.include_tasks: ../default/tasks/bind_account.yml
+      vars:
+        verify_uri: ldaps://localhost:636
+        verify_user: carol
+        verify_env:
+          LDAPTLS_CACERT: "{{ ca_file }}"
+          LDAPTLS_REQCERT: demand
+        verify_bind_dn: cn=axonops-lookup,ou=Services,dc=axonops,dc=local
+        verify_bind_pw: 'lookup "pass"#1'
