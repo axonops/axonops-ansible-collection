@@ -364,3 +364,18 @@
       loop: "{{ verify_jvm_files.results }}"
       loop_control:
         label: "{{ item.item }}"
+
+- name: Verify that JMX needs no password by default
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read cassandra-env.sh
+      ansible.builtin.slurp:
+        src: /opt/apache-cassandra-5.0.9/conf/cassandra-env.sh
+      register: verify_jmx_env
+
+    - name: Nothing after the LOCAL_JMX block turns authentication on
+      ansible.builtin.assert:
+        that: "'\nJVM_OPTS=\"$JVM_OPTS -Dcom.sun.management.jmxremote.authenticate=true' not in _env"
+      vars:
+        _env: "{{ verify_jmx_env.content | b64decode }}"

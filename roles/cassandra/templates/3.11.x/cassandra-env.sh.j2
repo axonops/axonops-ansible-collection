@@ -276,12 +276,6 @@ fi
 # jmx authentication and authorization options. By default, auth is only
 # activated for remote connections but they can also be enabled for local only JMX
 ## Basic file based authn & authz
-{% if cassandra_jmx_password is defined and cassandra_jmx_password != "" %}
-JVM_OPTS="$JVM_OPTS -Dcom.sun.management.jmxremote.password.file={{ cassandra_jmx_password_file | default(cassandra_home_dir ~ '/conf/jmxremote.password') }}"
-{% if cassandra_jmx_access_file is defined and cassandra_jmx_access_file != '' %}
-JVM_OPTS="$JVM_OPTS -Dcom.sun.management.jmxremote.access.file={{ cassandra_jmx_access_file }}"
-{% endif %}
-{% endif %}
 ## Custom auth settings which can be used as alternatives to JMX's out of the box auth utilities.
 ## JAAS login modules can be used for authentication by uncommenting these two properties.
 ## Cassandra ships with a LoginModule implementation - org.apache.cassandra.auth.CassandraLoginModule -
@@ -341,6 +335,14 @@ else
 fi
 {% endif %}
 
+{% if cassandra_jmx_password is defined and cassandra_jmx_password != "" %}
+JVM_OPTS="$JVM_OPTS -Dcom.sun.management.jmxremote.authenticate=true"
+JVM_OPTS="$JVM_OPTS -Dcom.sun.management.jmxremote.password.file={{ cassandra_jmx_password_file }}"
+{% if cassandra_jmx_access_file is defined and cassandra_jmx_access_file != '' %}
+JVM_OPTS="$JVM_OPTS -Dcom.sun.management.jmxremote.access.file={{ cassandra_jmx_access_file}}"
+{% endif %}
+
+{% endif %}
 {% for line in cassandra_env_extra %}
 {{ line }}
 {% endfor %}

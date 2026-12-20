@@ -65,3 +65,18 @@
           - "'commitlog_sync_period_in_ms' in yaml_content"
           - "'max_hint_window_in_ms' in yaml_content"
           - "'native_transport_max_frame_size_in_mb' in yaml_content"
+
+- name: Verify that JMX needs no password by default
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read cassandra-env.sh
+      ansible.builtin.slurp:
+        src: /opt/apache-cassandra-3.11.17/conf/cassandra-env.sh
+      register: verify_jmx_env
+
+    - name: Nothing after the LOCAL_JMX block turns authentication on
+      ansible.builtin.assert:
+        that: "'\nJVM_OPTS=\"$JVM_OPTS -Dcom.sun.management.jmxremote.authenticate=true' not in _env"
+      vars:
+        _env: "{{ verify_jmx_env.content | b64decode }}"

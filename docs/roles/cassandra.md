@@ -465,11 +465,36 @@ cassandra_transparent_data_encryption_options:
 
 ### JMX Authentication
 
+JMX listens only on localhost by default and needs no password, so every local user can run `nodetool`. To require a
+password on 3.11, 4.1 and 5.0, set `cassandra_jmx_password`:
+
 ```yaml
-cassandra_jmx_user: "cassandra"
 cassandra_jmx_password: "{{ vault_jmx_password }}"
-cassandra_jmx_password_file: "/opt/cassandra/conf/jmxremote.password"
+```
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `cassandra_jmx_password` | - | JMX password. Turns on JMX authentication |
+| `cassandra_jmx_user` | `cassandra` | JMX user |
+| `cassandra_jmx_password_file` | `jmxremote.password` in the Cassandra `conf` directory | File that holds the user and password |
+| `cassandra_jmx_access_file` | - | File that limits what each user can do. On 4.1 and 5.0, used only together with `cassandra_jmx_access` |
+| `cassandra_jmx_access` | - | Content of the access file. If not set on 3.11, the file must already exist |
+
+Turning on JMX authentication restarts Cassandra. After that, `nodetool` and every other tool that connects to JMX need
+the user and password:
+
+```bash
+nodetool -u cassandra -pwf /opt/cassandra/conf/jmxremote.password status
+```
+
+Only `root` and the `cassandra` user and group can read the password file.
+
+To limit what a user can do, set both access variables:
+
+```yaml
 cassandra_jmx_access_file: "/opt/cassandra/conf/jmxremote.access"
+cassandra_jmx_access: |
+  cassandra readwrite
 ```
 
 ## Tags
