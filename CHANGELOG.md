@@ -11,6 +11,10 @@ All notable changes to this collection are documented here. The format is based 
 - **API address in the `server` role** (#220): `axon_server_api_listen_address` sets `api_host`
   in `axon-server.yml`, for example to `127.0.0.1` when the dashboard runs on the same host.
   Without it, the file does not change.
+- **`openldap` role can use TLS files that are already on the server** (#225): with
+  `openldap_tls_remote_src: true`, `openldap_tls_cert`, `openldap_tls_key` and
+  `openldap_tls_ca` are paths on the directory server, so a private key created there does
+  not have to be copied to the control node. The default is unchanged.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing

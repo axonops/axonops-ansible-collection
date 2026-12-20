@@ -1,0 +1,25 @@
+---
+# Compares the certificate that slapd serves with a file. Set verify_cert.
+- name: Wait for the LDAPS listener
+  ansible.builtin.wait_for:
+    port: 636
+    timeout: 30
+
+- name: Read the certificate that slapd serves
+  ansible.builtin.shell:
+    cmd: |
+      set -o pipefail
+      openssl s_client -connect localhost:636 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+    executable: /bin/bash
+  register: verify_served
+  changed_when: false
+
+- name: Read the certificate in the file
+  ansible.builtin.command:
+    argv: [openssl, x509, -noout, -fingerprint, -sha256, -in, "{{ verify_cert }}"]
+  register: verify_file
+  changed_when: false
+
+- name: The certificate in the file is the one that slapd serves
+  ansible.builtin.assert:
+    that: verify_served.stdout == verify_file.stdout
