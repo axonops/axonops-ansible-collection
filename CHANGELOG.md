@@ -31,6 +31,10 @@ All notable changes to this collection are documented here. The format is based 
   can search, but not write or read password hashes, and it is in no group.
   `openldap_axon_server_ldap_setting` then uses it as `bindDN`. Without these variables
   nothing changes.
+- **`openldap` role can use TLS files that are already on the server** (#225): with
+  `openldap_tls_remote_src: true`, `openldap_tls_cert`, `openldap_tls_key` and
+  `openldap_tls_ca` are paths on the directory server, so a private key created there does
+  not have to be copied to the control node. The default is unchanged.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing

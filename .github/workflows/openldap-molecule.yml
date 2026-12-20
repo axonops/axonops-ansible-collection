@@ -35,6 +35,8 @@ jobs:
         scenario:
           - default
           - tls
+          - tls-remote-src
+          - tls-custom
           - no-password
 
     steps:

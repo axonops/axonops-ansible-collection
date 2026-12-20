@@ -91,7 +91,9 @@ openldap_ldaps_port: 636
 # disabled | generate (self-signed certificate) | custom (files you supply)
 openldap_tls_mode: disabled
 
-# Control-node paths, used when openldap_tls_mode is custom.
+# Used when openldap_tls_mode is custom. The paths are on the control node, or on the
+# directory server when openldap_tls_remote_src is true.
+openldap_tls_remote_src: false
 openldap_tls_cert: ""
 openldap_tls_key: ""
 openldap_tls_ca: ""
