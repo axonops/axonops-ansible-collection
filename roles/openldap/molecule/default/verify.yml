@@ -125,6 +125,38 @@
         - {openldap_bind_user: axonops-lookup}
         - {openldap_bind_password: some-password}
         - {openldap_bind_user: "cn=lookup,dc=example", openldap_bind_password: some-password}
+        - {openldap_bind_user: "lookup\n", openldap_bind_password: some-password}
+        - {openldap_bind_user: 123, openldap_bind_password: some-password}
+        - {openldap_bind_user: axonops-lookup, openldap_bind_password: 123}
       loop_control:
         loop_var: verify_settings
         label: "{{ verify_settings.keys() | join(', ') }}"
+
+    - name: Read the password hash of the bind account as admin
+      ansible.builtin.command:
+        argv: [ldapsearch, -x, -LLL, -o, ldif-wrap=no, -H, "ldap://localhost", -D, "{{ admin_dn }}", -w, "{{ admin_pw }}",
+               -b, "cn=axonops-lookup,ou=Services,{{ base_dn }}", -s, base, userPassword]
+      register: openldap_verify_bind_hash
+      changed_when: false
+
+    - name: Assert the password of the bind account is stored hashed
+      ansible.builtin.assert:
+        that: "'userPassword:: e1NTSEF9' in openldap_verify_bind_hash.stdout"
+
+    - name: Run the role with a new password for the bind account
+      ansible.builtin.include_role:
+        name: openldap
+      vars:
+        openldap_admin_password: "{{ admin_pw }}"
+        openldap_bind_user: axonops-lookup
+        openldap_bind_password: new-pass
+
+    - name: Bind with the new and the old password
+      ansible.builtin.command:
+        argv: [ldapwhoami, -x, -H, "ldap://localhost", -D, "cn=axonops-lookup,ou=Services,{{ base_dn }}", -w, "{{ item.password }}"]
+      register: openldap_verify_changed
+      changed_when: false
+      failed_when: openldap_verify_changed.rc != item.rc
+      loop:
+        - {password: new-pass, rc: 0}
+        - {password: 'lookup "pass"#1', rc: 49}

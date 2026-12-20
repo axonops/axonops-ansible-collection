@@ -113,7 +113,15 @@ openldap_bind_password: "{{ vault_ldap_bind_password }}"
 
 The account can search, but it cannot write or read password hashes. It has no `uid` and no groups, so nobody can log in to AxonOps with it with the default `userFilter`.
 
-To change the password, change the variable and run the role again, then run the `server` role with the new password. Until then, logins fail. Removing the variables does not delete the account, but the published setting uses the directory administrator again.
+To change the password, change the variable and run the role again, then run the `server` role with the new password. Until then, logins fail.
+
+The role does not delete an account. If the variables are removed, or the name or `openldap_services_ou` changes, the old account stays, can still search, and can then read and change its own password. Delete it on the directory server:
+
+```bash
+ldapdelete -x -H ldapi:/// -D "cn=admin,dc=axonops,dc=local" -W "cn=axonops-bind,ou=Services,dc=axonops,dc=local"
+```
+
+Without the variables, the published setting uses the directory administrator again.
 
 ### Listeners and TLS
 

@@ -77,9 +77,10 @@
 - name: Validate the bind account
   ansible.builtin.assert:
     that:
-      - _user is match('^[A-Za-z0-9._-]*$')
+      - _user is string
+      - _user | string is match('[A-Za-z0-9._-]*\\Z')
       - _password is string
-      - (_user | length > 0) == (_password | length > 0)
+      - (_user | string | length > 0) == (_password | string | length > 0)
     fail_msg: >-
       openldap_bind_user and openldap_bind_password must be set together. The user is a plain
       name with letters, digits, '.', '_' and '-', and the password is a string.

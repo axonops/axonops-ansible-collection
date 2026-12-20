@@ -82,3 +82,27 @@
           LDAPTLS_REQCERT: demand
         verify_bind_dn: cn=axonops-lookup,ou=Services,dc=axonops,dc=local
         verify_bind_pw: 'lookup "pass"#1'
+
+    - name: Run the role without a bind account
+      ansible.builtin.include_role:
+        name: openldap
+      vars:
+        openldap_admin_password: "molecule-admin-pass"
+        openldap_tls_mode: generate
+        openldap_listen_ldaps: true
+
+    - name: Read the access rules
+      ansible.builtin.command:
+        argv: [ldapsearch, -Q, -LLL, -o, ldif-wrap=no, -Y, EXTERNAL, -H, "ldapi:///", -b, "olcDatabase={1}mdb,cn=config", -s, base, olcAccess]
+      register: openldap_verify_access
+      changed_when: false
+
+    - name: Without a bind account, the access rules and the published setting are as before
+      ansible.builtin.assert:
+        that:
+          - openldap_verify_access.stdout_lines | select('match', 'olcAccess:') | list == _rules
+          - openldap_axon_server_ldap_setting.bindDN == 'cn=admin,' ~ base_dn
+      vars:
+        _rules:
+          - "olcAccess: {0}to attrs=userPassword by self write by anonymous auth by * none"
+          - "olcAccess: {1}to * by self read by users read by * none"
