@@ -1,0 +1,132 @@
+---
+- name: Verify
+  hosts: all
+  vars:
+    verify_log: /var/log/axonops/axon-dash_2020-01-01.log
+    verify_config: /etc/logrotate.d/axonops-ansible-axon-dash
+  tasks:
+    - name: Read the file
+      ansible.builtin.slurp:
+        src: "{{ verify_config }}"
+      register: verify_content
+
+    - name: The file has the expected settings
+      ansible.builtin.assert:
+        that:
+          - "'/var/log/axonops/axon-dash*.log {' in _lines"
+          - "['daily', 'rotate 2', 'compress', 'copytruncate', 'missingok', 'notifempty', 'su axonops axonops'] is subset(_lines)"
+          - _lines | select('match', 'maxsize') | length == 0
+      vars:
+        _lines: "{{ (verify_content.content | b64decode).splitlines() | map('trim') | list }}"
+
+    - name: Create a sample log
+      ansible.builtin.copy:
+        dest: "{{ verify_log }}"
+        content: "first line\n"
+        owner: axonops
+        group: axonops
+        mode: "0644"
+
+    - name: Check all logrotate files
+      ansible.builtin.command: logrotate -d /etc/logrotate.conf
+      register: verify_check
+      changed_when: false
+
+    - name: The command logrotate -d accepts the file
+      ansible.builtin.assert:
+        that:
+          - "('considering log ' ~ verify_log) in verify_check.stderr"
+          - "'error' not in verify_check.stderr"
+          - "'insecure permissions' not in verify_check.stderr"
+
+    - name: Rotate the sample log four times
+      ansible.builtin.shell: |
+        set -e
+        for i in 1 2 3 4; do
+          echo "line $i" >> {{ verify_log }}
+          logrotate -f {{ verify_config }}
+        done
+      changed_when: true
+
+    - name: Find the rotated files
+      ansible.builtin.find:
+        paths: /var/log/axonops
+        patterns: "axon-dash_2020-01-01.log*"
+      register: verify_rotated
+
+    - name: The command logrotate -f rotates the sample log and keeps two files
+      ansible.builtin.assert:
+        that:
+          - verify_rotated.files | map(attribute='path') | map('basename') | sort == _expected
+          - (verify_rotated.files | selectattr('path', 'equalto', verify_log) | first).size == 0
+          - verify_rotated.files | map(attribute='pw_name') | unique == ['axonops']
+      vars:
+        _expected: [axon-dash_2020-01-01.log, axon-dash_2020-01-01.log.1.gz, axon-dash_2020-01-01.log.2.gz]
+
+    # logrotate reports the file that it reads last, so test both orders.
+    - name: Test another entry for the same log
+      ansible.builtin.include_tasks: tasks/duplicate.yml
+      loop: [aaa-test, zzz-test]
+      loop_control:
+        loop_var: verify_file
+
+    - name: A wrong frequency is rejected
+      block:
+        - name: Set up log rotation with a wrong frequency
+          ansible.builtin.include_role:
+            name: dash
+            tasks_from: logrotate.yml
+          vars:
+            axon_dash_logrotate_enabled: true
+            axon_dash_logrotate_frequency: sometimes
+
+        - name: Fail if the frequency was accepted
+          ansible.builtin.fail:
+            msg: The role accepted a wrong value.
+      rescue:
+        - name: The error names the variable
+          ansible.builtin.assert:
+            that: "'axon_dash_logrotate_frequency' in ansible_failed_result.msg"
+
+    - name: Set up log rotation with a size limit and without compression
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: logrotate.yml
+      vars:
+        axon_dash_logrotate_enabled: true
+        axon_dash_logrotate_compress: false
+        axon_dash_logrotate_maxsize: 100M
+
+    - name: Read the file again
+      ansible.builtin.slurp:
+        src: "{{ verify_config }}"
+      register: verify_content
+
+    - name: The size limit is written and compression is off
+      ansible.builtin.assert:
+        that:
+          - "'maxsize 100M' in (verify_content.content | b64decode)"
+          - (verify_content.content | b64decode) is not search('\n *compress')
+
+    - name: Create a file that does not belong to the role
+      ansible.builtin.copy:
+        dest: /etc/logrotate.d/axonops-other
+        content: "/var/log/other-app.log {\n    missingok\n}\n"
+        mode: "0644"
+
+    - name: Disable log rotation
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: logrotate.yml
+      vars:
+        axon_dash_logrotate_enabled: false
+
+    - name: Look for both files
+      ansible.builtin.stat:
+        path: "/etc/logrotate.d/{{ item }}"
+      register: verify_files
+      loop: [axonops-ansible-axon-dash, axonops-other]
+
+    - name: Disabling removes only the role's file
+      ansible.builtin.assert:
+        that: verify_files.results | map(attribute='stat.exists') | list == [false, true]
