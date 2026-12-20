@@ -33,6 +33,11 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **`agent` role required a client certificate for plain TLS** (#224): with
+  `axon_agent_tls_mode: TLS`, the role stopped unless `axon_agent_tls_certfile` and
+  `axon_agent_tls_keyfile` were set, and then did not use them. They are now required only
+  for `mTLS`.
+
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to

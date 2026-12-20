@@ -40,8 +40,8 @@ The `agent` role installs and configures the AxonOps Agent on Cassandra nodes. T
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `axon_agent_tls_mode` | undefined | TLS mode: `disabled`, `TLS`, or `mTLS`. Leave undefined for the SaaS or the default server settings |
-| `axon_agent_tls_certfile` | - | Path to TLS certificate file (the role asserts it is set for TLS/mTLS; written to `axon-agent.yml` for mTLS only) |
-| `axon_agent_tls_keyfile` | - | Path to TLS key file (the role asserts it is set for TLS/mTLS; written to `axon-agent.yml` for mTLS only) |
+| `axon_agent_tls_certfile` | - | Path to the client certificate. Required for `mTLS`, not used for `TLS` |
+| `axon_agent_tls_keyfile` | - | Path to the key of the client certificate. Required for `mTLS`, not used for `TLS` |
 | `axon_agent_tls_cafile` | - | Path to CA certificate file |
 | `axon_agent_tls_skipverify` | `false` | Skip server certificate verification (TLS/mTLS) |
 
@@ -119,8 +119,6 @@ None
     axon_agent_customer_name: mycompany
     axon_java_agent: "axon-cassandra4.1-agent"
     axon_agent_tls_mode: "TLS"
-    axon_agent_tls_certfile: /etc/axonops/certs/agent.crt
-    axon_agent_tls_keyfile: /etc/axonops/certs/agent.key
     axon_agent_tls_cafile: /etc/axonops/certs/ca.crt
 
   roles:
