@@ -67,7 +67,7 @@ axon_server_ldap_setting:
   insecureSkipVerify: false
   # serverName: ldap.example.com  # optional: override TLS SNI hostname (defaults to host)
   base: "dc=example,dc=com"
-  bindDN: "uid=axonops-bind,ou=People,dc=example,dc=com"
+  bindDN: "cn=axonops-bind,ou=Services,dc=example,dc=com"
   bindPassword: "{{ vault_ldap_bind_password }}"
   userFilter: "(uid=%s)"  # Active Directory (not tested): (sAMAccountName=%s)
   rolesAttribute: memberOf

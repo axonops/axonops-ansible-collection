@@ -44,7 +44,7 @@
     ldap_host: ldap.example.com
     ldap_port: 636
     ldap_base: dc=example,dc=com
-    ldap_bind_dn: uid=axonops-bind,ou=People,dc=example,dc=com
+    ldap_bind_dn: cn=axonops-bind,ou=Services,dc=example,dc=com
     # %s is replaced by the name that is typed at login.
     ldap_user_filter: (uid=%s)
     # Active Directory (not tested):

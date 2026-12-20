@@ -4,6 +4,8 @@
   vars:
     # Test-only credentials for a throwaway container.
     openldap_admin_password: "molecule-admin-pass"
+    openldap_bind_user: axonops-lookup
+    openldap_bind_password: 'lookup "pass"#1'
     openldap_tls_mode: generate
     openldap_listen_ldaps: true
     openldap_users:
