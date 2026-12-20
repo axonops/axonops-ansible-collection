@@ -1,0 +1,28 @@
+---
+saml_valid:
+  idpMetadataFile: saml_idp_metadata.xml
+  serviceCertificate: axonops-saml.crt
+  serviceKey: |
+    -----BEGIN PRIVATE KEY-----
+    molecule-secret-key
+    -----END PRIVATE KEY-----
+  dashboardUrl: https://axonops.example.com/
+  groupsAttribute: Role
+  rolesMapping:
+    _global_: "{{ saml_roles }}"
+saml_roles: {superUserRole: super, adminRole: admin, backupAdminRole: "", readOnlyRole: ""}
+saml_cases:
+  - {name: idpMetadataFile, set: {idpMetadataFile: ""}}
+  - {name: serviceCertificate, set: {serviceCertificate: ""}}
+  - {name: serviceKey, set: {serviceKey: null}}
+  - {name: groupsAttribute, set: {groupsAttribute: ""}}
+  - {name: dashboardUrl, set: {dashboardUrl: "https://axonops.example.com"}}
+  - {name: rolesMapping, set: {rolesMapping: null}}
+  - {name: _global_, set: {rolesMapping: {test-org: "{{ saml_roles }}"}}}
+  - {name: readOnlyRole, set: {rolesMapping: {_global_: {superUserRole: super, adminRole: admin, backupAdminRole: ""}}}}
+  - {name: adminRole, set: {rolesMapping: {_global_: "{{ saml_roles }}", test-org: {superUserRole: "", adminRole: [a, b], backupAdminRole: "", readOnlyRole: ""}}}}
+  - {name: axon_server_saml_key_src, key_src: saml.key}
+  - {name: axon_server_saml_certificate_src, set: {serviceCertificate: "-----BEGIN CERTIFICATE-----"}, certificate_src: saml.crt}
+  - {name: axon_server_saml_idp_metadata_src, set: {idpMetadataFile: "<EntityDescriptor/>"}, metadata_src: metadata.xml}
+  - {name: axon_server_saml_idp_metadata_src, set: {idpMetadataFile: "", idpMetadataUrl: "https://idp.example.com/metadata"}, metadata_src: metadata.xml}
+  - {name: axon_server_ldap_enabled, ldap: true}
