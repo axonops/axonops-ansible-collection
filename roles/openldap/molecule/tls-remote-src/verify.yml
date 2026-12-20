@@ -81,3 +81,6 @@
     - name: Nothing changed and slapd was not restarted
       ansible.builtin.assert:
         that: verify_state == verify_before
+
+    - name: Test installed files that are links
+      ansible.builtin.include_tasks: tasks/link.yml
