@@ -29,6 +29,12 @@
   hosts: all
   vars:
     axon_server_org_name: "test-org"
+    axon_server_license_key: "molecule-license-key"
+    axon_server_searchdb_username: "molecule"
+    axon_server_searchdb_password: "molecule-searchdb-password"
+    # The CQL password is written only when hosts are set.
+    axon_server_cql_hosts: ["127.0.0.1"]
+    axon_server_password: "molecule-cql-password"
     axon_server_ldap_enabled: true
     axon_server_ldap_setting:
       host: "ldap.example.com"

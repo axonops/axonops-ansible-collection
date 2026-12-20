@@ -471,6 +471,7 @@ The role has no `server` tag. Use `tags: server` on the role entry in your play 
 - **Backup**: Regularly backup the Cassandra cluster storing AxonOps data
 - **Monitoring**: Monitor the AxonOps Server itself for health and performance
 - **Security**: Configure TLS and authentication for production deployments
+- **Configuration file permissions**: `/etc/axonops/axon-server.yml` holds the search database, CQL and LDAP passwords and the license key. It has mode `0640` and belongs to `axonops:axonops`, so only root and members of the `axonops` group can read it. The role does not show a diff for this file
 - **High Availability**: For HA deployments, consider running multiple AxonOps Server instances behind a load balancer
 
 ## Firewall Configuration
