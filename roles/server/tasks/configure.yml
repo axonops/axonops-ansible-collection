@@ -1,4 +1,39 @@
 ---
+# axon-server reads relative paths from /etc/axonops.
+- name: Copy the SAML files
+  when: axon_server_saml_enabled | bool
+  block:
+    - name: Copy the SAML certificate
+      ansible.builtin.copy:
+        src: "{{ axon_server_saml_certificate_src }}"
+        dest: "{{ ['/etc/axonops', axon_server_saml_setting.serviceCertificate] | path_join }}"
+        owner: axonops
+        group: axonops
+        mode: "0644"
+      when: axon_server_saml_certificate_src | default('', true) | length > 0
+      notify: restart axon-server
+
+    - name: Copy the SAML key
+      ansible.builtin.copy:
+        src: "{{ axon_server_saml_key_src }}"
+        dest: "{{ ['/etc/axonops', axon_server_saml_setting.serviceKey] | path_join }}"
+        owner: axonops
+        group: axonops
+        mode: "0600"
+      when: axon_server_saml_key_src | default('', true) | length > 0
+      notify: restart axon-server
+      no_log: true
+
+    - name: Copy the identity provider metadata
+      ansible.builtin.copy:
+        src: "{{ axon_server_saml_idp_metadata_src }}"
+        dest: "{{ ['/etc/axonops', axon_server_saml_setting.idpMetadataFile] | path_join }}"
+        owner: axonops
+        group: axonops
+        mode: "0640"
+      when: axon_server_saml_idp_metadata_src | default('', true) | length > 0
+      notify: restart axon-server
+
 - name: Configure axon-server
   ansible.builtin.template:
     src: axon-server.yml.j2

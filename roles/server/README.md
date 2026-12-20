@@ -82,3 +82,7 @@ axon_server_ldap_setting:
 
 > **Common mistake**: Using `bind_dn` or `bind_password` (snake_case) will produce invalid
 > configuration. The AxonOps server requires `bindDN` and `bindPassword` exactly.
+
+## SAML Authentication
+
+Set `axon_server_saml_enabled: true` and supply `axon_server_saml_setting`. The role can also copy the certificate, key and identity provider metadata from the control node. LDAP and SAML cannot be enabled together. See [SAML Configuration](../../docs/roles/server.md#saml-configuration) for the variables and an example.

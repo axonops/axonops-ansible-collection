@@ -25,6 +25,19 @@
           - "'axon_server_org_name' in org_name_msg"
           - "'starting with a letter' in org_name_msg"
 
+- name: Reject wrong SAML settings
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/saml.yml
+  tasks:
+    - name: Reject incomplete SAML settings, and LDAP and SAML together
+      ansible.builtin.include_tasks: tasks/saml_rejected.yml
+      loop: "{{ saml_cases }}"
+      loop_control:
+        loop_var: saml_case
+        label: "{{ saml_case.name }}"
+
 - name: Converge
   hosts: all
   vars:

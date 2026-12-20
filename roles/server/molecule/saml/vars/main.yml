@@ -1,0 +1,25 @@
+---
+axon_server_org_name: test-org
+axon_server_saml_enabled: true
+axon_server_saml_setting:
+  idpMetadataFile: saml_idp_metadata.xml
+  entityId: http://axonops/
+  serviceCertificate: /etc/axonops/axonops-saml.crt
+  serviceKey: axonops-saml.key
+  dashboardUrl: https://axonops.example.com/
+  groupsAttribute: Role
+  rolesMapping:
+    _global_:
+      superUserRole: axonops-superusers
+      adminRole: axonops-admins
+      backupAdminRole: ""
+      readOnlyRole: axonops-readonly
+    test-org/cassandra/prod:
+      superUserRole: ""
+      adminRole: prod-admins
+      backupAdminRole: ""
+      readOnlyRole: ""
+saml_files: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+axon_server_saml_certificate_src: "{{ saml_files }}/saml.crt"
+axon_server_saml_key_src: "{{ saml_files }}/saml.key"
+axon_server_saml_idp_metadata_src: "{{ saml_files }}/metadata.xml"
