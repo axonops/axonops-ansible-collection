@@ -179,6 +179,7 @@
           - person
         attributes:
           sn: "{{ openldap_bind_user }}"
+      register: _openldap_bind_entry
 
     - name: Check the password of the bind account
       community.general.ldap_search:
@@ -193,7 +194,10 @@
       no_log: true
 
     - name: Set the password of the bind account
-      when: _openldap_bind_check.results is not defined
+      # A new entry does not exist in check mode, so its password cannot be compared.
+      when:
+        - _openldap_bind_check.results is not defined
+        - not (ansible_check_mode and _openldap_bind_entry is changed)
       block:
         - name: Hash the password of the bind account
           ansible.builtin.command:

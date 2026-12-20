@@ -22,9 +22,10 @@
   register: verify_all
   changed_when: false
 
-- name: Bind account cannot read userPassword
+- name: Bind account cannot read userPassword and has no uid
   ansible.builtin.assert:
     that:
+      - "'uid: axonops-lookup' not in verify_all.stdout"
       - "'dn: ' ~ verify_bind_dn in verify_all.stdout"
       - "'userPassword' not in verify_all.stdout"
 
