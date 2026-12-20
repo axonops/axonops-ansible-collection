@@ -1,0 +1,101 @@
+---
+# Reports what is needed to connect an existing Cassandra cluster to AxonOps.
+# It only reads. Cassandra must be running.
+#
+#   ansible-playbook axonops.axonops.inspect_cluster -i inventory
+#
+# The servers are in the inventory group "cassandra". For another group, use
+# -e cassandra_hosts=<group>. For self-hosted AxonOps, set axon_agent_server_host.
+- name: Inspect an existing Cassandra cluster
+  hosts: "{{ cassandra_hosts | default('cassandra') }}"
+  become: true
+  gather_facts: false
+  vars:
+    _server_host: "{{ axon_agent_server_host | default('agents.axonops.cloud') }}"
+    _server_port: "{{ axon_agent_server_port | default(443 if _server_host == 'agents.axonops.cloud' else 1888) }}"
+    # Cassandra version: {Java version: package}
+    _packages:
+      "3.0": {"8": axon-cassandra3.0-agent}
+      "3.11": {"8": axon-cassandra3.11-agent}
+      "4.0": {"8": axon-cassandra4.0-agent-jdk8, "11": axon-cassandra4.0-agent}
+      "4.1": {"8": axon-cassandra4.1-agent-jdk8, "11": axon-cassandra4.1-agent}
+      "5.0": {"11": axon-cassandra5.0-agent-jdk11, "17": axon-cassandra5.0-agent-jdk17}
+  tasks:
+    - name: Read the running Cassandra process
+      ansible.builtin.script:
+        cmd: files/inspect_cassandra.sh
+      register: _process
+      changed_when: false
+      check_mode: false
+
+    - name: Stop if Cassandra is not running
+      ansible.builtin.assert:
+        that: _process.stdout_lines | length > 0
+        fail_msg: No running Cassandra was found on {{ inventory_hostname }}. Start Cassandra and run the playbook again.
+        quiet: true
+
+    - name: Stop for DataStax Enterprise
+      ansible.builtin.assert:
+        that: "'main=com.datastax.bdp.DseModule' not in _process.stdout_lines"
+        fail_msg: This server runs DataStax Enterprise, which this playbook does not cover. Contact AxonOps support.
+        quiet: true
+
+    - name: Try to reach the AxonOps server
+      ansible.builtin.wait_for:
+        host: "{{ _server_host }}"
+        port: "{{ _server_port | int }}"
+        timeout: 5
+      register: _server
+      failed_when: false
+
+    - name: Ask Cassandra for the state of the nodes
+      ansible.builtin.command:
+        argv: ["{{ _fact.nodetool }}", status]
+      vars:
+        _fact: "{{ dict(_process.stdout_lines | map('split', '=', 1)) }}"
+      register: _ring
+      changed_when: false
+      check_mode: false
+      failed_when: false
+
+    - name: Collect the results
+      ansible.builtin.set_fact:
+        cassandra_inspection:
+          version: "{{ _fact.version }}"
+          java: "{{ _java }}"
+          package: "{{ (_packages[_release] | default({}))[_java] | default('') }}"
+          config_dir: "{{ _fact.config_dir | default('') }}"
+          user: "{{ _fact.user }}"
+          group: "{{ _fact.group }}"
+          service: "{{ _fact.service }}"
+          nodetool: "{{ _fact.nodetool }}"
+          agent_loaded: "{{ _fact.agents | int > 0 }}"
+          server_reachable: "{{ _server.state | default('') == 'started' }}"
+          nodes_up: "{{ _ring.stdout_lines | default([]) | select('match', 'UN ') | length if _ring.rc | default(1) == 0 else 'unknown' }}"
+          nodes_not_up: "{{ _ring.stdout_lines | default([]) | select('match', '[UD][NLJM] ') | reject('match', 'UN ') | length if _ring.rc | default(1) == 0 else 'unknown' }}"
+      vars:
+        _fact: "{{ dict(_process.stdout_lines | map('split', '=', 1)) }}"
+        _release: "{{ _fact.version.split('.')[:2] | join('.') }}"
+        # Java 8 calls itself 1.8.
+        _java: "{{ _fact.java.split('.')[1] if _fact.java.startswith('1.') else _fact.java.split('.')[0] }}"
+
+    - name: Show the results
+      ansible.builtin.debug:
+        msg: "{{ ['Cassandra ' ~ r.version ~ ' on Java ' ~ r.java] + _problems + ['Settings for the inventory:'] + _settings }}"
+      vars:
+        r: "{{ cassandra_inspection }}"
+        _settings:
+          - "axon_java_agent: {{ r.package }}"
+          - "axon_agent_cassandra_config_directory: {{ r.config_dir }}"
+          - "cassandra_user: {{ r.user }}"
+          - "cassandra_group: {{ r.group }}"
+          - "cassandra_service: {{ r.service }}"
+          - "cassandra_nodetool: {{ r.nodetool }}"
+        _problems: >-
+          {{ (['PROBLEM: there is no AxonOps agent for this combination of Cassandra and Java. Contact AxonOps support.'] if not r.package else [])
+             + (['PROBLEM: cannot connect to ' ~ _server_host ~ ' port ' ~ _server_port ~ '. Check the firewall.'] if not r.server_reachable | bool else [])
+             + (['PROBLEM: the folder with cassandra-env.sh was not found.'] if not r.config_dir else [])
+             + (['PROBLEM: Cassandra does not run as a systemd service.'] if not r.service else [])
+             + (['NOTE: nodetool status failed, so the state of the nodes is unknown. JMX may need a login.'] if r.nodes_up == 'unknown' else [])
+             + (['PROBLEM: ' ~ r.nodes_not_up ~ ' node(s) are not up and normal. Repair this first.'] if r.nodes_not_up | int > 0 else [])
+             + (['NOTE: an AxonOps Java agent is already loaded.'] if r.agent_loaded | bool else []) }}

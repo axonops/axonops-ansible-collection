@@ -1,0 +1,74 @@
+---
+# Connects an existing Cassandra cluster to AxonOps. It installs the AxonOps agent and the
+# Java agent, and nothing else. It does not restart Cassandra: run rolling_restart for that.
+#
+#   ansible-playbook axonops.axonops.connect_existing_cluster -i inventory --limit <one server>
+#
+# inspect_cluster prints the settings that this playbook needs.
+- name: Connect an existing Cassandra cluster to AxonOps
+  hosts: "{{ cassandra_hosts | default('cassandra') }}"
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  environment:
+    NEEDRESTART_MODE: l   # Debian and Ubuntu: do not restart services while installing packages
+  vars:
+    _user: "{{ cassandra_user | default('cassandra') }}"
+    _group: "{{ cassandra_group | default('cassandra') }}"
+    _service: "{{ cassandra_service | default('cassandra') }}"
+    axon_agent_cassandra_config: ". /usr/share/axonops/axonops-jvm.options"
+    # Lets AxonOps start, stop and restart Cassandra, as the agent role does by default.
+    axon_agent_sudoers: |
+      # Ansible Managed
+      axonops ALL=NOPASSWD: {{ ['start', 'restart', 'stop', 'status'] | map('regex_replace', '^(.*)$', '/bin/systemctl \1 ' ~ _service) | join(',') }}
+  pre_tasks:
+    - name: Check the settings
+      ansible.builtin.assert:
+        that:
+          - axon_agent_customer_name | default('', true) | length > 0
+          - axon_java_agent | default('', true) is match('axon-cassandra')
+          - axon_agent_cassandra_config_directory | default('', true) | length > 0
+          - axon_agent_server_host | default('agents.axonops.cloud') != 'agents.axonops.cloud' or axon_agent_key | default('', true) | length > 0
+        fail_msg: >-
+          Set axon_agent_customer_name, axon_java_agent and axon_agent_cassandra_config_directory.
+          AxonOps Cloud also needs axon_agent_key. The playbook inspect_cluster prints the values
+          for this server.
+        quiet: true
+
+    - name: Check the Cassandra user
+      ansible.builtin.command:
+        argv: [id, "{{ _user }}"]
+      changed_when: false
+      check_mode: false
+
+    - name: Look for the Cassandra startup file
+      ansible.builtin.stat:
+        path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
+      register: _startup_file
+      failed_when: not _startup_file.stat.exists
+
+    - name: Check that this server can reach the AxonOps server
+      ansible.builtin.wait_for:
+        host: "{{ _host }}"
+        port: "{{ axon_agent_server_port | default(443 if _host == 'agents.axonops.cloud' else 1888) | int }}"
+        timeout: 10
+      vars:
+        _host: "{{ axon_agent_server_host | default('agents.axonops.cloud') }}"
+      when: axon_agent_check_connection | default(true) | bool
+
+  roles:
+    - role: axonops.axonops.agent
+
+  post_tasks:
+    - name: Let the agent read the Cassandra files
+      ansible.builtin.user:
+        name: axonops
+        groups: "{{ _group }}"
+        append: true
+      notify: Restart axon-agent
+
+    - name: Let Cassandra read the agent files
+      ansible.builtin.user:
+        name: "{{ _user }}"
+        groups: axonops
+        append: true
