@@ -1,6 +1,6 @@
 ---
 # Detect the installed version and refuse unsafe states before anything is
-# downloaded or changed. Sets _opensearch_installed_version.
+# downloaded or changed. Sets _opensearch_installed_version and _opensearch_install_needed.
 
 - name: Check for existing OpenSearch lib directory
   ansible.builtin.stat:
@@ -32,6 +32,12 @@
       {{ (_opensearch_core_jar.files | map(attribute='path') | first | basename
           | regex_replace('^opensearch-([0-9.]+)\.jar$', '\1'))
          if _opensearch_core_jar.files | default([]) | length > 0 else '' }}
+
+# The archive can be in /tmp from a run that stopped before it was extracted. So look at what
+# is installed, and not at whether the archive was downloaded in this run.
+- name: Determine whether OpenSearch has to be installed
+  ansible.builtin.set_fact:
+    _opensearch_install_needed: "{{ _opensearch_installed_version | length == 0 or not _opensearch_conf_stat.stat.exists }}"
 
 - name: Find leftovers from an interrupted upgrade
   ansible.builtin.find:

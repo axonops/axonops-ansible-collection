@@ -1,0 +1,34 @@
+---
+- name: Verify
+  hosts: all
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Look for the installed files
+      ansible.builtin.stat:
+        path: "/usr/share/opensearch/{{ item }}"
+      register: verify_files
+      loop: [bin/opensearch, config/opensearch.yml]
+
+    - name: OpenSearch is installed from an existing archive
+      ansible.builtin.assert:
+        that: verify_files.results | map(attribute='stat.exists') | list == [true, true]
+
+    - name: Remove the archive
+      ansible.builtin.file:
+        path: "{{ verify_archive }}"
+        state: absent
+
+    - name: Run the role again without the archive
+      ansible.builtin.include_role:
+        name: opensearch
+
+    - name: Look for the archive
+      ansible.builtin.stat:
+        path: "{{ verify_archive }}"
+        get_checksum: false
+      register: verify_archive_stat
+
+    - name: An installed version is not downloaded again
+      ansible.builtin.assert:
+        that: not verify_archive_stat.stat.exists

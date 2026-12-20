@@ -180,6 +180,10 @@ Setting `opensearch_snapshot_enabled: false` later does not remove the plugin, t
 | `opensearch_populate_etc_hosts` | `true` | Populate /etc/hosts with cluster nodes |
 | `opensearch_iac_enable` | `false` | IaC mode for idempotent re-runs |
 
+### Interrupted First Install
+
+If the first run stops after the download, run the role again. It continues with the archive in `/tmp`. If it stops while the archive is extracted, the next run can refuse to continue on a broken install. On a host without data, remove `opensearch_install_root` and run the role again.
+
 ### Upgrading
 
 For a rolling upgrade without an outage, including shard allocation and health checks, see [Upgrading Existing Deployments](../upgrading.md).

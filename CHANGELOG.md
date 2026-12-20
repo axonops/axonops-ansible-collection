@@ -33,6 +33,12 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **`opensearch` role could not continue after an interrupted download** (#207): a first run
+  that stopped between the download and the extraction made every later run fail, because the
+  role installed only when the download changed something. It now looks at what is installed.
+  It also no longer downloads the archive again when the same version is installed and `/tmp`
+  was cleared.
+
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to
