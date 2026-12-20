@@ -2,8 +2,6 @@
 - name: Prepare the servers
   hosts: cassandra
   become: true
-  vars:
-    preflight_check_memory: false   # in 0.8.0 this check warns about servers that have enough memory
   roles:
     - role: axonops.axonops.chrony
     - role: axonops.axonops.preflight

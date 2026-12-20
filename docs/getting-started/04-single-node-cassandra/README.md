@@ -17,7 +17,7 @@ Install Apache Cassandra on one server, start it and run a query.
 
 ## Variables
 
-Every role has settings, called **variables**, and a default value for each. The role documentation lists them: see [`cassandra`](../../roles/cassandra.md). A playbook sets only the ones that should differ from the default.
+Every role has settings, called **variables**, and a default value for each. The role documentation lists them: see [`cassandra`](../../roles/cassandra.md). A playbook sets only the ones that should differ from the default. They go under `vars`.
 
 Create `playbooks/cassandra.yml`:
 

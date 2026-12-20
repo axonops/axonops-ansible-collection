@@ -29,7 +29,7 @@ Create `requirements.yml`:
 ---
 collections:
   - name: axonops.axonops
-    version: "0.8.0"
+    version: "0.9.0"
 ```
 
 Always set the version. Without it, two people who set up the project on different days can get different roles.
@@ -58,7 +58,7 @@ Download the collection:
 ansible-galaxy collection install -r requirements.yml
 ```
 
-The output includes `axonops.axonops:0.8.0 was installed successfully`. The roles are now in `collections/ansible_collections/axonops/axonops/roles`. Read them to see what they do, but do not edit them: the next download replaces the folder.
+The output includes `axonops.axonops:0.9.0 was installed successfully`. The roles are now in `collections/ansible_collections/axonops/axonops/roles`. Read them to see what they do, but do not edit them: the next download replaces the folder.
 
 ## Use a role
 
@@ -69,13 +69,11 @@ The `preflight` role checks whether a server is suitable for Cassandra. Create `
 - name: Prepare the servers
   hosts: cassandra
   become: true
-  vars:
-    preflight_check_memory: false   # in 0.8.0 this check warns about servers that have enough memory
   roles:
     - role: axonops.axonops.preflight
 ```
 
-Instead of `tasks`, this playbook has `roles`. The full name is the collection followed by the role. `vars` passes settings to the role, which lesson 4 explains.
+Instead of `tasks`, this playbook has `roles`. The full name is the collection followed by the role.
 
 ```bash
 ansible-playbook playbooks/prepare.yml

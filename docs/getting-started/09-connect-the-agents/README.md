@@ -68,8 +68,6 @@ cass-02                    : ok=69   changed=14   unreachable=0    failed=0    s
 cass-03                    : ok=69   changed=14   unreachable=0    failed=0    skipped=80   rescued=0    ignored=0
 ```
 
-Running the playbook again shows `changed=2` for each node. In collection 0.8.0 the role stops and starts axon-agent on every run. Cassandra is not restarted.
-
 ## Check that it works
 
 Open the dashboard at `http://192.0.2.10:3000`. The cluster `learning` is listed, with three nodes. New metrics take a minute or two to appear.
@@ -186,11 +184,11 @@ The project now builds a monitored cluster from empty servers. Next steps:
 |---|---|
 | Manage alerts and notifications as code | [`configurations`](../../roles/configurations.md) |
 | Change the version of a running cluster | [Upgrading existing deployments](../../upgrading.md) |
-| Deploy Apache Kafka | [`kafka`](../../roles/kafka.md). Read [issue 210](https://github.com/axonops/axonops-ansible-collection/issues/210) first: collection 0.8.0 does not yet set up Kafka monitoring completely |
+| Deploy Apache Kafka | [`kafka`](../../roles/kafka.md). Read [issue 210](https://github.com/axonops/axonops-ansible-collection/issues/210) first: the collection does not yet set up Kafka monitoring completely |
 | Separate servers for the AxonOps databases | [`examples/self-hosted-example`](../../../examples/self-hosted-example/). Set `cassandra_start_on_install: true`, as in this course |
 | Servers without internet access | [`examples/air-gapped`](../../../examples/air-gapped/) |
 
-Before real use, replace the default `cassandra` login, configure the dashboard login, turn on TLS and plan backups. To use the air-gapped example with Debian or Ubuntu servers, wait for a release after 0.8.0.
+Before real use, replace the default `cassandra` login, configure the dashboard login, turn on TLS and plan backups.
 
 ## Clean up
 
