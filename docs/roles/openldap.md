@@ -128,9 +128,9 @@ openldap_tls_ca: /etc/pki/ldap/ca.crt
 openldap_listen_ldaps: true
 ```
 
-The role copies the files to the `tls` folder of the slapd configuration and keeps the originals. After a renewal, run the role again. It copies the new files and restarts `slapd`.
+The paths must be absolute, and the files must stay there, because the role checks them in every run. It copies them to the `tls` folder of the slapd configuration and keeps the originals. After a renewal, run the role again. It copies the new files and restarts `slapd`.
 
-The paths can also be the installed files themselves, `server.crt`, `server.key` and `ca.crt` in that folder. Then the role only sets their owner and mode. It cannot see that such a file was replaced, so restart `slapd` by hand after a renewal.
+The paths can also be the installed files themselves, `server.crt`, `server.key` and `ca.crt` in that folder. Then the role only sets their owner and mode. It cannot see that such a file was replaced, so restart `slapd` by hand after a renewal. If an installed file is a link, use the file that it points to.
 
 The `ldapi:///` socket is always enabled. The role uses it (as root, SASL EXTERNAL) to change `cn=config`.
 
