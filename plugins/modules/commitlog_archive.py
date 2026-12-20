@@ -73,7 +73,7 @@ import uuid
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.axonops.axonops.plugins.module_utils.axonops_utils import make_module_args, \
-    dicts_are_different, string_to_bool, string_or_none, bool_to_string, get_axonops_instance
+    dicts_are_different, diff_without_secrets, string_to_bool, string_or_none, bool_to_string, get_axonops_instance
 
 
 def run_module():
@@ -89,7 +89,7 @@ def run_module():
         # AWS S3 remote only
         's3_region': {'type': 'str', 'default': 'us-east-1'},
         's3_access_key_id': {'type': 'str', 'default': None},
-        's3_secret_access_key': {'type': 'str', 'default': None},
+        's3_secret_access_key': {'type': 'str', 'no_log': True, 'default': None},
         's3_storage_class': {'required': False, 'default': 'STANDARD',
                              'choices': ['default', 'STANDARD', 'reduced_redundancy',
                                          'standard_ia', 'onezone_ia', 'glacier', 'deep_archive',
@@ -101,7 +101,7 @@ def run_module():
         # SSH/SFTP remote only
         'host': {'type': 'str', 'default': None},
         'ssh_user': {'type': 'str', 'default': None},
-        'ssh_pass': {'type': 'str', 'default': None},
+        'ssh_pass': {'type': 'str', 'no_log': True, 'default': None},
         'key_file': {'type': 'str', 'default': None}
     })
 
@@ -197,7 +197,7 @@ def run_module():
 
     # print differences if it is needed
     changed = dicts_are_different(current_setting, requested_setting)
-    result['diff'] = {'before': current_setting, 'after': requested_setting}
+    result['diff'] = diff_without_secrets(current_setting, requested_setting)
     result['changed'] = changed
 
     # if it is in check mode, or it is not changed, exit

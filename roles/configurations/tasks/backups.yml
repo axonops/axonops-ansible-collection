@@ -11,18 +11,21 @@
     axonops_backups: "{{ axonops_backups + ((lookup('file', item) | from_yaml).backups | default([])) }}"
   with_fileglob:
     - "config/{{ org }}/{{ cluster }}/backups.yml"
+  no_log: true
 
 - name: Include the default configs
   tags: always
   ansible.builtin.include_vars: "{{ item }}"
   with_fileglob:
     - "config/{{ org }}/{{ cluster }}/backups.yml"
+  no_log: true
 
 - name: Include the vault secrets
   tags: always
   ansible.builtin.include_vars: "{{ item }}"
   with_fileglob:
     - "config/{{ org }}/{{ cluster }}/vault.yml"
+  no_log: true
 
 - name: "Apply Backup on {{ org }}/{{ cluster }}"
   axonops.axonops.backup:
@@ -74,10 +77,13 @@
     override_saas: "{{ override_saas | default(omit) }}"
     use_saml: "{{ use_saml | default(omit) }}"
     validate_certs: "{{ validate_certs | default(omit) }}"
-  with_items:
-    "{{ axonops_backups }}"
+  vars:
+    backups_item: "{{ axonops_backups[backups_index] }}"
+  # Ansible prints the loop item, so loop over positions instead of items that hold secrets.
+  loop: "{{ range(axonops_backups | length) | list }}"
   loop_control:
-    loop_var: backups_item
+    loop_var: backups_index
+    label: "{{ backups_item.tag | default('') }}"
   no_log: "{{ false if enable_logging is defined and enable_logging else true }}"
   tags:
   - backups
