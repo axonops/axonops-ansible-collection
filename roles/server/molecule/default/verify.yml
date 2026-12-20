@@ -300,3 +300,25 @@
       vars:
         axon_server_api_listen_address: "{{ item }}"
       loop: [127.0.0.1, "::1"]
+
+- name: Verify the auth section of the rendered template
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - ../../defaults/main.yml
+  vars:
+    axon_server_org_name: test-org
+    _auth: "{{ (lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') | from_yaml).auth }}"
+  tasks:
+    - name: Without LDAP and SAML authentication is off
+      ansible.builtin.assert:
+        that: "_auth == {'enabled': false}"
+
+    - name: LDAP settings are written unchanged
+      ansible.builtin.assert:
+        that:
+          - _auth.enabled
+          - _auth.type == 'LDAP'
+          - _auth.settings == axon_server_ldap_setting
+      vars:
+        axon_server_ldap_enabled: true

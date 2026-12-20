@@ -49,6 +49,14 @@ auth:
 {# axon-server rejects a quoted port, so force it to an integer. #}
 {% set _ldap_setting = axon_server_ldap_setting | combine({'port': axon_server_ldap_setting.port | int} if 'port' in axon_server_ldap_setting else {}) %}
     {{ _ldap_setting | to_nice_yaml(indent=2) | indent(4) }}
+{% elif axon_server_saml_enabled | default(false) | bool %}
+auth:
+  enabled: true
+  type: "SAML"
+  settings:
+{# JSON is valid YAML and quotes every text value. The first two filters turn values that are
+   encrypted with ansible-vault into plain strings. #}
+    {{ axon_server_saml_setting | to_json | from_json | to_nice_json(indent=2) | indent(4) }}
 {% else %}
 auth:
   enabled: false

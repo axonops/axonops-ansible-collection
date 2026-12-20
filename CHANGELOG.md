@@ -17,6 +17,11 @@ All notable changes to this collection are documented here. The format is based 
 - **API address in the `server` role** (#220): `axon_server_api_listen_address` sets `api_host`
   in `axon-server.yml`, for example to `127.0.0.1` when the dashboard runs on the same host.
   Without it, the file does not change.
+- **SAML single sign-on in the `server` role** (#221): `axon_server_saml_enabled` and
+  `axon_server_saml_setting` write the SAML settings to `axon-server.yml`. The role checks
+  the required settings before it changes anything, and can copy the certificate, key and
+  identity provider metadata from the control node. The output for LDAP and for no
+  authentication does not change.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
