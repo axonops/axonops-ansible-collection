@@ -53,7 +53,7 @@ still templated when set.
 
 ## LDAP Authentication
 
-To enable LDAP, set `axon_server_ldap_enabled: true` and supply `axon_server_ldap_setting`.
+To enable LDAP, set `axon_server_ldap_enabled: true` and supply `axon_server_ldap_setting`. [axon-server-ldap.yml](../../examples/axon-server-ldap.yml) is a complete playbook.
 **Key names are camelCase** — `bindDN` and `bindPassword`, not `bind_dn` / `bind_password`.
 When `axon_server_ldap_enabled` is true, `axon_server_ldap_setting.port` is required and must be an integer between 1 and 65535. A numeric string such as `"636"` is converted to an integer when rendered; anything else fails the preflight check.
 
@@ -67,9 +67,9 @@ axon_server_ldap_setting:
   insecureSkipVerify: false
   # serverName: ldap.example.com  # optional: override TLS SNI hostname (defaults to host)
   base: "dc=example,dc=com"
-  bindDN: "cn=svc_account,dc=example,dc=com"
-  bindPassword: "{{ vault_ldap_password }}"
-  userFilter: "(sAMAccountName=%s)"
+  bindDN: "uid=axonops-bind,ou=People,dc=example,dc=com"
+  bindPassword: "{{ vault_ldap_bind_password }}"
+  userFilter: "(uid=%s)"  # Active Directory (not tested): (sAMAccountName=%s)
   rolesAttribute: memberOf
   callAttempts: 3
   rolesMapping:
