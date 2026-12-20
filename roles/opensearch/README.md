@@ -233,7 +233,9 @@ Setting `opensearch_snapshot_enabled: false` later does not remove the plugin, t
 
 ### Interrupted First Install
 
-If the first run stops after the download, run the role again. It continues with the archive in `/tmp`. If it stops while the archive is extracted, the next run can refuse to continue on a broken install. On a host without data, remove `opensearch_install_root` and run the role again.
+If the first run stops after the download, run the role again. It continues with the archive in `/tmp`.
+
+If it stops while the archive is extracted, files can be missing, and the role does not always notice this. On a host without data, remove `opensearch_install_root` (`/usr/share/opensearch` by default) and `/tmp/opensearch-<version>-linux-<arch>.tar.gz`, and run the role again. The data is in `opensearch_install_root`, so do not remove it on a host that has been in use.
 
 ### Upgrading
 

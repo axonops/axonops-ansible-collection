@@ -7,7 +7,7 @@
     url: "{{ opensearch_download_url }}/{{ opensearch_version }}/opensearch-{{ opensearch_version }}-linux-{{ opensearch_arch }}.tar.gz"
     dest: "/tmp/opensearch-{{ opensearch_version }}-linux-{{ opensearch_arch }}.tar.gz"
     mode: "0644"
-  when: _opensearch_installed_version != opensearch_version or not _opensearch_conf_stat.stat.exists
+  when: _opensearch_installed_version != opensearch_version
 
 - name: Upgrade existing install when the version changed
   ansible.builtin.import_tasks: upgrade.yml
