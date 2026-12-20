@@ -38,6 +38,12 @@
         loop_var: saml_case
         label: "{{ saml_case.name }}"
 
+    - name: Reject SAML settings that cannot be read
+      ansible.builtin.include_tasks: tasks/saml_unreadable.yml
+      loop: [saml_broken_lookup, saml_broken_variable]
+      loop_control:
+        loop_var: saml_unreadable
+
 - name: Converge
   hosts: all
   vars:

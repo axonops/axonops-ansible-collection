@@ -25,4 +25,15 @@ saml_cases:
   - {name: axon_server_saml_certificate_src, set: {serviceCertificate: "-----BEGIN CERTIFICATE-----"}, certificate_src: saml.crt}
   - {name: axon_server_saml_idp_metadata_src, set: {idpMetadataFile: "<EntityDescriptor/>"}, metadata_src: metadata.xml}
   - {name: axon_server_saml_idp_metadata_src, set: {idpMetadataFile: "", idpMetadataUrl: "https://idp.example.com/metadata"}, metadata_src: metadata.xml}
+  - {name: axon_server_saml_key_src, set: {serviceKey: axonops-saml.key}, key_src: no-such-file.key}
+  - {name: serviceKey, set: {serviceKey: [a]}}
+  - {name: groupsAttribute, set: {groupsAttribute: {a: b}}}
+  - {name: idpMetadataFile, set: {idpMetadataFile: [a]}}
   - {name: axon_server_ldap_enabled, ldap: true}
+# A setting that cannot be read. The error must not print the other settings.
+saml_broken_lookup:
+  serviceKey: molecule-secret-key
+  idpMetadataFile: "{{ lookup('ansible.builtin.file', 'no-such-file.xml') }}"
+saml_broken_variable:
+  serviceKey: molecule-secret-key
+  idpMetadataFile: "{{ no_such_variable }}"

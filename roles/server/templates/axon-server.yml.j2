@@ -47,8 +47,9 @@ auth:
   enabled: true
   type: "SAML"
   settings:
-{# Through JSON, so that values encrypted with ansible-vault become plain strings. #}
-    {{ axon_server_saml_setting | to_json | from_json | to_nice_yaml(indent=2) | indent(4) }}
+{# JSON is valid YAML and quotes every text value. The first two filters turn values that are
+   encrypted with ansible-vault into plain strings. #}
+    {{ axon_server_saml_setting | to_json | from_json | to_nice_json(indent=2) | indent(4) }}
 {% else %}
 auth:
   enabled: false

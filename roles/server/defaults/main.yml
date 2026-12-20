@@ -43,7 +43,7 @@ axon_server_ldap_setting:
 
 # SAML single sign-on. See "SAML Configuration" in docs/roles/server.md.
 axon_server_saml_enabled: false
-# axon_server_saml_setting: written unchanged to auth.settings, required with SAML
+# axon_server_saml_setting: written to auth.settings, required with SAML
 # Files on the control node to copy to the paths in axon_server_saml_setting:
 # axon_server_saml_certificate_src: files/axonops-saml.crt
 # axon_server_saml_key_src: files/axonops-saml.key
