@@ -33,6 +33,13 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **`cassandra` and `kafka` roles restarted `axon-agent` on every run** (#208): the check for
+  the group membership of the `axonops` user compared a user ID with user names and never
+  matched. The agent is now restarted only when the role has to change the user's group or
+  home folder. Both roles also removed `axonops` from every other extra group. On a host with
+  both roles, each run removed the group that the other role had added. Extra groups are now
+  kept.
+
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to
