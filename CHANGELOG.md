@@ -11,6 +11,10 @@ All notable changes to this collection are documented here. The format is based 
 - **API address in the `server` role** (#220): `axon_server_api_listen_address` sets `api_host`
   in `axon-server.yml`, for example to `127.0.0.1` when the dashboard runs on the same host.
   Without it, the file does not change.
+- **Log rotation in the `dash` role** (#218): `axon_dash_logrotate_enabled` installs
+  `logrotate` and rotates `/var/log/axonops/axon-dash*.log`, by default every day with 14
+  compressed files. It is off by default. The role stops when another `logrotate` file
+  already covers the log.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
