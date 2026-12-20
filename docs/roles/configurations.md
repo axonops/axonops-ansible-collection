@@ -189,11 +189,21 @@ is not — set per-item overrides in lowercase explicitly.
 | `auth_token`     | API authentication token for AxonOps                                                                             | `AXONOPS_TOKEN`          | `aaaabbbbccccddddd`     |
 | `username`       | Username for AxonOps API authentication (if LDAP authentication is enabled, self-hosted only)                    | `AXONOPS_USERNAME`       | `admin`                 |
 | `password`       | Password for AxonOps API authentication (if LDAP authentication is enabled, self-hosted only)                    | `AXONOPS_PASSWORD`       | `I <3 AxonOps!`         |
-| `enable_logging` | Optional flag to enable logging of API responses and errors (default: false)                                     | `AXONOPS_ENABLE_LOGGING` | `true`                  |
+| `enable_logging` | Optional flag to show the result of each task, including API errors. Secrets stay hidden (default: false)        | (none)                   | `true`                  |
 | `base_url`       | Base URL for the AxonOps (If you are not using AxonOps Cloud)                                                    | `AXONOPS_URL`            | `http://127.0.0.1:3000` |
 | `validate_certs` | Optional flag to indicate if SSL certificates should be validated when connecting to the AxonOps (default: true) | `AXONOPS_VALIDATE_CERTS` | `true`                  |
 | `use_saml`       | Set this to true if your AxonOps Cloud account has SAML authentication enabled (default: false)                  | `AXONOPS_USE_SAML`       | `false`                 |
 | `api_token`      | API token for authentication. This is used when you have api token for AxonOps Self-Hosted.                      | `AXONOPS_API_TOKEN`      |                         |
+
+### Secrets in task output
+
+Tokens, passwords, webhook URLs and storage keys of integrations, backups and commit log archives are hidden
+from the output, also with `enable_logging: true` and `-vvv`. When an integration secret changes, `--diff`
+shows `******** (changed)` instead of the value.
+
+The content of other files in `config/`, such as alert rules, is shown with `-v` or `enable_logging: true`. Do
+not put `auth_token`, `api_token` or `password` in those files, and do not put a password in `base_url`. Use an
+environment variable or a playbook variable from Ansible Vault.
 
 ## Example Playbooks
 
@@ -259,7 +269,7 @@ is not — set per-item overrides in lowercase explicitly.
 | Key           | Description                                           | Type   | Required | Default |
 |---------------|-------------------------------------------------------|--------|----------|---------|
 | `name`        | Integration name                                      | String | Yes      |         |
-| `webhook_url` | Slack incoming webhook URL (hidden from task output unless `enable_logging` is set)| String | Yes      |         |
+| `webhook_url` | Slack incoming webhook URL (always hidden from task output) | String | Yes      |         |
 | `channel`     | Slack channel                                         | String | No       | `""`    |
 | `present`     | `false` removes the integration                       | Bool   | No       | `true`  |
 | `cluster_type`| Per-item override of the cluster type                 | String | No       | role    |

@@ -114,7 +114,7 @@ import uuid
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.axonops.axonops.plugins.module_utils.axonops_utils import bool_to_string, dicts_are_different, \
-    get_axonops_instance, make_module_args, string_or_none, string_to_bool
+    diff_without_secrets, get_axonops_instance, make_module_args, string_or_none, string_to_bool
 
 
 def run_module():
@@ -142,7 +142,7 @@ def run_module():
         # AWS S3 remote only
         's3_region': {'type': 'str'},
         's3_access_key_id': {'type': 'str'},
-        's3_secret_access_key': {'type': 'str'},
+        's3_secret_access_key': {'type': 'str', 'no_log': True},
         's3_storage_class': {'required': False, 'default': 'STANDARD',
                              'choices': ['default', 'STANDARD', 'reduced_redundancy',
                                          'standard_ia', 'onezone_ia', 'glacier', 'deep_archive',
@@ -155,12 +155,12 @@ def run_module():
         # SSH/SFTP remote only
         'host': {'type': 'str'},
         'ssh_user': {'type': 'str', 'required': False, 'default': ''},
-        'ssh_pass': {'type': 'str', 'required': False, 'default': ''},
+        'ssh_pass': {'type': 'str', 'no_log': True, 'required': False, 'default': ''},
         'key_file': {'type': 'str', 'required': False, 'default': ''},
         # Azure Blob only
         'azure_account': {'type': 'str'},
         'azure_endpoint': {'type': 'str', 'required': False},
-        'azure_key': {'type': 'str', 'required': False},
+        'azure_key': {'type': 'str', 'no_log': True, 'required': False},
         'azure_use_msi': {'type': 'bool', 'default': False},
         'azure_msi_object_id': {'type': 'str', 'required': False},
         'azure_msi_client_id': {'type': 'str', 'required': False},
@@ -545,7 +545,7 @@ def run_module():
 
     # print differences if it is needed
     changed = dicts_are_different(current_setting, requested_setting)
-    result['diff'] = {'before': current_setting, 'after': requested_setting}
+    result['diff'] = diff_without_secrets(current_setting, requested_setting)
     result['changed'] = changed
 
     # if it is in check mode, or it is not changed, exit
