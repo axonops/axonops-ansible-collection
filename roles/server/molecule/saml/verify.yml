@@ -48,11 +48,15 @@
     - ../../defaults/main.yml
     - vars/main.yml
   tasks:
-    - name: Inline values are written unchanged
+    - name: Inline values are written unchanged, and text stays text
       ansible.builtin.assert:
-        that: (lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') | from_yaml).auth.settings == axon_server_saml_setting
+        that:
+          - (_text | from_yaml).auth.settings == axon_server_saml_setting
+          # Without quotes, axon-server can read this as a number.
+          - "'\"1e3\"' in _text"
         quiet: true
       vars:
+        _text: "{{ lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') }}"
         axon_server_saml_setting:
           idpMetadataFile: |
             <?xml version="1.0"?>
@@ -64,4 +68,4 @@
           dashboardUrl: https://axonops.example.com/
           groupsAttribute: http://schemas.microsoft.com/ws/2008/06/identity/claims/groups
           rolesMapping:
-            _global_: {superUserRole: "1234", adminRole: "", backupAdminRole: "", readOnlyRole: "yes"}
+            _global_: {superUserRole: "1e3", adminRole: "", backupAdminRole: "", readOnlyRole: "yes"}

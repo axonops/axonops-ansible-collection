@@ -13,16 +13,38 @@
         fail_msg: Set only one of axon_server_ldap_enabled and axon_server_saml_enabled.
         quiet: true
 
+    # Some Ansible versions print the whole dictionary when one value in it cannot be read.
+    - name: Read the SAML settings
+      block:
+        - name: Check that the SAML settings can be read
+          ansible.builtin.assert:
+            that:
+              - _saml is mapping
+              - _saml | length > 0
+            quiet: true
+          no_log: true
+      rescue:
+        - name: Report SAML settings that cannot be read
+          ansible.builtin.fail:
+            msg: >-
+              axon_server_saml_setting must be a dictionary that is not empty, and every variable
+              and lookup in it must work.
+
     - name: Check the identity provider metadata
       ansible.builtin.assert:
-        that: _saml.idpMetadataFile | default('', true) | length > 0 or _saml.idpMetadataUrl | default('', true) | length > 0
+        that: _file is string and _url is string and (_file ~ _url) | length > 0
         fail_msg: Set idpMetadataFile or idpMetadataUrl in axon_server_saml_setting.
         quiet: true
+      vars:
+        _file: "{{ _saml.idpMetadataFile | default('', true) }}"
+        _url: "{{ _saml.idpMetadataUrl | default('', true) }}"
 
     - name: Check the required SAML settings
       ansible.builtin.assert:
-        that: _saml[item] | default('', true) | length > 0
-        fail_msg: "Set {{ item }} in axon_server_saml_setting."
+        that:
+          - _saml[item] | default('', true) is string
+          - _saml[item] | default('', true) | length > 0
+        fail_msg: "Set {{ item }} in axon_server_saml_setting to a text value."
         quiet: true
       loop: [serviceCertificate, serviceKey, groupsAttribute, dashboardUrl]
 
@@ -64,3 +86,13 @@
         - {variable: axon_server_saml_certificate_src, setting: serviceCertificate}
         - {variable: axon_server_saml_key_src, setting: serviceKey}
         - {variable: axon_server_saml_idp_metadata_src, setting: idpMetadataFile}
+
+    - name: Check that the source files exist
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.first_found', [_src], skip=true) | length > 0
+        fail_msg: "The file in {{ item }} was not found on the control node."
+        quiet: true
+      when: _src | length > 0
+      vars:
+        _src: "{{ lookup('ansible.builtin.vars', item, default='') | default('', true) }}"
+      loop: [axon_server_saml_certificate_src, axon_server_saml_key_src, axon_server_saml_idp_metadata_src]

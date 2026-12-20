@@ -34,8 +34,12 @@
     - axon_server_saml_enabled | bool
 
 - name: Validate SAML settings
-  ansible.builtin.include_tasks: saml_preflight.yml
+  ansible.builtin.include_tasks:
+    file: saml_preflight.yml
+    apply:
+      tags: always
   when: axon_server_saml_enabled | bool
+  tags: always
 
 - name: Include OS speficig config
   ansible.builtin.include_tasks: "repo/{{ ansible_os_family }}.yml"
