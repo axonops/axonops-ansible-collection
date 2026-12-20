@@ -192,6 +192,11 @@ All notable changes to this collection are documented here. The format is based 
   said nothing on hosts with less. It now warns below `preflight_min_memory_mb`, which is
   `7500` by default, so that a server sold as 8 GB passes. The message has the detected and
   the recommended amount. The check still never fails a play.
+- **`opensearch` role could not continue after an interrupted download** (#207): a first run
+  that stopped between the download and the extraction made every later run fail, because the
+  role installed only when the download changed something. It now looks at what is installed.
+  It also no longer downloads the archive again when the same version is installed and `/tmp`
+  was cleared.
 
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
