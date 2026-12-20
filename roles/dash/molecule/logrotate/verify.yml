@@ -36,7 +36,8 @@
       ansible.builtin.assert:
         that:
           - "('considering log ' ~ verify_log) in verify_check.stderr"
-          - "'error' not in verify_check.stderr"
+          # Older versions also report that the state file does not exist yet.
+          - verify_check.stderr_lines | select('match', 'error:') | reject('search', 'state file') | list | length == 0
           - "'insecure permissions' not in verify_check.stderr"
 
     - name: Rotate the sample log four times
@@ -69,6 +70,26 @@
       loop: [aaa-test, zzz-test]
       loop_control:
         loop_var: verify_file
+
+    - name: Add two files that rotate the same unrelated log
+      ansible.builtin.copy:
+        dest: "/etc/logrotate.d/{{ item }}"
+        content: "/var/log/unrelated.log {\n    weekly\n}\n"
+        mode: "0644"
+      loop: [unrelated-1, unrelated-2]
+
+    - name: Create the unrelated log
+      ansible.builtin.copy:
+        dest: /var/log/unrelated.log
+        content: "line\n"
+        mode: "0644"
+
+    - name: A second entry for an unrelated log does not matter
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: logrotate.yml
+      vars:
+        axon_dash_logrotate_enabled: true
 
     - name: A wrong frequency is rejected
       block:
@@ -106,7 +127,56 @@
       ansible.builtin.assert:
         that:
           - "'maxsize 100M' in (verify_content.content | b64decode)"
-          - (verify_content.content | b64decode) is not search('\n *compress')
+          - (verify_content.content | b64decode) is search('\n *nocompress\n')
+
+    - name: Create a log folder of another group
+      ansible.builtin.file:
+        path: /var/log/verify-dash
+        state: directory
+        owner: root
+        group: adm
+        mode: "0775"
+
+    - name: Use this folder
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: logrotate.yml
+      vars:
+        axon_dash_logrotate_enabled: true
+        axon_dash_logrotate_log_path: /var/log/verify-dash/axon-dash.log
+
+    - name: Read the file for this folder
+      ansible.builtin.slurp:
+        src: "{{ verify_config }}"
+      register: verify_content
+
+    - name: The folder is rotated with its own owner and group
+      ansible.builtin.assert:
+        that: "'su root adm' in (verify_content.content | b64decode)"
+
+    - name: Set up log rotation and remove the dashboard
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: logrotate.yml
+      vars:
+        axon_dash_logrotate_enabled: true
+        axon_dash_state: absent
+
+    - name: Look for the file after the removal
+      ansible.builtin.stat:
+        path: "{{ verify_config }}"
+      register: verify_absent
+
+    - name: The file is removed together with the dashboard
+      ansible.builtin.assert:
+        that: not verify_absent.stat.exists
+
+    - name: Set up log rotation again
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: logrotate.yml
+      vars:
+        axon_dash_logrotate_enabled: true
 
     - name: Create a file that does not belong to the role
       ansible.builtin.copy:

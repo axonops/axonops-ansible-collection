@@ -100,7 +100,11 @@ The role writes `/etc/logrotate.d/axonops-ansible-axon-dash`. The log is copied 
 
 If another `logrotate` file already covers the dashboard log, the role stops and names the log. `logrotate` reports this only for log files that exist, so on a new host the next run can be the first to find it.
 
-Set `axon_dash_logrotate_enabled` back to `false` to remove the file. Log files from earlier starts and the `logrotate` package stay.
+The number of files to keep applies to each log file. After a restart on a later day the dashboard writes to a new file, and the log of the earlier start and its last rotated copies stay until they are deleted by hand.
+
+With another `axon_dash_logrotate_log_path`, `logrotate` uses the owner and group of that folder.
+
+Set `axon_dash_logrotate_enabled` back to `false` to remove the file. The logs and the `logrotate` package stay.
 
 ### Repository Configuration
 
