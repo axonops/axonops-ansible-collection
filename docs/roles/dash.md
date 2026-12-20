@@ -78,6 +78,34 @@ The role tests the configuration of all sites and then reloads nginx. If the tes
 and stops, and the running nginx does not change. A new `listen` value restarts nginx. On hosts with SELinux enabled, the role sets `httpd_can_network_connect`, so that nginx can
 connect to the dashboard.
 
+### Log Rotation
+
+The dashboard writes its log to `/var/log/axonops`. Version 2.1.0 names the file after the day of the last start, for example `axon-dash_2026-12-20.log`. The role can rotate this log with `logrotate`. This is off by default.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `axon_dash_logrotate_enabled` | `false` | Install `logrotate` and rotate the dashboard log |
+| `axon_dash_logrotate_log_path` | `/var/log/axonops/axon-dash*.log` | Log files to rotate. Wildcards are allowed |
+| `axon_dash_logrotate_frequency` | `daily` | `daily`, `weekly` or `monthly` |
+| `axon_dash_logrotate_keep` | `14` | Number of rotated files to keep for each log file |
+| `axon_dash_logrotate_compress` | `true` | Compress rotated files |
+| `axon_dash_logrotate_maxsize` | - | Also rotate earlier when the log is larger than this, for example `100M`. `logrotate` checks the size only when it runs, normally once a day |
+
+```yaml
+axon_dash_logrotate_enabled: true
+axon_dash_logrotate_keep: 30
+```
+
+The role writes `/etc/logrotate.d/axonops-ansible-axon-dash`. The log is copied and then emptied (`copytruncate`), so the dashboard does not restart. Lines written between these two steps can be lost.
+
+If another `logrotate` file already covers the dashboard log, the role stops and names the log. `logrotate` reports this only for log files that exist, so on a new host the next run can be the first to find it.
+
+The number of files to keep applies to each log file. After a restart on a later day the dashboard writes to a new file, and the log of the earlier start and its last rotated copies stay until they are deleted by hand.
+
+With another `axon_dash_logrotate_log_path`, `logrotate` uses the owner and group of that folder.
+
+Set `axon_dash_logrotate_enabled` back to `false` to remove the file. The logs and the `logrotate` package stay.
+
 ### Repository Configuration
 
 | Variable | Default | Description |

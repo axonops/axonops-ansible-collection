@@ -22,6 +22,10 @@ All notable changes to this collection are documented here. The format is based 
   the required settings before it changes anything, and can copy the certificate, key and
   identity provider metadata from the control node. The output for LDAP and for no
   authentication does not change.
+- **Log rotation in the `dash` role** (#218): `axon_dash_logrotate_enabled` installs
+  `logrotate` and rotates `/var/log/axonops/axon-dash*.log`, by default every day with 14
+  compressed files. It is off by default. The role stops when another `logrotate` file
+  already covers the log.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing

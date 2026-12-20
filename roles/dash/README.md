@@ -81,6 +81,11 @@ axon_dash_nginx:
 Optional keys set the TLS versions, ciphers and curves, a redirect from HTTP, and HSTS. See
 [Nginx Reverse Proxy Configuration](../../docs/roles/dash.md#nginx-reverse-proxy-configuration).
 
+### Log rotation (optional)
+
+Set `axon_dash_logrotate_enabled` to `true` to rotate the dashboard log with `logrotate`. See
+[Log Rotation](../../docs/roles/dash.md#log-rotation) for the variables.
+
 ## Running
 
 ```yaml
