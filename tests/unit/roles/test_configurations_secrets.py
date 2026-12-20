@@ -79,6 +79,21 @@ def test_role_hides_secrets(api, run_role, enable_logging, status):
         assert (f"{api.url}/api/v1/integrations/org/cassandra/cl failed" in output) == (status == 500)
 
 
+def test_nested_lists_are_flattened(api, run_role):
+    backup = CONFIG["org/cl/backups.yml"]["backups"][0]
+    archive = CONFIG["org/cl/commitlog_archive.yml"]["axonops_commitlog_archive"][0]
+    config = {
+        "org/cl/vault.yml": CONFIG["org/cl/vault.yml"],
+        "org/cl/backups.yml": {"backups": [[{**backup, "tag": "t1"}, {**backup, "tag": "t2"}], {**backup, "tag": "t3"}]},
+        "org/cl/commitlog_archive.yml": {"axonops_commitlog_archive": [[archive, archive], archive]},
+    }
+    _, output = run_role(config, ["backups", "commitlogs_archive"], True, 200)
+    assert "failed as expected" not in output
+    sent = [request["path"] for request in api.requests if request["method"] == "POST"]
+    assert sent.count("/api/v1/cassandraSnapshot/org/cassandra/cl") == 3
+    assert sent.count("/api/v1/cassandraCommitLogsSettings/org/cassandra/cl") == 3
+
+
 def test_unsupported_azure_archive_hides_its_key(run_role):
     config = {
         "org/cl/vault.yml": CONFIG["org/cl/vault.yml"],

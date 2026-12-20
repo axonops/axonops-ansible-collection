@@ -132,13 +132,15 @@ def test_invalid_base_url_returns_an_error():
     assert error.startswith("GET http://[::1" + PATH)
 
 
+@pytest.mark.parametrize("ensure_ascii", [True, False])
 @pytest.mark.parametrize("escape", [
     lambda body: body,
     lambda body: body.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e"),
 ])
-def test_secrets_repeated_in_escaped_json_are_masked(api, escape):
-    secret = 'I <3 "Axon\\Ops" & more>'
-    api.responses[PATH] = (400, lambda request: "bad request: " + escape(request["body"]))
+def test_secrets_repeated_in_escaped_json_are_masked(api, escape, ensure_ascii):
+    secret = 'Pä <3 "Axon\\Ops" & more>'
+    api.responses[PATH] = (400, lambda request: "bad request: " + escape(
+        json.dumps(json.loads(request["body"]), ensure_ascii=ensure_ascii)))
     _, error = AxonOps("org", base_url=api.url, auth_token=AUTH_TOKEN, secrets=[secret]).do_request(
         PATH, method="POST", json_data={"key": secret})
     assert error.endswith('bad request: {"key": "********"}')

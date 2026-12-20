@@ -104,11 +104,13 @@ class AxonOps:
         variants = set()
         for secret in filter(None, secrets):
             for value in (secret, secret.strip()):
-                in_json = json.dumps(value)[1:-1]
-                # some servers also escape these characters in JSON
-                in_html_json = in_json.replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e')
-                variants.update((value, in_json, in_html_json, repr(value)[1:-1],
+                variants.update((value, repr(value)[1:-1],
                                  urllib.parse.quote(value), urllib.parse.quote_plus(value)))
+                for ensure_ascii in (True, False):
+                    in_json = json.dumps(value, ensure_ascii=ensure_ascii)[1:-1]
+                    # some servers also escape these characters in JSON
+                    variants.update((in_json, in_json.replace('&', '\\u0026').replace(
+                        '<', '\\u003c').replace('>', '\\u003e')))
         # longest first, so that no part of an escaped value is left over
         for variant in sorted(filter(None, variants), key=len, reverse=True):
             text = text.replace(variant, '********')

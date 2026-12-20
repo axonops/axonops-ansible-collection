@@ -60,9 +60,9 @@
     use_saml: "{{ use_saml | default(omit) }}"
     validate_certs: "{{ validate_certs | default(omit) }}"
   vars:
-    commitlog_item: "{{ axonops_commitlog_archive[commitlog_index] }}"
+    commitlog_item: "{{ ([axonops_commitlog_archive] | flatten(levels=2))[commitlog_index] }}"
   # Ansible prints the loop item, so loop over positions instead of items that hold secrets.
-  loop: "{{ range(axonops_commitlog_archive | length) | list }}"
+  loop: "{{ range([axonops_commitlog_archive] | flatten(levels=2) | length) | list }}"
   no_log: "{{ false if enable_logging is defined and enable_logging else true }}"
   loop_control:
     loop_var: commitlog_index

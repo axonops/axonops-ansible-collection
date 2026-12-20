@@ -113,6 +113,16 @@ def test_removing_hides_stored_secret(api, run_module, module):
     assert_no_secret(output)
 
 
+def test_secret_repeated_in_escaped_json_is_hidden(api, run_module):
+    api.responses[("GET", INTEGRATIONS)] = (200, {})
+    api.responses[("POST", INTEGRATIONS)] = (
+        500, lambda request: "server said: " + request["body"].replace("&", "\\u0026"))
+    _, output = run_module("teams_integration", {
+        **COMMON, "base_url": api.url, "name": "n", "webhook_url": f"https://example.com/?sp=1&sig={NEW}"})
+    assert "server said" in output
+    assert_no_secret(output)
+
+
 BACKUP_REMOTES = {
     "s3": ("s3_secret_access_key", {"s3_region": "r", "s3_access_key_id": "id"}, "secret_access_key"),
     "sftp": ("ssh_pass", {"host": "h", "ssh_user": "u"}, "pass"),

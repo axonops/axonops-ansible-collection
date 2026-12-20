@@ -78,9 +78,9 @@
     use_saml: "{{ use_saml | default(omit) }}"
     validate_certs: "{{ validate_certs | default(omit) }}"
   vars:
-    backups_item: "{{ axonops_backups[backups_index] }}"
+    backups_item: "{{ ([axonops_backups] | flatten(levels=2))[backups_index] }}"
   # Ansible prints the loop item, so loop over positions instead of items that hold secrets.
-  loop: "{{ range(axonops_backups | length) | list }}"
+  loop: "{{ range([axonops_backups] | flatten(levels=2) | length) | list }}"
   loop_control:
     loop_var: backups_index
     label: "{{ backups_item.tag | default('') }}"
