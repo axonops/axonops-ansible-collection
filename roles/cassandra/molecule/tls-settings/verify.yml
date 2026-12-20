@@ -3,7 +3,7 @@
   hosts: all
   gather_facts: false
   vars_files:
-    - vars.yml
+    - vars/main.yml
   tasks:
     - name: Read cassandra.yaml
       ansible.builtin.slurp:
@@ -46,21 +46,16 @@
       loop_control:
         label: "{{ item.item }}"
 
-    - name: Include the role with a store type that is not supported
-      block:
-        - name: Include the role
-          ansible.builtin.include_role:
-            name: cassandra
-          vars:
-            cassandra_ssl_client_store_type: PEM
-
-        - name: Fail if the store type was accepted
-          ansible.builtin.fail:
-            msg: The role accepted an unsupported store type.
-      rescue:
-        - name: The error names the variable
-          ansible.builtin.assert:
-            that: "'cassandra_ssl_client_store_type' in ansible_failed_result.msg"
+    - name: Check that unsupported values are rejected
+      ansible.builtin.include_tasks: tasks/rejected.yml
+      loop:
+        - {name: cassandra_ssl_client_store_type, value: PEM}
+        - {name: cassandra_ssl_internode_store_type, value: PEM}
+        - {name: cassandra_cipher_suites_server_encryption, value: TLS_AES_256_GCM_SHA384}
+        - {name: cassandra_cipher_suites_client_encryption, value: TLS_AES_256_GCM_SHA384}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.name }}"
 
 # The template with the role defaults and a few variables. Nothing is installed.
 - name: Verify the rendered template
@@ -101,6 +96,34 @@
       vars:
         cassandra_ssl_internode_require_client_auth: false
         cassandra_ssl_client_require_client_auth: true
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+
+    - name: Empty values are the same as no values
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.template', verify_template) == _default
+      loop:
+        - ""
+        - null
+      vars:
+        _default: "{{ lookup('ansible.builtin.template', verify_template, template_vars=_unset) }}"
+        _unset:
+          cassandra_ssl_internode_protocol: TLS
+          cassandra_ssl_internode_require_client_auth: false
+          cassandra_cipher_suites_server_encryption: []
+          cassandra_cipher_suites_client_encryption: []
+        cassandra_ssl_internode_protocol: "{{ item }}"
+        cassandra_ssl_internode_require_client_auth: "{{ item }}"
+        cassandra_cipher_suites_server_encryption: "{{ item }}"
+        cassandra_cipher_suites_client_encryption: "{{ item }}"
+
+    - name: An empty list of cipher suites is not written
+      ansible.builtin.assert:
+        that:
+          - "'cipher_suites' not in _yaml.server_encryption_options"
+          - "'cipher_suites' not in _yaml.client_encryption_options"
+      vars:
+        cassandra_cipher_suites_server_encryption: []
+        cassandra_cipher_suites_client_encryption: []
         _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
 
     - name: Protocol and cipher suites are also written with PEM files

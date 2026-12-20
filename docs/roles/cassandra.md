@@ -256,15 +256,17 @@ The settings between nodes and for clients are separate. The last column shows t
 
 | Variable | Default | Description | Versions |
 |----------|---------|-------------|----------|
-| `cassandra_ssl_internode_protocol` | `TLS` | TLS protocol between nodes. `TLSv1.3` allows only TLS 1.3 | 3.11, 5.0 |
+| `cassandra_ssl_internode_protocol` | `TLS` | TLS protocol between nodes. On 5.0, `TLSv1.3` allows only TLS 1.3. On 3.11, do not rely on it to turn off TLS 1.2 | 3.11, 5.0 |
 | `cassandra_ssl_client_encryption_protocol` | `TLS` | TLS protocol for clients. With PEM, used on 5.0 only | all |
-| `cassandra_cipher_suites_server_encryption` | not set | List of cipher suites between nodes | 3.11, 5.0 |
-| `cassandra_cipher_suites_client_encryption` | not set | List of cipher suites for clients. With PEM, used on 5.0 only | all |
+| `cassandra_cipher_suites_server_encryption` | not set | List of cipher suites between nodes | 5.0 |
+| `cassandra_cipher_suites_client_encryption` | not set | List of cipher suites for clients | 4.1, 5.0 |
 | `cassandra_ssl_internode_require_client_auth` | not set | Nodes must show a valid certificate when they connect to each other. If it is not set, 5.0 uses the value of `cassandra_ssl_client_require_client_auth`, and 3.11 uses `false` | 3.11, 5.0 |
 | `cassandra_ssl_client_require_client_auth` | `false` | Clients must show a valid certificate. On 4.1 this also applies between nodes | all |
 | `cassandra_ssl_internode_store_type` | not set | Type of the keystore and truststore between nodes: `JKS` or `PKCS12` | 5.0 |
 | `cassandra_ssl_client_store_type` | `JKS` | Type of the keystore and truststore for clients: `JKS` or `PKCS12` | 5.0 |
 | `cassandra_ssl_files` | not set | Files on the control node that the role copies to `cassandra_ssl_path` (`/opt/ssl`) when TLS is on between nodes or for clients | all |
+
+On 3.11 the role uses its own fixed list of cipher suites and ignores both cipher suite variables when they are set in an inventory or playbook.
 
 See [TLS 1.3 only](#cassandra-50-with-tls-13-only) for an example.
 
@@ -405,6 +407,9 @@ Every node, client and tool must support TLS 1.3. The example uses PKCS12 files 
   become: true
   vars:
     cassandra_version: 5.0.9
+    cassandra_cluster_name: secure-cluster
+    cassandra_dc: DC1
+    cassandra_seeds: 10.0.1.10,10.0.1.11
 
     # One keystore for each node, and one truststore with the CA. Both are in the
     # directory files next to the playbook.
@@ -438,10 +443,17 @@ Every node, client and tool must support TLS 1.3. The example uses PKCS12 files 
     cassandra_jvm17_server_settings:
       - -Djdk.tls.namedGroups=secp384r1
   roles:
+    - role: axonops.axonops.java
     - role: axonops.axonops.cassandra
 ```
 
 Node certificates need the IP address or name of the node as a subject alternative name, and both the server and the client extended key usage, because each node also connects to the others.
+
+Create the truststore with `keytool`. Java finds no certificates in a PKCS12 truststore that was made with `openssl pkcs12 -export -nokeys`.
+
+```bash
+keytool -importcert -noprompt -alias ca -file ca.crt -keystore truststore.p12 -storetype PKCS12
+```
 
 Check the result from another host. The first command connects and the second is refused:
 
