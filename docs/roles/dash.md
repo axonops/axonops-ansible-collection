@@ -64,8 +64,19 @@ packages manually once Reports v2 is confirmed working.
 | `axon_dash_nginx.ssl_csr` | `/etc/nginx/axon_dash.csr` | Path to SSL certificate signing request |
 | `axon_dash_nginx.ssl_create` | `true` | Automatically create self-signed certificates |
 | `axon_dash_nginx.upstream` | `http://localhost:3000` | Upstream backend URL |
+| `axon_dash_nginx.ssl_protocols` | `TLSv1.2 TLSv1.3` | Allowed TLS versions |
+| `axon_dash_nginx.ssl_ciphers` | - | Cipher list for TLS 1.2 and older |
+| `axon_dash_nginx.ssl_ecdh_curve` | - | Curves for the key exchange |
+| `axon_dash_nginx.ssl_conf_command` | - | List of OpenSSL settings, for example the TLS 1.3 cipher suites. Needs nginx 1.19.4 or later. Ubuntu 22.04 has 1.18.0 |
+| `axon_dash_nginx.redirect` | `false` | Redirect HTTP on port 80 to HTTPS |
+| `axon_dash_nginx.hsts` | - | Value of the `Strict-Transport-Security` header. Replaces the header that axon-dash sends |
+| `axon_dash_nginx.proxy_headers` | `true` | Send `Host`, `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` to the dashboard |
 
 `axon_dash_nginx` is a single dictionary variable: setting it in your inventory or play replaces the whole default, it is not merged. Always set every key you need (`ssl_csr` is required when `ssl_create` is `true`, and `ssl_cert`, `ssl_key`, `listen` and `upstream` are always required). The role installs nginx itself.
+
+The role tests the nginx configuration and then reloads nginx. If the test fails, the play stops and the running nginx
+keeps its old configuration. On hosts with SELinux enabled, the role sets `httpd_can_network_connect`, so that nginx can
+connect to the dashboard.
 
 ### Repository Configuration
 
@@ -216,15 +227,31 @@ For production deployments, it's recommended to use a reverse proxy like Nginx i
       ssl_create: false  # Use real certificates
       upstream: http://localhost:3000
 
-  pre_tasks:
-    # Install Nginx using your preferred method
-    - name: Install Nginx
-      ansible.builtin.package:
-        name: nginx
-        state: present
-
   roles:
     - role: axonops.axonops.dash
+```
+
+To allow only TLS 1.3 with a small set of algorithms, add these keys to `axon_dash_nginx`. Browsers and tools without
+TLS 1.3 can no longer connect.
+
+```yaml
+      ssl_protocols: TLSv1.3
+      ssl_ecdh_curve: secp384r1
+      ssl_conf_command:
+        - Ciphersuites TLS_AES_256_GCM_SHA384
+      redirect: true
+      hsts: max-age=31536000
+```
+
+Use `hsts` only with a certificate that browsers trust. After a browser has received the header, it refuses the
+dashboard when the certificate is not valid.
+
+### Renew the Certificate
+
+nginx reads the certificate only when it starts or reloads. After a certificate is renewed outside Ansible, reload nginx:
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
 ## Access the Dashboard

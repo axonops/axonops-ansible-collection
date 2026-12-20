@@ -1,16 +1,51 @@
+{# axon_dash_nginx is not merged with the role defaults, so every optional key needs a default here. #}
+{% set _hostname = axon_dash_nginx.hostname | default(ansible_hostname) %}
+{% set _listen = axon_dash_nginx.listen | string %}
+{% set _port = _listen | regex_search('[0-9]+$') %}
+{% if axon_dash_nginx.redirect | default(false) | bool %}
 server {
-  listen {{ axon_dash_nginx.listen }} ssl;
+  listen {{ _listen | regex_replace('(^|:)[0-9]+$', '\g<1>80') }};
 
-  server_name {{ axon_dash_nginx.hostname | default(ansible_hostname) }};
+  server_name {{ _hostname }};
+
+  return 301 https://{{ _hostname }}{{ '' if _port == '443' else ':' ~ _port }}$request_uri;
+}
+
+{% endif %}
+server {
+  listen {{ _listen }} ssl;
+
+  server_name {{ _hostname }};
 
   root /usr/share/nginx;
   index index.html;
 
   ssl_certificate     {{ axon_dash_nginx.ssl_cert }};
   ssl_certificate_key {{ axon_dash_nginx.ssl_key }};
-  ssl_protocols       TLSv1.1 TLSv1.2;
+  ssl_protocols       {{ axon_dash_nginx.ssl_protocols | default('TLSv1.2 TLSv1.3') }};
+{% if axon_dash_nginx.ssl_ciphers | default('') %}
+  ssl_ciphers         {{ axon_dash_nginx.ssl_ciphers }};
+{% endif %}
+{% if axon_dash_nginx.ssl_ecdh_curve | default('') %}
+  ssl_ecdh_curve      {{ axon_dash_nginx.ssl_ecdh_curve }};
+{% endif %}
+{% for command in axon_dash_nginx.ssl_conf_command | default([], true) %}
+  ssl_conf_command    {{ command }};
+{% endfor %}
+{% if axon_dash_nginx.hsts | default('') %}
+
+  # axon-dash sends this header too, and browsers use only the first one.
+  proxy_hide_header Strict-Transport-Security;
+  add_header Strict-Transport-Security "{{ axon_dash_nginx.hsts }}" always;
+{% endif %}
 
   location / {
     proxy_pass {{ axon_dash_nginx.upstream }};
+{% if axon_dash_nginx.proxy_headers | default(true) | bool %}
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+{% endif %}
   }
 }
