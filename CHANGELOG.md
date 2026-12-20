@@ -182,6 +182,12 @@ All notable changes to this collection are documented here. The format is based 
   The role no longer changes the permissions of other sites' files. On hosts with SELinux
   enabled, it sets `httpd_can_network_connect`. With `enabled: true`, the configuration file
   changes on the next run.
+- **The SSL certificate check in the examples never checked OCSP and passed when the port was
+  down** (#214): the check now covers only the expiry of the certificate, and says so. It
+  gives a warning when the endpoint is unreachable or does not use TLS. Nodes that require
+  client certificates are now checked too. Existing copies of the check do not change, so
+  copy the new version or run the playbook with the updated example. Remove the check from
+  clusters without TLS.
 
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
