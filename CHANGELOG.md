@@ -33,6 +33,11 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **`preflight` memory check was reversed** (#206): it warned on hosts with 8 GB or more and
+  said nothing on hosts with less. It now warns below `preflight_min_memory_mb`, which is
+  `7500` by default, so that a server sold as 8 GB passes. The message has the detected and
+  the recommended amount. The check still never fails a play.
+
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to
