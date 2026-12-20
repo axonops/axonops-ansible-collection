@@ -5,7 +5,9 @@
     dest: /etc/axonops/axon-server.yml
     owner: axonops
     group: axonops
-    mode: "0644"
+    mode: "0640"
+  # The file holds passwords and the license key, which a diff would show.
+  diff: false
   notify: restart axon-server
 
 # code: language=ansible

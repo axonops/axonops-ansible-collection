@@ -13,6 +13,12 @@ axon_server_hum: false       # enable human-readable metrics
 axon_server_org_name: mycompany  # required
 ```
 
+### Configuration file permissions
+
+`/etc/axonops/axon-server.yml` holds passwords and the license key. The role writes it with mode `0640`, owner and
+group `axonops`, so only root and members of the `axonops` group can read it. The role does not show a diff for this
+file.
+
 ## Example Playbook
 
 ```yaml
