@@ -8,6 +8,11 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Added
 
+- **`openldap` role can use TLS files that are already on the server** (#225): with
+  `openldap_tls_remote_src: true`, `openldap_tls_cert`, `openldap_tls_key` and
+  `openldap_tls_ca` are paths on the directory server, so a private key created there does
+  not have to be copied to the control node. The default is unchanged.
+
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
   key URL. `agent`, `dash` and `cqlai` now read `axonops_debian_repository`, as `server`

@@ -104,13 +104,29 @@ The role manages group membership, `cn`, `sn`, `mail` and `description` exactly.
 | `openldap_listen_ldaps` | bool | `false` | `true` | Listen for LDAPS. Needs `openldap_tls_mode` other than `disabled`. |
 | `openldap_ldaps_port` | int | `636` | `6636` | LDAPS port. |
 | `openldap_tls_mode` | string | `disabled` | `generate` | `disabled`, `generate` (self-signed) or `custom`. |
-| `openldap_tls_cert` | string | `""` | `files/ldap.crt` | Control-node path to the certificate (PEM). `custom` only. |
-| `openldap_tls_key` | string | `""` | `files/ldap.key` | Control-node path to the private key (PEM). `custom` only. |
-| `openldap_tls_ca` | string | `""` | `files/ca.crt` | Control-node path to the CA bundle (PEM). Optional. |
+| `openldap_tls_remote_src` | bool | `false` | `true` | Read the files below from the directory server instead of the control node. `custom` only. |
+| `openldap_tls_cert` | string | `""` | `files/ldap.crt` | Path to the certificate (PEM). `custom` only. |
+| `openldap_tls_key` | string | `""` | `files/ldap.key` | Path to the private key (PEM). `custom` only. |
+| `openldap_tls_ca` | string | `""` | `files/ca.crt` | Path to the CA bundle (PEM). Optional. |
 | `openldap_tls_common_name` | string | host FQDN | `ldap.example.com` | Certificate CN for `generate`. |
 | `openldap_tls_extra_sans` | list | `[]` | `["IP:10.0.0.5"]` | Extra subjectAltNames for `generate`. The CN, `inventory_hostname`, `localhost` and `127.0.0.1` are always added. |
 | `openldap_tls_generate_days` | int | `825` | `365` | Validity of the generated certificate. |
 | `openldap_tls_protocol_min` | string | `"3.3"` | `"3.4"` | Minimum TLS version: `3.3` = TLS 1.2, `3.4` = TLS 1.3. |
+
+With `openldap_tls_remote_src: true`, a private key that was created on the directory server does not have to leave it:
+
+```yaml
+openldap_tls_mode: custom
+openldap_tls_remote_src: true
+openldap_tls_cert: /etc/pki/ldap/ldap.crt
+openldap_tls_key: /etc/pki/ldap/ldap.key
+openldap_tls_ca: /etc/pki/ldap/ca.crt
+openldap_listen_ldaps: true
+```
+
+The role copies the files to the `tls` folder of the slapd configuration and keeps the originals. After a renewal, run the role again. It copies the new files and restarts `slapd`.
+
+The paths can also be the installed files themselves, `server.crt`, `server.key` and `ca.crt` in that folder. Then the role only sets their owner and mode. It cannot see that such a file was replaced, so restart `slapd` by hand after a renewal.
 
 The `ldapi:///` socket is always enabled. The role uses it (as root, SASL EXTERNAL) to change `cn=config`.
 
@@ -287,6 +303,8 @@ Molecule scenarios in `roles/openldap/molecule/` run on Rocky Linux 9/10, Ubuntu
 |----------|----------------|
 | `default` | Install, seeding, `memberOf`, correct and wrong password binds, anonymous access limits, hashed passwords, idempotence |
 | `tls` | `generate` mode, LDAPS on 636, StartTLS on 389, certificate SANs, idempotence |
+| `tls-remote-src` | `custom` mode with files on the server, missing files, renewal, installed files as the source |
+| `tls-custom` | `custom` mode with files on the control node |
 | `no-password` | The role stops at the preflight assert when `openldap_admin_password` is unset |
 
 ```sh

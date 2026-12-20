@@ -57,6 +57,7 @@
   ansible.builtin.copy:
     src: "{{ item.src }}"
     dest: "{{ _openldap_config_root }}/tls/{{ item.dest }}"
+    remote_src: "{{ openldap_tls_remote_src | bool }}"
     owner: root
     group: "{{ _openldap_group }}"
     mode: "0644"
@@ -74,6 +75,7 @@
   ansible.builtin.copy:
     src: "{{ openldap_tls_key }}"
     dest: "{{ _openldap_config_root }}/tls/server.key"
+    remote_src: "{{ openldap_tls_remote_src | bool }}"
     owner: root
     group: "{{ _openldap_group }}"
     mode: "0640"

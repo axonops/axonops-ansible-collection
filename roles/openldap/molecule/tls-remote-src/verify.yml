@@ -1,0 +1,83 @@
+---
+- name: Verify
+  hosts: all
+  vars:
+    openldap_admin_password: "molecule-admin-pass"
+    openldap_listen_ldaps: true
+    openldap_tls_mode: custom
+    openldap_tls_remote_src: true
+    verify_tls_dir: "{{ '/etc/openldap' if ansible_facts['os_family'] == 'RedHat' else '/etc/ldap' }}/tls"
+    verify_group: "{{ 'ldap' if ansible_facts['os_family'] == 'RedHat' else 'openldap' }}"
+  tasks:
+    - name: Test the served certificate
+      ansible.builtin.include_tasks: tasks/served.yml
+      vars:
+        verify_cert: /root/ldap-tls/ldap.crt
+
+    - name: Read the keys
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: verify_keys
+      loop: ["{{ verify_tls_dir }}/server.key", /root/ldap-tls/ldap.key]
+
+    - name: The installed key is limited to slapd, and the source is unchanged
+      ansible.builtin.assert:
+        that:
+          - _installed.pw_name == 'root'
+          - _installed.gr_name == verify_group
+          - _installed.mode == '0640'
+          - _source.gr_name == 'root'
+          - _source.mode == '0600'
+      vars:
+        _installed: "{{ verify_keys.results[0].stat }}"
+        _source: "{{ verify_keys.results[1].stat }}"
+
+    - name: A missing file is rejected
+      ansible.builtin.include_tasks: tasks/missing.yml
+      loop: [openldap_tls_cert, openldap_tls_key, openldap_tls_ca]
+      loop_control:
+        loop_var: verify_missing
+
+    - name: Replace the source files
+      ansible.builtin.include_tasks: tasks/certificate.yml
+
+    - name: Run the role with the new files
+      ansible.builtin.include_role:
+        name: openldap
+      vars:
+        openldap_tls_cert: /root/ldap-tls/ldap.crt
+        openldap_tls_key: /root/ldap-tls/ldap.key
+        openldap_tls_ca: /root/ldap-tls/ldap.crt
+
+    - name: Run the handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: The new certificate is served
+      ansible.builtin.include_tasks: tasks/served.yml
+      vars:
+        verify_cert: /root/ldap-tls/ldap.crt
+
+    - name: Read the state before a run without a copy
+      ansible.builtin.include_tasks: tasks/state.yml
+
+    - name: Remember it
+      ansible.builtin.set_fact:
+        verify_before: "{{ verify_state }}"
+
+    - name: Run the role with the installed files as the source
+      ansible.builtin.include_role:
+        name: openldap
+      vars:
+        openldap_tls_cert: "{{ verify_tls_dir }}/server.crt"
+        openldap_tls_key: "{{ verify_tls_dir }}/server.key"
+        openldap_tls_ca: "{{ verify_tls_dir }}/ca.crt"
+
+    - name: Run the handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: Read the state after it
+      ansible.builtin.include_tasks: tasks/state.yml
+
+    - name: Nothing changed and slapd was not restarted
+      ansible.builtin.assert:
+        that: verify_state == verify_before
