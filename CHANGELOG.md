@@ -11,6 +11,9 @@ All notable changes to this collection are documented here. The format is based 
 - **Getting started course**: `docs/getting-started/` has nine lessons that take a reader with no Ansible
   experience from installing Ansible to a three-node Cassandra cluster monitored by a self-hosted AxonOps
   server. Each lesson has its own runnable project files.
+- **Keystore types for Cassandra 5.0 in the `cassandra` role** (#219):
+  `cassandra_ssl_internode_store_type` and `cassandra_ssl_client_store_type` can be `JKS` or
+  `PKCS12`.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
@@ -76,6 +79,27 @@ All notable changes to this collection are documented here. The format is based 
   `cassandra_jmx_access` exists, because Cassandra would not start. On 4.1, Cassandra now
   reads `cassandra_jmx_password_file` instead of `/etc/cassandra/jmxremote.password`, and
   uses the access file if both access variables are set.
+- **`cassandra` role ignored TLS settings on 5.0** (#219):
+  `cassandra_ssl_internode_protocol`, `cassandra_cipher_suites_server_encryption` and
+  `cassandra_ssl_internode_require_client_auth` had no effect on 5.0. With PEM,
+  `cassandra_ssl_client_encryption_protocol` and `cassandra_cipher_suites_client_encryption`
+  had no effect either. All of them are now used.
+
+  **Check these variables before upgrading a 5.0 cluster that already sets them.**
+  `cassandra.yaml` changes, Cassandra restarts, and values that were ignored before now
+  decide who can connect. With `cassandra_ssl_internode_require_client_auth: true`, the
+  certificate and truststore of every node must be valid for client authentication, or the
+  nodes cannot connect to each other. `false` now turns the check off between nodes, even if
+  `cassandra_ssl_client_require_client_auth` is `true`. Without it, 5.0 still uses the client
+  setting.
+
+  `cassandra_ssl_files` are now also copied when only client TLS is on. They replace files
+  with the same name in `cassandra_ssl_path`, so the copies on the control node must be
+  current.
+
+  `cassandra_ssl_internode_require_client_auth` no longer has a default, and the unused
+  variable `cassandra_server_encryption_options_require_client_auth` was removed. Playbooks
+  that read them need their own default.
 
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`

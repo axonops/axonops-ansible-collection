@@ -1,0 +1,20 @@
+---
+- name: "Check that {{ verify_case.name }} is validated"
+  block:
+    - name: Include the role with the unsupported value
+      ansible.builtin.include_role:
+        name: cassandra
+      vars:
+        _bad: "{{ {verify_case.name: verify_case.value} }}"
+        cassandra_ssl_client_store_type: "{{ _bad.cassandra_ssl_client_store_type | default('PKCS12') }}"
+        cassandra_ssl_internode_store_type: "{{ _bad.cassandra_ssl_internode_store_type | default('PKCS12') }}"
+        cassandra_cipher_suites_server_encryption: "{{ _bad.cassandra_cipher_suites_server_encryption | default([]) }}"
+        cassandra_cipher_suites_client_encryption: "{{ _bad.cassandra_cipher_suites_client_encryption | default([]) }}"
+
+    - name: Fail if the value was accepted
+      ansible.builtin.fail:
+        msg: The role accepted an unsupported value.
+  rescue:
+    - name: The error names the variable
+      ansible.builtin.assert:
+        that: verify_case.name in ansible_failed_result.msg
