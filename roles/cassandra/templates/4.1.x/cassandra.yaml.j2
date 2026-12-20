@@ -1790,7 +1790,7 @@ ideal_consistency_level: {{ cassandra_ideal_consistency_level | default('EACH_QU
   ## archive command is "/path/to/script.sh %path" where %path is replaced with the file being rolled:
   # archive_command:
   # max_archive_retries: 10
-{% if cassandra_audit_logging_options is defined %}
+{% if cassandra_audit_logging_options.enabled | default(false) | bool %}
 audit_logging_options:
   {{ cassandra_audit_logging_options | to_nice_yaml | indent(2) }}
 {% endif %}

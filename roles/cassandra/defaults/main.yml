@@ -442,8 +442,10 @@ cassandra_jvm_gc_log_file_max_size_mb: 10
 cassandra_jvm11_server_settings: []
 cassandra_jvm17_server_settings: []
 
+# cassandra_audit_logging_options.enabled turns auditing on in cassandra.yaml, and
+# cassandra_audit_log_enabled gives the events their own file in logback.xml.
 cassandra_audit_log_enabled: false
-audit_logging_options:
+cassandra_audit_logging_options:
   enabled: false
   logger:
     - class_name: FileAuditLogger

@@ -1,0 +1,30 @@
+---
+- name: Converge with audit logging on Cassandra 5.0
+  hosts: all
+  vars:
+    cassandra_cluster_name: audit-logging
+    cassandra_dc: dc1
+    cassandra_rack: rack1
+    cassandra_max_heap_size: 512M
+    cassandra_version: "5.0.9"
+    cassandra_start_on_boot: false
+    cassandra_install_format: tar
+    # The default scenario covers the cqlsh venv.
+    cassandra_cqlsh_venv_enabled: false
+    cassandra_audit_log_enabled: true
+    cassandra_audit_logging_options:
+      enabled: true
+      logger:
+        - class_name: FileAuditLogger
+      included_categories: DDL,DCL,AUTH,ERROR
+  pre_tasks:
+    - name: Workaround missing man1 dir in test containers
+      ansible.builtin.file:
+        path: /usr/share/man/man1
+        state: directory
+        mode: "0755"
+  roles:
+    - role: java
+      vars:
+        java_use_zulu: true
+    - role: cassandra
