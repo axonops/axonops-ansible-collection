@@ -100,7 +100,7 @@ AxonOps Server can use any LDAP directory, including Active Directory, that has:
 
 LDAP needs a license key in `axon_server_license_key`. Without one, AxonOps Server ignores these settings.
 
-[axon-server-ldap.yml](../../examples/axon-server-ldap.yml) is a complete playbook. The role writes the whole `axon-server.yml`, so run it with the same `axon_server_*` variables as the original installation. The [AxonOps LDAP page](https://axonops.com/docs/authentication/ldap/) explains each setting.
+[axon-server-ldap.yml](../../examples/axon-server-ldap.yml) is a complete playbook. The role writes the whole `axon-server.yml`, so run it with all the values of the original installation. These are the `axon_server_*` variables and, if they were set, `cassandra_dc` and the repository variables. The [AxonOps LDAP page](https://axonops.com/docs/authentication/ldap/) describes the settings.
 
 No directory yet? The optional [openldap](openldap.md) role installs one.
 
@@ -320,7 +320,7 @@ using `single-node` mode with automatically generated TLS certificates:
       # serverName: "ldap.example.com"  # optional: override TLS SNI hostname (defaults to host)
       base: "dc=example,dc=com"
       bindDN: "uid=axonops-bind,ou=People,dc=example,dc=com"
-      bindPassword: "{{ vault_ldap_password }}"
+      bindPassword: "{{ vault_ldap_bind_password }}"
       userFilter: "(uid=%s)"  # Active Directory: (sAMAccountName=%s)
       rolesAttribute: memberOf
       callAttempts: 3

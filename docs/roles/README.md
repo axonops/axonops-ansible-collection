@@ -405,7 +405,7 @@ Connect AxonOps Server to an existing LDAP server or Active Directory:
     - role: axonops.axonops.server
 ```
 
-The `server` role writes the whole `axon-server.yml`, so keep the `axon_server_*` variables of the original installation.
+The `server` role writes the whole `axon-server.yml`, so run it with all the values of the original installation. [axon-server-ldap.yml](../../examples/axon-server-ldap.yml) lists them.
 
 **Roles needed**: `axonops.axonops.server`
 
@@ -415,7 +415,7 @@ The `server` role writes the whole `axon-server.yml`, so keep the `axon_server_*
 
 ### Pattern 10: Install an OpenLDAP Directory (Optional)
 
-Only if there is no directory yet. Then connect AxonOps Server to it as in Pattern 9.
+Only if there is no directory yet. Then make the axon-server host trust `tls/ca.crt` of the directory and connect AxonOps Server as in Pattern 9.
 
 ```yaml
 - hosts: ldap
@@ -423,7 +423,11 @@ Only if there is no directory yet. Then connect AxonOps Server to it as in Patte
     openldap_admin_password: "{{ vault_openldap_admin_password }}"
     openldap_tls_mode: generate
     openldap_listen_ldaps: true
+    openldap_base_dn: dc=example,dc=com
+    openldap_tls_common_name: ldap.example.com
     openldap_users:
+      - uid: axonops-bind    # used by AxonOps Server to look up people
+        password: "{{ vault_ldap_bind_password }}"
       - uid: alice
         password: "{{ vault_alice_password }}"
         groups: [axonops_admin]

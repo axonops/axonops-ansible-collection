@@ -44,9 +44,13 @@ The dashboard listens on `http://<host>:3000`. It has no login yet, so everyone 
 
 ### Login
 
-To log in with an existing LDAP server or Active Directory, set `axon_server_ldap_enabled: true` in `axon-server.yml` and add `axon_server_ldap_setting` as in [`../axon-server-ldap.yml`](../axon-server-ldap.yml).
+To log in with an existing LDAP server or Active Directory:
 
-If there is no directory yet, set `install_openldap: true` as well. The playbook then installs OpenLDAP with four sample users (`superuser`, `admin`, `readonly` and `backup`). Use the `axon_server_ldap_setting` that is commented out in the playbook, and export these passwords first:
+1. In `axon-server.yml`, set `axon_server_ldap_enabled: true` and change the values in `ldap_directory`.
+2. Make the target host trust the certificate authority of the directory. On RHEL, copy it to `/etc/pki/ca-trust/source/anchors/` and run `update-ca-trust`. On Debian and Ubuntu, copy it to `/usr/local/share/ca-certificates/` with the extension `.crt` and run `update-ca-certificates`. If axon-server is already running, restart it.
+3. Export `LDAP_BIND_PASSWORD`, the password of the account in `bindDN`, and run the playbook again.
+
+If there is no directory yet, set both `axon_server_ldap_enabled: true` and `install_openldap: true`. The playbook then installs OpenLDAP with four sample users (`superuser`, `admin`, `readonly` and `backup`) and connects AxonOps Server to it. Export these passwords first:
 
 ```bash
 export OPENLDAP_ADMIN_PASSWORD LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD \
@@ -205,7 +209,7 @@ bundle/
 
 ## Variables
 
-These variables are specific to this example. The usual role variables (`opensearch_admin_password`, `openldap_users` and so on) work as in [`../axon-server.yml`](../axon-server.yml).
+These variables are specific to this example. The usual role variables, such as `opensearch_admin_password` and `openldap_users`, work as described in the documentation of each role.
 
 | Variable | Type | Default | Example |
 |----------|------|---------|---------|
@@ -224,6 +228,8 @@ These variables are specific to this example. The usual role variables (`opensea
 | `axon_agent_ntp_server` | string | unset (`pool.ntp.org`) | `ntp.example.internal` |
 | `AXON_SERVER_LICENSE_KEY` | environment variable | none, required | `export AXON_SERVER_LICENSE_KEY=...` |
 | `OPENSEARCH_ADMIN_PASSWORD` | environment variable | none, required | `export OPENSEARCH_ADMIN_PASSWORD=...` |
+| `ldap_directory` | dict | sample values | see [Login](#login) |
+| `LDAP_BIND_PASSWORD` | environment variable | none, required to log in with an existing directory | `export LDAP_BIND_PASSWORD=...` |
 | `OPENLDAP_ADMIN_PASSWORD` | environment variable | none, required with `install_openldap` | `export OPENLDAP_ADMIN_PASSWORD=...` |
 | `LDAP_SUPERUSER_PASSWORD`, `LDAP_ADMIN_USER_PASSWORD`, `LDAP_READONLY_PASSWORD`, `LDAP_BACKUP_PASSWORD` | environment variables | none, required with `install_openldap` | `export LDAP_ADMIN_USER_PASSWORD=...` |
 

@@ -15,14 +15,19 @@
 #
 # Prerequisites:
 #   - Inventory group 'ldap' with one host
-#   - In an ansible-vault file:
+#   - Port 636 on that host open for the axon-server host. This playbook does not
+#     change the firewall.
+#   - vault.yml, encrypted with ansible-vault, with:
 #       vault_openldap_admin_password, vault_ldap_bind_password,
 #       vault_alice_password, vault_bob_password
 #   - community.general collection:
 #       ansible-galaxy collection install community.general
 #
 # Usage:
-#   ansible-playbook -i inventory examples/openldap.yml --ask-vault-pass
+#   ansible-playbook -i inventory examples/openldap.yml -e @vault.yml --ask-vault-pass
+#
+# The warning about a missing license key can be ignored here. The key is set in
+# axon-server-ldap.yml.
 #
 # ============================================================================
 
@@ -31,12 +36,16 @@
   become: true
 
   vars:
+    # Set these two before the first run. They cannot be changed later by running the
+    # playbook again.
     # The name that axon-server uses to reach this host. It goes into the certificate.
     openldap_tls_common_name: ldap.example.com
     openldap_base_dn: dc=example,dc=com
     openldap_admin_password: "{{ vault_openldap_admin_password }}"
     openldap_tls_mode: generate
     openldap_listen_ldaps: true
+    # axon-server checks the certificate, see the steps that are printed at the end.
+    openldap_axon_server_insecure_skip_verify: false
     openldap_users:
       # axon-server uses this account to look up people. It is in no group, so it
       # has no AxonOps role.
@@ -80,7 +89,7 @@
           - "1. Copy {{ _ca }} from this host to the axon-server host:"
           - "   Debian and Ubuntu: /usr/local/share/ca-certificates/axonops-ldap.crt, then run update-ca-certificates"
           - "   RHEL and Rocky Linux: /etc/pki/ca-trust/source/anchors/axonops-ldap.crt, then run update-ca-trust"
-          - "2. Check that the axon-server host can resolve {{ openldap_tls_common_name }}."
+          - "2. Check that the axon-server host can resolve {{ openldap_tls_common_name }} and reach port {{ openldap_ldaps_port }}."
           - "3. Run axon-server-ldap.yml with the values above."
       vars:
         _ca: "{{ '/etc/openldap' if ansible_facts['os_family'] == 'RedHat' else '/etc/ldap' }}/tls/ca.crt"

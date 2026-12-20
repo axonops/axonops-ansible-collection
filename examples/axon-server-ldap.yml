@@ -7,10 +7,15 @@
 # as LDAP or Active Directory. No directory is installed. If there is none yet,
 # run openldap.yml first. This playbook is the same in both cases.
 #
-# IMPORTANT: the server role writes the whole axon-server.yml. Run this playbook
-# with the same axon_server_* variables as the original installation. Any other
-# setting goes back to its default. The easiest way is to keep those variables
-# in group_vars/axon-server.yml.
+# IMPORTANT: the server role writes the whole /etc/axonops/axon-server.yml. Run
+# this playbook with all the values of the original installation, or the server
+# can lose its organization name, its license or its Cassandra connection. These are:
+#   - every axon_server_* variable
+#   - cassandra_dc, if it was set. axon_server_local_dc takes its default from it.
+#   - axonops_redhat_repository, axonops_debian_repository and
+#     axonops_debian_repository_key_url, if an internal mirror is used
+# The easiest way is to keep them in group_vars/axon-server.yml. Copy
+# /etc/axonops/axon-server.yml before the first run and compare it afterwards.
 #
 # Prerequisites:
 #   - An AxonOps license key. axon-server ignores LDAP without one.
@@ -18,11 +23,15 @@
 #     and that contains the name in ldap_host.
 #   - An account in the directory that can only search.
 #   - One directory group for each AxonOps role.
-#   - In an ansible-vault file:
-#       vault_axon_server_license_key, vault_ldap_bind_password
+#   - vault.yml, encrypted with ansible-vault, with:
+#       vault_ldap_bind_password, vault_axon_server_license_key
+#
+# If the host got the certificate authority of the directory after axon-server
+# was started, restart axon-server.
 #
 # Usage:
-#   ansible-playbook -i inventory examples/axon-server-ldap.yml --ask-vault-pass
+#   ansible-playbook -i inventory examples/axon-server-ldap.yml \
+#     -e @vault.yml --ask-vault-pass
 #
 # ============================================================================
 
@@ -45,9 +54,20 @@
     ldap_read_only_group: cn=axonops_readonly,ou=Groups,dc=example,dc=com
     ldap_backup_admin_group: cn=axonops_backup,ou=Groups,dc=example,dc=com
 
-    # --- Add the axon_server_* variables of the original installation here ---
-    axon_server_org_name: mycompany
-    axon_server_license_key: "{{ vault_axon_server_license_key }}"
+    # --- Values of the original installation ---
+    # Set them here or in group_vars, not in both. Values here win over group_vars.
+    # axon_server_org_name: mycompany
+    # axon_server_license_key: "{{ vault_axon_server_license_key }}"
+    #
+    # A server that was installed with axon-server.yml also needs these:
+    # axon_server_local_dc: default    # that example sets cassandra_dc: default
+    # axon_server_cql_hosts:
+    #   - localhost:9042
+    # axon_server_searchdb_hosts:
+    #   - "https://127.0.0.1:9200"
+    # axon_server_searchdb_username: admin
+    # axon_server_searchdb_password: "{{ vault_opensearch_admin_password }}"
+    # axon_server_searchdb_tls_skip_verify: true
 
     axon_server_ldap_enabled: true
     axon_server_ldap_setting:
@@ -68,6 +88,17 @@
           adminRole: "{{ ldap_admin_group }}"
           readOnlyRole: "{{ ldap_read_only_group }}"
           backupAdminRole: "{{ ldap_backup_admin_group }}"
+
+  pre_tasks:
+    - name: Check the organization name and the license key are set
+      ansible.builtin.assert:
+        that:
+          - axon_server_org_name | default('', true) | length > 0
+          - axon_server_license_key | default('', true) | length > 0
+        fail_msg: >-
+          Set axon_server_org_name and axon_server_license_key, and all other values of the
+          original installation. See the top of this playbook.
+        quiet: true
 
   roles:
     - role: axonops.axonops.server

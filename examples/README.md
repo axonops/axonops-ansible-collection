@@ -53,7 +53,7 @@ Connects AxonOps Server to an LDAP directory, so that people log in with their o
 - `ldap_*_group`: Directory group for each AxonOps role
 - `axon_server_license_key`: Required. AxonOps Server ignores LDAP without a license
 
-The playbook writes the whole `axon-server.yml`. Run it with the same `axon_server_*` variables as the original installation, or other settings go back to their defaults.
+The playbook writes the whole `axon-server.yml`. Run it with all the values of the original installation, or the server can lose its organization name, its license or its Cassandra connection. The top of the playbook lists them.
 
 #### [openldap.yml](openldap.yml)
 Optional. Installs an OpenLDAP directory for people who have none. Skip it if there is already an LDAP server or Active Directory. At the end it prints the values for [axon-server-ldap.yml](axon-server-ldap.yml).
@@ -293,6 +293,7 @@ The examples disable `firewalld` for demonstration purposes. In production:
    - Cassandra: 7000 (storage), 7001 (SSL), 9042 (CQL), 7199 (JMX)
    - AxonOps Server: 1888 (agent connections), 8080 (API)
    - AxonOps Dashboard: 3000 (web UI)
+   - OpenLDAP, if installed: 636 (LDAPS)
    - OpenSearch / Elasticsearch: 9200 (HTTP), 9300 (transport, multi-node only)
 
 ### TLS Configuration
