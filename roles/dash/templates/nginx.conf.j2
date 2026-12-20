@@ -1,14 +1,13 @@
 {# axon_dash_nginx is not merged with the role defaults, so every optional key needs a default here. #}
 {% set _hostname = axon_dash_nginx.hostname | default(ansible_hostname) %}
 {% set _listen = axon_dash_nginx.listen | string %}
-{% set _port = _listen | regex_search('[0-9]+$') %}
 {% if axon_dash_nginx.redirect | default(false) | bool %}
 server {
   listen {{ _listen | regex_replace('(^|:)[0-9]+$', '\g<1>80') }};
 
   server_name {{ _hostname }};
 
-  return 301 https://{{ _hostname }}{{ '' if _port == '443' else ':' ~ _port }}$request_uri;
+  return 301 https://$host{{ '' if _listen.split(':') | last == '443' else ':' ~ _listen.split(':') | last }}$request_uri;
 }
 
 {% endif %}

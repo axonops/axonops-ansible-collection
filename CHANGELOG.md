@@ -39,9 +39,10 @@ All notable changes to this collection are documented here. The format is based 
   1.2, and sends the `Host`, `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` headers.
   New optional keys of `axon_dash_nginx` set the ciphers, curves, HTTP redirect and HSTS.
   nginx starts at boot, and the role tests the configuration and reloads nginx instead of
-  restarting it. The role no longer changes the permissions of other sites' files. On hosts
-  with SELinux enabled, it sets `httpd_can_network_connect`. With `enabled: true`, the
-  configuration file changes on the next run.
+  restarting it, except when `listen` changes. If the test fails, the old file is put back.
+  The role no longer changes the permissions of other sites' files. On hosts with SELinux
+  enabled, it sets `httpd_can_network_connect`. With `enabled: true`, the configuration file
+  changes on the next run.
 
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`

@@ -68,14 +68,14 @@ packages manually once Reports v2 is confirmed working.
 | `axon_dash_nginx.ssl_ciphers` | - | Cipher list for TLS 1.2 and older |
 | `axon_dash_nginx.ssl_ecdh_curve` | - | Curves for the key exchange |
 | `axon_dash_nginx.ssl_conf_command` | - | List of OpenSSL settings, for example the TLS 1.3 cipher suites. Needs nginx 1.19.4 or later. Ubuntu 22.04 has 1.18.0 |
-| `axon_dash_nginx.redirect` | `false` | Redirect HTTP on port 80 to HTTPS |
+| `axon_dash_nginx.redirect` | `false` | Redirect HTTP to HTTPS. nginx then listens on port 80 of the address in `listen`, which must be a port or `address:port` |
 | `axon_dash_nginx.hsts` | - | Value of the `Strict-Transport-Security` header. Replaces the header that axon-dash sends |
 | `axon_dash_nginx.proxy_headers` | `true` | Send `Host`, `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` to the dashboard |
 
 `axon_dash_nginx` is a single dictionary variable: setting it in your inventory or play replaces the whole default, it is not merged. Always set every key you need (`ssl_csr` is required when `ssl_create` is `true`, and `ssl_cert`, `ssl_key`, `listen` and `upstream` are always required). The role installs nginx itself.
 
-The role tests the nginx configuration and then reloads nginx. If the test fails, the play stops and the running nginx
-keeps its old configuration. On hosts with SELinux enabled, the role sets `httpd_can_network_connect`, so that nginx can
+The role tests the configuration of all sites and then reloads nginx. If the test fails, the role puts its old file back
+and stops, and the running nginx does not change. A new `listen` value restarts nginx. On hosts with SELinux enabled, the role sets `httpd_can_network_connect`, so that nginx can
 connect to the dashboard.
 
 ### Repository Configuration
@@ -232,7 +232,9 @@ For production deployments, it's recommended to use a reverse proxy like Nginx i
 ```
 
 To allow only TLS 1.3 with a small set of algorithms, add these keys to `axon_dash_nginx`. Browsers and tools without
-TLS 1.3 can no longer connect.
+TLS 1.3 can no longer connect. If another site in the same nginx uses the same address and port, set its TLS versions
+too, because nginx can use the settings of the default site. With `redirect`, other sites that listen on port 80 of all
+addresses no longer get HTTP requests for the address in `listen`.
 
 ```yaml
       ssl_protocols: TLSv1.3
