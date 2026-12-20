@@ -118,6 +118,19 @@ All notable changes to this collection are documented here. The format is based 
   that appeared in output that was shared or stored, for example in CI logs.
 
 - **`agent` role added the agent twice on method switch** (#148): the
+- **`cassandra_jmx_password` did not protect JMX on 3.11 and 4.1** (#216): the `cassandra` role
+  wrote the password file, but JMX authentication stayed off, so every local user could still
+  run `nodetool`. The password now turns on authentication on 3.11, 4.1 and 5.0.
+  `cassandra_jmx_password_file` has a default, so setting only the password no longer fails.
+  On 3.11 and 4.1 nodes that already set the password, the next run restarts Cassandra, and
+  JMX then requires the password. Give the credentials to scripts and tools that connect to
+  JMX first. Where an access file is configured, check that it lists the JMX user. On 3.11,
+  the role now stops if `cassandra_jmx_access_file` is set but neither the file nor
+  `cassandra_jmx_access` exists, because Cassandra would not start. On 4.1, Cassandra now
+  reads `cassandra_jmx_password_file` instead of `/etc/cassandra/jmxremote.password`, and
+  uses the access file if both access variables are set.
+
+- **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to
   `. /usr/share/axonops/axonops-jvm.options` left both lines and loaded the agent twice. The
