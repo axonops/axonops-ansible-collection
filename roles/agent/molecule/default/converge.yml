@@ -25,6 +25,46 @@
           - "'axon_agent_customer_name' in org_name_msg"
           - "'starting with a letter' in org_name_msg"
 
+- name: Check which TLS modes need a client certificate
+  hosts: all
+  gather_facts: false
+  vars:
+    axon_agent_customer_name: molecule
+    # Run only the checks at the start of the role.
+    axon_agent_install: false
+    axon_agent_configure: false
+  tasks:
+    - name: TLS without a client certificate is accepted
+      ansible.builtin.include_role:
+        name: agent
+      vars:
+        axon_agent_tls_mode: TLS
+
+    - name: TLS with a client certificate is accepted
+      ansible.builtin.include_role:
+        name: agent
+      vars:
+        axon_agent_tls_mode: TLS
+        axon_agent_tls_certfile: /etc/axonops/certs/agent.crt
+        axon_agent_tls_keyfile: /etc/axonops/certs/agent.key
+
+    - name: mTLS without a client certificate is rejected
+      block:
+        - name: Include the role with mTLS and no client certificate
+          ansible.builtin.include_role:
+            name: agent
+          vars:
+            axon_agent_tls_mode: mTLS
+        - name: Fail if the role accepted mTLS
+          ansible.builtin.fail:
+            msg: "Role accepted mTLS without a client certificate"
+      rescue:
+        - name: Assert the message names the missing variables
+          ansible.builtin.assert:
+            that:
+              - "'axon_agent_tls_keyfile' in ansible_failed_result.msg"
+              - "'axon_agent_tls_certfile' in ansible_failed_result.msg"
+
 - name: Converge
   hosts: all
   vars:

@@ -52,6 +52,10 @@ All notable changes to this collection are documented here. The format is based 
   home folder. Both roles also removed `axonops` from every other extra group. On a host with
   both roles, each run removed the group that the other role had added. Extra groups are now
   kept.
+- **`agent` role required a client certificate for plain TLS** (#224): with
+  `axon_agent_tls_mode: TLS`, the role stopped unless `axon_agent_tls_certfile` and
+  `axon_agent_tls_keyfile` were set, and then did not use them. They are now required only
+  for `mTLS`.
 
 - **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
