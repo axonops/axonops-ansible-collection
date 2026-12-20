@@ -6,6 +6,7 @@
         name: cassandra
       vars:
         cassandra_ssl_client_require_client_auth: true
+        cassandra_ssl_internode_encryption: "{{ verify_case.vars.cassandra_ssl_internode_encryption | default('all') }}"
         cassandra_ssl_internode_keystore_file: "{{ verify_case.vars.cassandra_ssl_internode_keystore_file | default('/etc/cassandra/tls/node.pem') }}"
         cassandra_ssl_truststore_file: "{{ verify_case.vars.cassandra_ssl_truststore_file | default('/etc/cassandra/tls/ca.pem') }}"
         cassandra_ssl_internode_pem_private_key: "{{ verify_case.vars.cassandra_ssl_internode_pem_private_key | default('') }}"

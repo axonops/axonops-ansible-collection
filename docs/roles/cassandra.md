@@ -208,9 +208,20 @@ The `keystore_password_file` / `truststore_password_file` keys were added in Apa
 Cassandra 4.1 introduced `PEMBasedSslContextFactory`, which accepts PEM-encoded certificates and keys directly — no Java keystore required. The role supports two modes:
 
 - **Inline mode**: PEM content is passed as variable values (stored in Ansible Vault). The role renders a `parameters:` block in `cassandra.yaml`.
-- **File mode**: Leave `pem_private_key` empty and point the existing `keystore_file` / `truststore_file` variables at PEM files on the target node. No `parameters:` block is rendered. The `cassandra` user must be able to read the files. `cassandra_ssl_files` can copy them from the control node.
+- **File mode**: Leave `pem_private_key` empty and point the existing `keystore_file` / `truststore_file` variables at PEM files on the target node. No `parameters:` block is rendered. The `cassandra` user must be able to read the files.
 
-Each block, between nodes and for clients, uses one mode for both the key and the trusted certificates. When TLS is on for a block, the role stops if:
+| File mode variable | Content |
+|---|---|
+| `cassandra_ssl_internode_keystore_file` | Key and certificates between nodes |
+| `cassandra_ssl_truststore_file` | Trusted certificates between nodes |
+| `cassandra_ssl_client_keystore_file` | Key and certificates for client connections |
+| `cassandra_ssl_client_truststore_file` | Trusted client certificates, needed only with `cassandra_ssl_client_require_client_auth: true` |
+
+`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. Do not use `--diff` when the role copies a PEM key, because the diff shows the key.
+
+Cassandra also reads the files when TLS is off: if the key file exists, it accepts both encrypted and unencrypted connections.
+
+Each block, between nodes and for clients, uses one mode for both the key and the trusted certificates. When TLS is on for a block, or its key file is set, the role stops if:
 
 - there is no inline key and the keystore path is still the default
 - an inline certificate is set without an inline key
@@ -228,7 +239,7 @@ openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key
 openssl pkcs8 -topk8 -v1 PBE-SHA1-3DES -in server.key -out server-encrypted.key
 ```
 
-The format is weak by current standards, and the password is in `cassandra.yaml` on the same host. An unencrypted key that only the `cassandra` user can read gives nearly the same protection and is simpler.
+The format is weak by current standards, and the password is in `cassandra.yaml` on the same host. An unencrypted key with strict file permissions gives nearly the same protection and is simpler.
 
 **`private_key` concatenation.** The `private_key` parameter must contain the private key **and** the certificate chain concatenated in a single value. Cassandra calls both `extractPrivateKey()` and `extractCertificates()` on the same field.
 

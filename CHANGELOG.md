@@ -47,6 +47,10 @@ All notable changes to this collection are documented here. The format is based 
   A playbook that already sets it to something other than `TLS` changes `cassandra.yaml`,
   Cassandra restarts, and clients without that protocol cannot connect.
 
+  With PEM and no inline key, `cassandra.yaml` also changes when TLS is off, and Cassandra
+  restarts. If the key file exists, Cassandra then accepts encrypted connections next to
+  unencrypted ones.
+
 - **`cassandra` role ignored TLS settings on 5.0** (#219):
   `cassandra_ssl_internode_protocol`, `cassandra_cipher_suites_server_encryption` and
   `cassandra_ssl_internode_require_client_auth` had no effect on 5.0. With PEM,

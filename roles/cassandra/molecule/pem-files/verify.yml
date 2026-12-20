@@ -56,6 +56,9 @@
         - {name: cassandra_ssl_truststore_file, vars: {cassandra_ssl_truststore_file: conf/.truststore}}
         - {name: cassandra_ssl_internode_pem_trusted_certificates, vars: {cassandra_ssl_internode_pem_private_key: placeholder}}
         - {name: cassandra_ssl_client_truststore_file, vars: {cassandra_ssl_client_truststore_file: ""}}
+        - {name: cassandra_ssl_client_truststore_file, vars: {cassandra_ssl_client_truststore_file: conf/.truststore}}
+        # Cassandra also reads the files when TLS is off.
+        - {name: cassandra_ssl_truststore_file, vars: {cassandra_ssl_internode_encryption: none, cassandra_ssl_truststore_file: conf/.truststore}}
         - {name: cassandra_ssl_client_pem_trusted_certificates, vars: {cassandra_ssl_client_pem_private_key: placeholder}}
       loop_control:
         loop_var: verify_case
@@ -75,15 +78,15 @@
     - name: The password of an encrypted key is written
       ansible.builtin.assert:
         that:
-          - _yaml.server_encryption_options.keystore_password == 'node "p#1'
-          - _yaml.client_encryption_options.keystore_password == 'client "p#2'
+          - _yaml.server_encryption_options.keystore_password == '"node p#1'
+          - _yaml.client_encryption_options.keystore_password == '"client p#2'
           - "'truststore_password' not in _yaml.server_encryption_options"
           - "'truststore' not in _yaml.client_encryption_options"
       vars:
         cassandra_ssl_internode_ssl_context_factory: pem
-        cassandra_ssl_internode_pem_private_key_password: 'node "p#1'
+        cassandra_ssl_internode_pem_private_key_password: '"node p#1'
         cassandra_ssl_client_ssl_context_factory: pem
-        cassandra_ssl_client_pem_private_key_password: 'client "p#2'
+        cassandra_ssl_client_pem_private_key_password: '"client p#2'
         _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
 
     - name: Inline PEM values are still written as parameters
@@ -105,3 +108,25 @@
         cassandra_ssl_client_pem_private_key: KEY
         cassandra_ssl_client_pem_trusted_certificates: CA
         _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+
+    - name: Valid settings are accepted
+      ansible.builtin.include_tasks: ../../tasks/pem-checks.yml
+      vars:
+        cassandra_ssl_internode_ssl_context_factory: pem
+        cassandra_ssl_client_ssl_context_factory: pem
+        cassandra_ssl_internode_encryption: "{{ item.internode | default('none') }}"
+        cassandra_ssl_internode_pem_private_key: "{{ item.key | default('') }}"
+        cassandra_ssl_internode_pem_trusted_certificates: "{{ item.ca | default('') }}"
+        cassandra_ssl_internode_keystore_file: "{{ item.key_file | default('conf/.keystore') }}"
+        cassandra_ssl_truststore_file: "{{ item.ca_file | default('conf/.truststore') }}"
+        cassandra_ssl_client_encryption_enabled: "{{ item.client | default(false) }}"
+        cassandra_ssl_client_require_client_auth: "{{ item.client_auth | default(false) }}"
+        cassandra_ssl_client_pem_private_key: "{{ item.key | default('') }}"
+        cassandra_ssl_client_pem_trusted_certificates: "{{ item.ca | default('') }}"
+        cassandra_ssl_client_keystore_file: "{{ item.key_file | default('conf/.keystore') }}"
+      loop:
+        - {name: TLS off}
+        - {name: inline values, internode: all, client: true, client_auth: true, key: KEY, ca: CA}
+        - {name: files without client certificates, internode: all, client: true, key_file: /tls/node.pem, ca_file: /tls/ca.pem}
+      loop_control:
+        label: "{{ item.name }}"
