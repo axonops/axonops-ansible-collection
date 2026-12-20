@@ -8,6 +8,11 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Added
 
+- **Log rotation in the `dash` role** (#218): `axon_dash_logrotate_enabled` installs
+  `logrotate` and rotates `/var/log/axonops/axon-dash*.log`, by default every day with 14
+  compressed files. It is off by default. The role stops when another `logrotate` file
+  already covers the log.
+
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
   key URL. `agent`, `dash` and `cqlai` now read `axonops_debian_repository`, as `server`
