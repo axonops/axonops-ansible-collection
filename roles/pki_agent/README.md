@@ -470,7 +470,7 @@ This role pairs with the `cassandra` role when Cassandra is configured to use PE
     - role: axonops.axonops.cassandra
 ```
 
-`cassandra_ssl_internode_require_client_auth: true` makes each node check the certificates of the others. The PKI role `internode` must therefore issue certificates for both server and client authentication.
+`cassandra_ssl_internode_require_client_auth: true` makes each node check the certificates of the others. The PKI role `internode` must therefore issue certificates for both server and client authentication. Cassandra 4.1 ignores this variable. There, set `cassandra_ssl_client_require_client_auth: true`, which also applies to clients.
 
 The `pki_agent` role MUST run before the `cassandra` role in this play so that the agent service is running and has issued the initial certificates before Cassandra starts. Cassandra will fail to start if it reads empty certificate files.
 
