@@ -25,6 +25,48 @@
           - "'axon_server_org_name' in org_name_msg"
           - "'starting with a letter' in org_name_msg"
 
+- name: Reject mTLS without a CA file
+  hosts: all
+  vars:
+    axon_server_org_name: test-org
+    axon_server_tls_certfile: /etc/axonops/certs/server.crt
+    axon_server_tls_keyfile: /etc/axonops/certs/server.key
+  tasks:
+    - name: CA file not set
+      block:
+        - name: Include the role
+          ansible.builtin.include_role:
+            name: server
+          vars:
+            axon_server_tls_mode: mTLS
+        - name: Fail if the role accepted it
+          ansible.builtin.fail:
+            msg: Role accepted mTLS without a CA file
+      rescue:
+        - name: The message names the variable
+          ansible.builtin.assert:
+            that:
+              - "'axon_server_tls_cafile' in ansible_failed_result.msg"
+              - "'when axon_server_tls_mode is mTLS' in ansible_failed_result.msg"
+
+    - name: CA file empty
+      block:
+        - name: Include the role
+          ansible.builtin.include_role:
+            name: server
+          vars:
+            axon_server_tls_mode: mTLS
+            axon_server_tls_cafile: ""
+        - name: Fail if the role accepted it
+          ansible.builtin.fail:
+            msg: Role accepted mTLS without a CA file
+      rescue:
+        - name: The message names the variable
+          ansible.builtin.assert:
+            that:
+              - "'axon_server_tls_cafile' in ansible_failed_result.msg"
+              - "'when axon_server_tls_mode is mTLS' in ansible_failed_result.msg"
+
 - name: Converge
   hosts: all
   vars:

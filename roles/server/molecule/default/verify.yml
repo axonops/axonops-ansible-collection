@@ -221,3 +221,52 @@
           vars:
             password:
             _config: "{{ lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') | from_yaml }}"
+
+- name: Assert TLS settings are rendered correctly
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - ../../defaults/main.yml
+  tasks:
+    - name: Render the template for each TLS mode
+      vars:
+        axon_server_org_name: test-org
+        axon_server_tls_certfile: /etc/axonops/certs/server.crt
+        axon_server_tls_keyfile: /etc/axonops/certs/server.key
+        axon_server_tls_cafile: /etc/axonops/certs/ca.crt
+        _tls: "{{ (lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') | from_yaml).tls }}"
+        _certificate:
+          certFile: /etc/axonops/certs/server.crt
+          keyFile: /etc/axonops/certs/server.key
+        _ca:
+          caFile: /etc/axonops/certs/ca.crt
+      block:
+        - name: Disabled writes no certificate
+          ansible.builtin.assert:
+            that: "_tls == {'mode': 'disabled'}"
+
+        - name: TLS writes the certificate and key
+          ansible.builtin.assert:
+            that: "_tls == {'mode': 'TLS'} | combine(_certificate)"
+          vars:
+            axon_server_tls_mode: TLS
+
+        - name: With mTLS, skipVerify is false by default
+          ansible.builtin.assert:
+            that:
+              - _tls.skipVerify is boolean
+              - "_tls == {'mode': 'mTLS', 'skipVerify': false} | combine(_certificate, _ca)"
+          vars:
+            axon_server_tls_mode: mTLS
+
+        - name: With mTLS, skipVerify is a boolean for every input
+          ansible.builtin.assert:
+            that:
+              - _tls.skipVerify is boolean
+              - _tls.skipVerify == (skip_verify | default(false, true) | bool)
+          vars:
+            axon_server_tls_mode: mTLS
+            axon_server_tls_skipverify: "{{ skip_verify }}"
+          loop: [true, false, "true", "false", null]
+          loop_control:
+            loop_var: skip_verify

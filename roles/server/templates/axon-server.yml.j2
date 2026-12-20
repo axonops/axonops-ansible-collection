@@ -59,7 +59,7 @@ tls:
 {% endif %}
 {% if axon_server_tls_mode == "mTLS" %}
   caFile: "{{ axon_server_tls_cafile }}"
-  skipVerify: "{{ axon_server_tls_skipverify | default('false') }}"
+  skipVerify: {{ axon_server_tls_skipverify | default(false, true) | bool | lower }}
 {% endif %}
 
 {% if axon_server_version == 'latest' or (axon_server_version is defined and axon_server_version is version('2.0.39', '>=')) %}
