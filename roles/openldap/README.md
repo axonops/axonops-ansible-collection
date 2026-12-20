@@ -1,6 +1,8 @@
 # openldap
 
-Installs a local OpenLDAP (`slapd`) directory, seeds it with users and groups, and publishes a ready-made LDAP setting for AxonOps Server. Use it to run AxonOps LDAP authentication and role mapping without a corporate directory.
+Optional. Installs an OpenLDAP (`slapd`) directory with users and groups, for people who want to log in to AxonOps with LDAP and have no directory yet. With an existing LDAP server or Active Directory, only the [server](../../docs/roles/server.md#ldap-configuration) role is needed.
+
+OpenLDAP is a community directory server. It is not part of AxonOps.
 
 Full documentation: [docs/roles/openldap.md](../../docs/roles/openldap.md).
 
@@ -22,16 +24,7 @@ Full documentation: [docs/roles/openldap.md](../../docs/roles/openldap.md).
     - axonops.axonops.openldap
 ```
 
-Then point axon-server at it:
-
-```yaml
-axon_server_ldap_enabled: true
-axon_server_ldap_setting: >-
-  {{ hostvars[groups['ldap'][0]]['openldap_axon_server_ldap_setting']
-     | combine({'bindPassword': vault_openldap_admin_password}) }}
-```
-
-See [`examples/openldap-axon-server.yml`](../../examples/openldap-axon-server.yml) for a full playbook.
+[openldap.yml](../../examples/openldap.yml) is a full playbook. It prints the values for [axon-server-ldap.yml](../../examples/axon-server-ldap.yml), which connects AxonOps Server.
 
 ## Requirements
 

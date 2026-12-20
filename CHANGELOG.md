@@ -24,6 +24,13 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Changed
 
+- **LDAP examples** (#223): connecting AxonOps Server to a directory and installing one are now
+  separate. `examples/axon-server-ldap.yml` connects to any LDAP directory, and the optional
+  `examples/openldap.yml` installs one. Together they replace
+  `examples/openldap-axon-server.yml`. `examples/axon-server.yml` and, by default,
+  `examples/air-gapped/axon-server.yml` no longer install OpenLDAP or turn on LDAP. Anyone
+  who uses a copy of them with login turned on must keep the LDAP settings.
+
 - **Cassandra agent loaded via `axonops-jvm.options`** (ASB-4712): the `cassandra` role
   `cassandra-env.sh` templates (3.11.x, 4.1.x, 5.0.x) now source
   `/usr/share/axonops/axonops-jvm.options` when that file is present (shipped by AxonOps

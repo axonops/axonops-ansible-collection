@@ -18,7 +18,7 @@ All AxonOps packages and third-party downloads are gathered into a **bundle** on
 | cqlai | 0.4.4 | bundle |
 | Apache Cassandra (metrics store) | 5.0.9 | bundle (tarball) |
 | OpenSearch (search backend) | 3.8.0 | bundle (tarball) |
-| OpenLDAP (sample login directory) | distro | internal mirror (EPEL on RHEL) |
+| OpenLDAP (optional, off by default) | distro | internal mirror (EPEL on RHEL) |
 | Java 17 | Zulu 17 or distro OpenJDK 17 | bundle on EL10, Debian 13+ and Ubuntu; internal mirror on EL8/9 and Debian 12 |
 
 Tested on Rocky Linux 10, CentOS Stream 10 and Debian 13 with outbound traffic blocked.
@@ -36,12 +36,22 @@ Tested on Rocky Linux 10, CentOS Stream 10 and Debian 13 with outbound traffic b
 
 # 3. Set the host in ./inventory, then deploy
 export AXON_SERVER_LICENSE_KEY='<your license key>'
-export OPENSEARCH_ADMIN_PASSWORD OPENLDAP_ADMIN_PASSWORD \
-  LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD LDAP_READONLY_PASSWORD LDAP_BACKUP_PASSWORD
+export OPENSEARCH_ADMIN_PASSWORD
 ansible-playbook -i inventory axon-server.yml
 ```
 
-The dashboard listens on `http://<host>:3000`. Log in as one of the sample LDAP users (`superuser`, `admin`, `readonly` or `backup`) with the password you exported for it.
+The dashboard listens on `http://<host>:3000`. It has no login yet, so everyone who can reach this port can use it. Limit access to the port until login is set up.
+
+### Login
+
+To log in with an existing LDAP server or Active Directory, set `axon_server_ldap_enabled: true` in `axon-server.yml` and add `axon_server_ldap_setting` as in [`../axon-server-ldap.yml`](../axon-server-ldap.yml).
+
+If there is no directory yet, set `install_openldap: true` as well. The playbook then installs OpenLDAP with four sample users (`superuser`, `admin`, `readonly` and `backup`). Use the `axon_server_ldap_setting` that is commented out in the playbook, and export these passwords first:
+
+```bash
+export OPENLDAP_ADMIN_PASSWORD LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD \
+  LDAP_READONLY_PASSWORD LDAP_BACKUP_PASSWORD
+```
 
 ## Files
 

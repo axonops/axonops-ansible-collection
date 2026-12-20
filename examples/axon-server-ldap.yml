@@ -1,0 +1,75 @@
+---
+# ============================================================================
+# Connect AxonOps Server to an LDAP directory
+# ============================================================================
+#
+# Lets people log in to AxonOps with the accounts of an existing directory, such
+# as LDAP or Active Directory. No directory is installed. If there is none yet,
+# run openldap.yml first. This playbook is the same in both cases.
+#
+# IMPORTANT: the server role writes the whole axon-server.yml. Run this playbook
+# with the same axon_server_* variables as the original installation. Any other
+# setting goes back to its default. The easiest way is to keep those variables
+# in group_vars/axon-server.yml.
+#
+# Prerequisites:
+#   - An AxonOps license key. axon-server ignores LDAP without one.
+#   - LDAPS on the directory, with a certificate that the axon-server host trusts
+#     and that contains the name in ldap_host.
+#   - An account in the directory that can only search.
+#   - One directory group for each AxonOps role.
+#   - In an ansible-vault file:
+#       vault_axon_server_license_key, vault_ldap_bind_password
+#
+# Usage:
+#   ansible-playbook -i inventory examples/axon-server-ldap.yml --ask-vault-pass
+#
+# ============================================================================
+
+- name: Connect AxonOps Server to an LDAP directory
+  hosts: axon-server
+  become: true
+
+  vars:
+    # --- Change these for the directory ---
+    ldap_host: ldap.example.com
+    ldap_port: 636
+    ldap_base: dc=example,dc=com
+    ldap_bind_dn: uid=axonops-bind,ou=People,dc=example,dc=com
+    # %s is replaced by the name that is typed at login.
+    ldap_user_filter: (uid=%s)
+    # Active Directory (not tested):
+    # ldap_user_filter: (sAMAccountName=%s)
+    ldap_super_user_group: cn=axonops_super,ou=Groups,dc=example,dc=com
+    ldap_admin_group: cn=axonops_admin,ou=Groups,dc=example,dc=com
+    ldap_read_only_group: cn=axonops_readonly,ou=Groups,dc=example,dc=com
+    ldap_backup_admin_group: cn=axonops_backup,ou=Groups,dc=example,dc=com
+
+    # --- Add the axon_server_* variables of the original installation here ---
+    axon_server_org_name: mycompany
+    axon_server_license_key: "{{ vault_axon_server_license_key }}"
+
+    axon_server_ldap_enabled: true
+    axon_server_ldap_setting:
+      host: "{{ ldap_host }}"
+      port: "{{ ldap_port }}"
+      useSSL: true
+      startTLS: false
+      insecureSkipVerify: false
+      base: "{{ ldap_base }}"
+      bindDN: "{{ ldap_bind_dn }}"
+      bindPassword: "{{ vault_ldap_bind_password }}"
+      userFilter: "{{ ldap_user_filter }}"
+      rolesAttribute: memberOf
+      callAttempts: 3
+      rolesMapping:
+        _global_:
+          superUserRole: "{{ ldap_super_user_group }}"
+          adminRole: "{{ ldap_admin_group }}"
+          readOnlyRole: "{{ ldap_read_only_group }}"
+          backupAdminRole: "{{ ldap_backup_admin_group }}"
+
+  roles:
+    - role: axonops.axonops.server
+
+# code: language=ansible

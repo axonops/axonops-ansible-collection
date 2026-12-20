@@ -89,12 +89,20 @@ The username, password, shard, replica and `skip_verify` settings are not render
 
 When `axon_server_ldap_enabled` is true, `axon_server_ldap_setting.port` is required and must be an integer between 1 and 65535. A numeric string such as `"636"` is converted to an integer when rendered; anything else fails the preflight check.
 
-No directory yet? The [openldap](openldap.md) role installs a local OpenLDAP server, seeds groups that match `rolesMapping`, and publishes a ready-made `openldap_axon_server_ldap_setting` fact. That fact never includes `bindPassword` — combine it with the password from vault before assigning it to `axon_server_ldap_setting`:
+AxonOps Server can use any LDAP directory, including Active Directory, that has:
 
-```yaml
-axon_server_ldap_setting: >-
-  {{ openldap_axon_server_ldap_setting | combine({'bindPassword': vault_openldap_admin_password}) }}
-```
+- an address that the axon-server host can reach, with LDAPS and a certificate that the host trusts
+- an account that can search for people, for `bindDN` and `bindPassword`. Search access is enough
+- one group for each AxonOps role, for `rolesMapping`
+- the groups of each person in an attribute, for `rolesAttribute`. This is usually `memberOf`
+
+`userFilter` finds the person who logs in. `%s` is replaced by the name that is typed. Most LDAP servers use `(uid=%s)`, and Active Directory uses `(sAMAccountName=%s)`. Active Directory was not tested with this collection.
+
+LDAP needs a license key in `axon_server_license_key`. Without one, AxonOps Server ignores these settings.
+
+[axon-server-ldap.yml](../../examples/axon-server-ldap.yml) is a complete playbook. The role writes the whole `axon-server.yml`, so run it with the same `axon_server_*` variables as the original installation. The [AxonOps LDAP page](https://axonops.com/docs/authentication/ldap/) explains each setting.
+
+No directory yet? The optional [openldap](openldap.md) role installs one.
 
 ### Retention Configuration
 
@@ -311,9 +319,9 @@ using `single-node` mode with automatically generated TLS certificates:
       insecureSkipVerify: false
       # serverName: "ldap.example.com"  # optional: override TLS SNI hostname (defaults to host)
       base: "dc=example,dc=com"
-      bindDN: "cn=admin,dc=example,dc=com"
+      bindDN: "uid=axonops-bind,ou=People,dc=example,dc=com"
       bindPassword: "{{ vault_ldap_password }}"
-      userFilter: "(sAMAccountName=%s)"
+      userFilter: "(uid=%s)"  # Active Directory: (sAMAccountName=%s)
       rolesAttribute: memberOf
       callAttempts: 3
       rolesMapping:

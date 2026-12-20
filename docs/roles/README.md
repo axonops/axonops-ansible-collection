@@ -88,9 +88,9 @@ Installs Java (OpenJDK or Azul Zulu) on target systems.
 ### Security Roles
 
 #### [openldap](openldap.md)
-Installs a local OpenLDAP directory, seeds it with users and groups, and publishes a ready-made `axon_server_ldap_setting` for the server role.
+Optional. Installs an OpenLDAP directory with users and groups, for people who have no directory yet.
 
-**Use when**: You want AxonOps LDAP authentication and role mapping without an existing corporate directory, for demos, CI or small installs.
+**Use when**: AxonOps users need to log in, and there is no LDAP server or Active Directory to connect to. With an existing directory, only the [server](server.md#ldap-configuration) role is needed.
 
 ### Security Roles (continued)
 
@@ -136,7 +136,7 @@ Deploys an AxonOps stack (OpenSearch, axon-server, axon-dash, one to three Cassa
 | **opensearch** | OpenSearch installation (preferred for on-premises) | Server, Chrony |
 | **elastic** | Elasticsearch installation (legacy / existing deployments) | Server |
 | **java** | Java installation | Cassandra, Elastic |
-| **openldap** | Local LDAP directory for AxonOps auth | Server |
+| **openldap** | LDAP directory for people who have none (optional) | Server |
 | **pki_agent** | OpenBao-managed certificates | Cassandra, OpenSearch nodes |
 | **preflight** | System validation | Before any installation |
 | **docker** | Docker CE and Compose plugin | Devcluster |
@@ -373,38 +373,67 @@ Deploy the AxonOps operator and a full AxonOps platform stack on Kubernetes. The
 
 ---
 
-### Pattern 9: Self-Hosted AxonOps Server with Local LDAP Authentication
+### Pattern 9: Log In to Self-Hosted AxonOps with LDAP
 
-Add a local OpenLDAP directory when there's no corporate directory available yet, and wire
-axon-server to authenticate against it:
+Connect AxonOps Server to an existing LDAP server or Active Directory:
 
 ```yaml
-- hosts: ldap
-  vars:
-    openldap_admin_password: "{{ vault_openldap_admin_password }}"
-  roles:
-    - role: axonops.axonops.openldap
-
 - hosts: axon-server
   vars:
     axon_server_org_name: example
     axon_server_license_key: "{{ vault_axon_server_license_key }}"  # required for LDAP
     axon_server_ldap_enabled: true
-    axon_server_ldap_setting: >-
-      {{ hostvars[groups['ldap'][0]]['openldap_axon_server_ldap_setting']
-         | combine({'bindPassword': vault_openldap_admin_password}) }}
+    axon_server_ldap_setting:
+      host: ldap.example.com
+      port: 636
+      useSSL: true
+      startTLS: false
+      insecureSkipVerify: false
+      base: dc=example,dc=com
+      bindDN: uid=axonops-bind,ou=People,dc=example,dc=com
+      bindPassword: "{{ vault_ldap_bind_password }}"
+      userFilter: (uid=%s)
+      rolesAttribute: memberOf
+      callAttempts: 3
+      rolesMapping:
+        _global_:
+          superUserRole: cn=axonops_super,ou=Groups,dc=example,dc=com
+          adminRole: cn=axonops_admin,ou=Groups,dc=example,dc=com
+          readOnlyRole: cn=axonops_readonly,ou=Groups,dc=example,dc=com
+          backupAdminRole: cn=axonops_backup,ou=Groups,dc=example,dc=com
   roles:
     - role: axonops.axonops.server
 ```
 
-The `openldap` role seeds groups matching `rolesMapping` (`axonops_super`, `axonops_admin`,
-`axonops_readonly`, `axonops_backup`) and publishes `openldap_axon_server_ldap_setting` — without
-`bindPassword`, which must be added from vault as shown above. axon-server ignores LDAP settings
-without a license key.
+The `server` role writes the whole `axon-server.yml`, so keep the `axon_server_*` variables of the original installation.
 
-**Roles needed**: `axonops.axonops.openldap`, `axonops.axonops.server`
+**Roles needed**: `axonops.axonops.server`
 
-**See**: [openldap.md](openldap.md), [server.md](server.md#ldap-configuration), [openldap-axon-server.yml](../../examples/openldap-axon-server.yml)
+**See**: [server.md](server.md#ldap-configuration), [axon-server-ldap.yml](../../examples/axon-server-ldap.yml)
+
+---
+
+### Pattern 10: Install an OpenLDAP Directory (Optional)
+
+Only if there is no directory yet. Then connect AxonOps Server to it as in Pattern 9.
+
+```yaml
+- hosts: ldap
+  vars:
+    openldap_admin_password: "{{ vault_openldap_admin_password }}"
+    openldap_tls_mode: generate
+    openldap_listen_ldaps: true
+    openldap_users:
+      - uid: alice
+        password: "{{ vault_alice_password }}"
+        groups: [axonops_admin]
+  roles:
+    - role: axonops.axonops.openldap
+```
+
+**Roles needed**: `axonops.axonops.openldap`
+
+**See**: [openldap.md](openldap.md), [openldap.yml](../../examples/openldap.yml)
 
 ## Getting Started
 

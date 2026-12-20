@@ -1,0 +1,88 @@
+---
+# ============================================================================
+# Install an OpenLDAP directory (optional)
+# ============================================================================
+#
+# Only for people who have no directory yet. AxonOps does not need OpenLDAP. If
+# there is already an LDAP server or Active Directory, skip this playbook and use
+# axon-server-ldap.yml.
+#
+# OpenLDAP is a community directory server. It is not part of AxonOps.
+#
+# This playbook installs the directory with LDAPS, creates one group for each
+# AxonOps role, two people and an account for axon-server. It does not change
+# axon-server. At the end it prints the values for axon-server-ldap.yml.
+#
+# Prerequisites:
+#   - Inventory group 'ldap' with one host
+#   - In an ansible-vault file:
+#       vault_openldap_admin_password, vault_ldap_bind_password,
+#       vault_alice_password, vault_bob_password
+#   - community.general collection:
+#       ansible-galaxy collection install community.general
+#
+# Usage:
+#   ansible-playbook -i inventory examples/openldap.yml --ask-vault-pass
+#
+# ============================================================================
+
+- name: Install an OpenLDAP directory
+  hosts: ldap
+  become: true
+
+  vars:
+    # The name that axon-server uses to reach this host. It goes into the certificate.
+    openldap_tls_common_name: ldap.example.com
+    openldap_base_dn: dc=example,dc=com
+    openldap_admin_password: "{{ vault_openldap_admin_password }}"
+    openldap_tls_mode: generate
+    openldap_listen_ldaps: true
+    openldap_users:
+      # axon-server uses this account to look up people. It is in no group, so it
+      # has no AxonOps role.
+      - uid: axonops-bind
+        password: "{{ vault_ldap_bind_password }}"
+      - uid: alice
+        cn: Alice Smith
+        sn: Smith
+        mail: alice@example.com
+        password: "{{ vault_alice_password }}"
+        groups: [axonops_super]
+      - uid: bob
+        cn: Bob Jones
+        sn: Jones
+        mail: bob@example.com
+        password: "{{ vault_bob_password }}"
+        groups: [axonops_readonly]
+
+  roles:
+    - role: axonops.axonops.openldap
+
+  post_tasks:
+    - name: Show the values for axon-server-ldap.yml
+      ansible.builtin.debug:
+        msg:
+          ldap_host: "{{ openldap_tls_common_name }}"
+          ldap_port: "{{ openldap_axon_server_ldap_setting.port }}"
+          ldap_base: "{{ openldap_base_dn }}"
+          ldap_bind_dn: "uid=axonops-bind,{{ openldap_users_ou }},{{ openldap_base_dn }}"
+          ldap_user_filter: "{{ openldap_axon_server_ldap_setting.userFilter }}"
+          ldap_super_user_group: "{{ _roles.superUserRole }}"
+          ldap_admin_group: "{{ _roles.adminRole }}"
+          ldap_read_only_group: "{{ _roles.readOnlyRole }}"
+          ldap_backup_admin_group: "{{ _roles.backupAdminRole }}"
+      vars:
+        _roles: "{{ openldap_axon_server_ldap_setting.rolesMapping._global_ }}"
+
+    - name: Show how to make the axon-server host trust the directory
+      ansible.builtin.debug:
+        msg:
+          - "1. Copy {{ _ca }} from this host to the axon-server host:"
+          - "   Debian and Ubuntu: /usr/local/share/ca-certificates/axonops-ldap.crt, then run update-ca-certificates"
+          - "   RHEL and Rocky Linux: /etc/pki/ca-trust/source/anchors/axonops-ldap.crt, then run update-ca-trust"
+          - "2. Check that the axon-server host can resolve {{ openldap_tls_common_name }}."
+          - "3. Run axon-server-ldap.yml with the values above."
+      vars:
+        _ca: "{{ '/etc/openldap' if ansible_facts['os_family'] == 'RedHat' else '/etc/ldap' }}/tls/ca.crt"
+
+# code: language=ansible
