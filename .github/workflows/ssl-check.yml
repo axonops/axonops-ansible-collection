@@ -1,0 +1,42 @@
+---
+name: SSL Certificate Check Example
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'examples/configurations/cassandra/config/REPLACE_WITH_ORG_NAME/service_checks.yml'
+      - 'examples/full-example/alerts-config/REPLACE_WITH_ORG_NAME/service_checks.yml'
+      - 'examples/full-example/templates/alerts/check-ssl.sh.j2'
+      - 'tests/test_ssl_check.sh'
+      - '.github/workflows/ssl-check.yml'
+  pull_request:
+    paths:
+      - 'examples/configurations/cassandra/config/REPLACE_WITH_ORG_NAME/service_checks.yml'
+      - 'examples/full-example/alerts-config/REPLACE_WITH_ORG_NAME/service_checks.yml'
+      - 'examples/full-example/templates/alerts/check-ssl.sh.j2'
+      - 'tests/test_ssl_check.sh'
+      - '.github/workflows/ssl-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test the SSL certificate check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install test dependencies.
+        run: pip3 install pyyaml
+
+      - name: Run the test.
+        run: tests/test_ssl_check.sh
