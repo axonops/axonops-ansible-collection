@@ -17,6 +17,9 @@ axon_server_searchdb_tls_skip_verify: false
 
 # Override listen address and ports for the axon-server
 axon_server_listen_address: 0.0.0.0
+# Address of the API port. When it is not set, axon-server uses its own default.
+# Use 127.0.0.1 only when axon-dash runs on the same host.
+# axon_server_api_listen_address: 127.0.0.1
 axon_server_listen_port: 8080     # API port (axon-server <> axon-dash)
 axon_server_agents_port: 1888     # Agent port (axon-server <> axon-agent)
 

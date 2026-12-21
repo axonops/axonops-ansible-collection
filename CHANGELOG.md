@@ -8,6 +8,10 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Added
 
+- **API address in the `server` role** (#220): `axon_server_api_listen_address` sets `api_host`
+  in `axon-server.yml`, for example to `127.0.0.1` when the dashboard runs on the same host.
+  Without it, the file does not change.
+
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
   key URL. `agent`, `dash` and `cqlai` now read `axonops_debian_repository`, as `server`
@@ -24,7 +28,7 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Changed
 
-- **Cassandra agent loaded via `axonops-jvm.options`** (ASB-4712): the `cassandra` role
+- **Cassandra agent loaded via `axonops-jvm.options`** (#148): the `cassandra` role
   `cassandra-env.sh` templates (3.11.x, 4.1.x, 5.0.x) now source
   `/usr/share/axonops/axonops-jvm.options` when that file is present (shipped by AxonOps
   Cassandra agents >= 1.1.0 for 3.11/4.0/4.1/5.0), and fall back to the raw
@@ -40,7 +44,7 @@ All notable changes to this collection are documented here. The format is based 
   both roles, each run removed the group that the other role had added. Extra groups are now
   kept.
 
-- **`agent` role added the agent twice on method switch** (ASB-4712): the
+- **`agent` role added the agent twice on method switch** (#148): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to
   `. /usr/share/axonops/axonops-jvm.options` left both lines and loaded the agent twice. The
