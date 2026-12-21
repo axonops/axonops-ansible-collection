@@ -9,7 +9,7 @@
     cassandra_version: "5.0.9"
     cassandra_start_on_boot: false
     cassandra_install_format: tar
-    # Exercise the AxonOps agent block in cassandra-env.sh (ASB-4712)
+    # Exercise the AxonOps agent block in cassandra-env.sh
     axon_java_agent: "axon-cassandra5.0-agent-jdk17"
     # Exercise the temp-directory creation tasks (issue #146)
     cassandra_java_tmp_dir: /var/lib/cassandra/tmp
