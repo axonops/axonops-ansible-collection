@@ -115,12 +115,13 @@
         - {playbook: connect_existing_cluster, extra: {axon_java_agent: ""}, message: does not match}
         - {playbook: connect_existing_cluster, extra: {cassandra_service: "cassandra,/bin/sh"}, message: cassandra_service}
         - {playbook: connect_existing_cluster, extra: {cassandra_service: ""}, message: cassandra_service}
-        - {playbook: connect_existing_cluster, extra: {cassandra_user: nobody}, message: the running Cassandra}
-        - {playbook: connect_existing_cluster, extra: {cassandra_group: root}, message: the running Cassandra}
-        - {playbook: connect_existing_cluster, extra: {cassandra_service: cron}, message: the running Cassandra}
-        - {playbook: connect_existing_cluster, extra: {axon_agent_cassandra_config_directory: /root/otherconf}, message: the running Cassandra}
+        - {playbook: connect_existing_cluster, extra: {cassandra_user: nobody}, message: "The settings do not match the running Cassandra"}
+        - {playbook: connect_existing_cluster, extra: {cassandra_group: root}, message: "The settings do not match the running Cassandra"}
+        - {playbook: connect_existing_cluster, extra: {cassandra_service: cron}, message: "The settings do not match the running Cassandra"}
+        - {playbook: connect_existing_cluster, extra: {axon_agent_cassandra_config_directory: /root/otherconf}, message: "The settings do not match the running Cassandra"}
         - {playbook: rolling_restart, extra: {cassandra_nodetool: /root/nodetool-down}, message: "Not every node is up"}
         - {playbook: rolling_restart, extra: {cassandra_nodetool: /root/nodetool-unknown}, message: "Not every node is up"}
+        - {playbook: rolling_restart, extra: {axon_agent_cassandra_config_directory: /root/missingconf}, message: "so nothing was restarted"}
         - {playbook: disconnect_existing_cluster, extra: {axon_agent_cassandra_config_directory: /nonexistent}, message: cassandra-env.sh}
 
     - name: Record the state after the refused runs
@@ -196,6 +197,38 @@
         before: "{{ (env_files.results[0].content | b64decode).splitlines() }}"
         after: "{{ (env_files.results[1].content | b64decode).splitlines() }}"
 
+- name: Leave axon-agent running without the Cassandra group
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Take axonops out of the Cassandra group
+      ansible.builtin.command:
+        argv: [gpasswd, -d, axonops, "{{ cassandra_group }}"]
+      changed_when: true
+
+    - name: Restart axon-agent without the group
+      ansible.builtin.systemd_service:
+        name: axon-agent
+        state: restarted
+
+    - name: Put axonops back in the Cassandra group without restarting axon-agent
+      ansible.builtin.user:
+        name: axonops
+        groups: "{{ cassandra_group }}"
+        append: true
+
+- name: Connect again
+  ansible.builtin.import_playbook: ../../../playbooks/connect_existing_cluster.yml
+
+- name: Check that connecting again gave axon-agent the Cassandra group
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check the groups of the running axon-agent
+      ansible.builtin.include_tasks: agent_groups.yml
+
 - name: Restart Cassandra to load the Java agent
   ansible.builtin.import_playbook: ../../../playbooks/rolling_restart.yml
 
@@ -219,31 +252,79 @@
         argv: [systemctl, is-active, axon-agent]
       changed_when: false
 
-    - name: Find the AxonOps agent process
+    - name: Check the groups of the running processes
+      ansible.builtin.include_tasks: agent_groups.yml
+      vars:
+        cassandra_pid: "{{ process.stdout_lines | select('match', 'pid=') | first | split('=') | last }}"
+
+- name: Use the if/else form that the cassandra role writes
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the startup file
+      ansible.builtin.stat:
+        path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
+      register: env_file
+
+    - name: Keep a copy of the startup file
+      ansible.builtin.copy:
+        src: "{{ env_file.stat.path }}"
+        dest: /root/cassandra-env.sh.connected
+        remote_src: true
+        mode: "0600"
+
+    - name: Load the Java agent the way the cassandra role does
+      ansible.builtin.replace:
+        path: "{{ env_file.stat.path }}"
+        regexp: '^\. /usr/share/axonops/axonops-jvm\.options$'
+        replace: |-
+          if [ -f /usr/share/axonops/axonops-jvm.options ]; then
+              . /usr/share/axonops/axonops-jvm.options
+          else
+              JVM_OPTS="$JVM_OPTS -javaagent:/usr/share/axonops/{{ axon_java_agent }}.jar=/etc/axonops/axon-agent.yml"
+          fi
+
+- name: Restart with the if/else form
+  ansible.builtin.import_playbook: ../../../playbooks/rolling_restart.yml
+
+- name: Remove AxonOps with the if/else form
+  ansible.builtin.import_playbook: ../../../playbooks/disconnect_existing_cluster.yml
+
+- name: Check that removal left a working startup file and kept the agent
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check the shell syntax of the startup file
       ansible.builtin.command:
-        argv: [systemctl, show, --property=MainPID, --value, axon-agent]
-      register: agent_pid
+        argv: [sh, -n, "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"]
       changed_when: false
 
-    - name: Read the groups of the running processes
-      ansible.builtin.slurp:
-        src: "/proc/{{ item }}/status"
-      loop:
-        - "{{ process.stdout_lines | select('match', 'pid=') | first | split('=') | last }}"
-        - "{{ agent_pid.stdout | trim }}"
-      register: process_status
+    - name: Check that the agent is still installed
+      ansible.builtin.stat:
+        path: /usr/share/axonops/axonops-jvm.options
+      register: options
+      failed_when: not options.stat.exists
 
-    - name: Read the group ids
-      ansible.builtin.getent:
-        database: group
+    - name: Read the startup file
+      ansible.builtin.stat:
+        path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
+      register: env_file
 
-    - name: Check that the running Cassandra has the axonops group and the agent has the Cassandra group
-      ansible.builtin.assert:
-        that:
-          - ansible_facts.getent_group.axonops[1] in groups_of[0]
-          - ansible_facts.getent_group[cassandra_group][1] in groups_of[1]
-      vars:
-        groups_of: "{{ process_status.results | map(attribute='content') | map('b64decode') | map('regex_search', '(?m)^Groups:(.*)$', '\\1') | map('first') | map('split') | list }}"
+    - name: Put back the startup file with the plain line
+      ansible.builtin.copy:
+        src: /root/cassandra-env.sh.connected
+        dest: "{{ env_file.stat.path }}"
+        remote_src: true
+        owner: "{{ env_file.stat.pw_name }}"
+        group: "{{ env_file.stat.gr_name }}"
+        mode: "{{ env_file.stat.mode }}"
+
+    - name: Delete the copy
+      ansible.builtin.file:
+        path: /root/cassandra-env.sh.connected
+        state: absent
 
 - name: Remove AxonOps, first run
   ansible.builtin.import_playbook: ../../../playbooks/disconnect_existing_cluster.yml

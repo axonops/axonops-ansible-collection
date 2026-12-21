@@ -13,7 +13,9 @@ All notable changes to this collection are documented here. The format is based 
   `playbooks/` folder connect a running Cassandra cluster that this collection did not
   install to AxonOps Cloud or self-hosted AxonOps. They install the AxonOps agent and Java
   agent with a listed set of changes, refuse a Java agent that does not match the running
-  Cassandra and Java, do not restart Cassandra while connecting, and undo the changes on
+  Cassandra and Java, and refuse a user, group, service or `cassandra-env.sh` folder that
+  the running Cassandra does not use. They check the group memberships and that the Java
+  agent loads once, do not restart Cassandra while connecting, and undo the changes on
   request. See `docs/existing-clusters.md`. The Molecule scenario
   `extensions/molecule/existing-cluster` tests them against the Apache Debian package, the
   Apache RPM and a tar file install.

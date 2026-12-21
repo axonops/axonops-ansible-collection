@@ -26,8 +26,14 @@ for dir in /proc/[0-9]*; do
   echo "pid=${dir#/proc/}"
   # Supplementary group ids of the process, as ps and /proc show them.
   echo "groups=$(sed -n 's/^Groups:[[:space:]]*//p' "$dir/status" | tr -s ' \t' ' ' | sed 's/ $//')"
-  echo "user=$(stat -c %U "$dir")"
-  echo "group=$(stat -c %G "$dir")"
+  # Effective user and group of the process. The owner of /proc/<pid> is root for a process
+  # that is not dumpable, so the ids come from the status file.
+  uid=$(awk '/^Uid:/ {print $3}' "$dir/status")
+  gid=$(awk '/^Gid:/ {print $3}' "$dir/status")
+  user=$(getent passwd "$uid" 2>/dev/null | cut -d: -f1)
+  group=$(getent group "$gid" 2>/dev/null | cut -d: -f1)
+  echo "user=${user:-$uid}"
+  echo "group=${group:-$gid}"
   echo "version=$(printf '%s\n' "$classpath" | sed -n 's|^.*/apache-cassandra-\([0-9][0-9.]*[0-9]\)\.jar$|\1|p' | head -n 1)"
   echo "java=$java_version"
   home=$(printf '%s\n' "$classpath" | sed -n 's|/lib/apache-cassandra-[0-9.]*\.jar$||p' | head -n 1)

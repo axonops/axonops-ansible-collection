@@ -27,6 +27,22 @@
   tasks:
     - name: Restart this node
       block:
+        - name: Look for cassandra-env.sh
+          ansible.builtin.stat:
+            path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
+          register: _startup_file
+          when: axon_agent_cassandra_config_directory | default('', true) | length > 0
+
+        - name: Check that cassandra-env.sh exists
+          ansible.builtin.assert:
+            that: _startup_file.stat.exists
+            fail_msg: >-
+              {{ axon_agent_cassandra_config_directory }}/cassandra-env.sh was not found on
+              {{ inventory_hostname }}, so nothing was restarted. Set
+              axon_agent_cassandra_config_directory to the folder that inspect_cluster prints.
+            quiet: true
+          when: _startup_file.stat is defined
+
         - name: Create a file for the JMX login
           ansible.builtin.tempfile:
             prefix: nodetool-
@@ -108,60 +124,50 @@
         - name: Check the Java agent and the groups of the running processes
           when: not ansible_check_mode and axon_agent_cassandra_config_directory | default('', true) | length > 0
           block:
-            - name: Look for the Java agent line in cassandra-env.sh
+            - name: Read the restarted Cassandra process
+              ansible.builtin.include_tasks: tasks/read_cassandra.yml
+
+            - name: Count the lines that load the Java agent in the cassandra-env.sh that Cassandra uses
               ansible.builtin.command:
-                argv: [grep, -c, '^\. /usr/share/axonops/axonops-jvm\.options', "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"]
+                argv: [grep, -cE, '^[^#]*(-javaagent:/usr/share/axonops/|\. /usr/share/axonops/axonops-jvm\.options)', "{{ _cassandra.config_real }}/cassandra-env.sh"]
               register: _agent_line
               changed_when: false
               failed_when: _agent_line.rc > 1
-
-            - name: Read the restarted Cassandra process
-              ansible.builtin.include_tasks: tasks/read_cassandra.yml
 
             - name: Check that the Java agent is attached exactly when cassandra-env.sh loads it
               ansible.builtin.assert:
                 that: _cassandra.agents == (1 if _agent_line.stdout | int > 0 else 0)
                 fail_msg: >-
                   Cassandra on {{ inventory_hostname }} (process {{ _cassandra.pid | default('none') }}) runs
-                  {{ _cassandra.agents }} AxonOps Java agent(s), but cassandra-env.sh
+                  {{ _cassandra.agents }} AxonOps Java agent(s), but {{ _cassandra.config_real }}/cassandra-env.sh
                   {{ 'loads' if _agent_line.stdout | int > 0 else 'does not load' }} the agent.
                 quiet: true
 
-            - name: Find the AxonOps agent process
-              ansible.builtin.command:
-                argv: [systemctl, show, --property=MainPID, --value, axon-agent]
-              register: _agent_pid
-              changed_when: false
+            - name: Check the groups
               when: _cassandra.agents > 0
+              block:
+                - name: Read the groups of the running axon-agent
+                  ansible.builtin.include_tasks: tasks/read_agent_groups.yml
 
-            - name: Read the groups of the AxonOps agent process
-              ansible.builtin.slurp:
-                src: "/proc/{{ _agent_pid.stdout | trim }}/status"
-              register: _agent_status
-              when: _cassandra.agents > 0 and _agent_pid.stdout | trim not in ['', '0']
+                - name: Read the group ids
+                  ansible.builtin.getent:
+                    database: group
 
-            - name: Read the group ids
-              ansible.builtin.getent:
-                database: group
-              when: _cassandra.agents > 0
-
-            - name: Check that Cassandra and the AxonOps agent can read each other's files
-              ansible.builtin.assert:
-                that:
-                  - _agent_status.content is defined
-                  - ansible_facts.getent_group.axonops is defined
-                  - ansible_facts.getent_group.axonops[1] in _cassandra.groups.split()
-                  - ansible_facts.getent_group[_cassandra.group][1] in _agent_groups
-                fail_msg: >-
-                  On {{ inventory_hostname }}, Cassandra (process {{ _cassandra.pid }}) must have the
-                  axonops group and the running axon-agent must have the {{ _cassandra.group }} group.
-                  Cassandra has group ids {{ _cassandra.groups }}; axon-agent has
-                  {{ _agent_groups | join(' ') if _agent_status.content is defined else 'no process' }}.
-                  Run connect_existing_cluster, then restart axon-agent and this node.
-                quiet: true
-              vars:
-                _agent_groups: "{{ ((_agent_status.content | b64decode | regex_search('(?m)^Groups:(.*)$', '\\1') | first) | default('')).split() if _agent_status.content is defined else [] }}"
-              when: _cassandra.agents > 0
+                - name: Check that Cassandra and the AxonOps agent can read each other's files
+                  ansible.builtin.assert:
+                    that:
+                      - _agent_running | bool
+                      - "'axonops' in ansible_facts.getent_group"
+                      - _cassandra.group in ansible_facts.getent_group
+                      - ansible_facts.getent_group.axonops[1] in _cassandra.groups.split()
+                      - ansible_facts.getent_group[_cassandra.group][1] in _agent_groups
+                    fail_msg: >-
+                      On {{ inventory_hostname }}, Cassandra (process {{ _cassandra.pid }}) must have the
+                      axonops group and the running axon-agent must have the {{ _cassandra.group }} group.
+                      Cassandra has group ids {{ _cassandra.groups }}; axon-agent has
+                      {{ (_agent_groups | join(' ')) if _agent_running | bool else 'no process' }}.
+                      Run connect_existing_cluster, then restart this node.
+                    quiet: true
       always:
         - name: Delete the file with the JMX login
           ansible.builtin.file:
