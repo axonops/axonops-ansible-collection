@@ -29,12 +29,13 @@ Before you can run the playbook, you'll need to define the following variables. 
 |-------------|-----------------------------------|-------------|
 | org         | AXONOPS_ORG                       | Organization name in AxonOps |
 | cluster     | AXONOPS_CLUSTER                   | Cluster name to configure alerts for |
-| auth_token  | AXONOPS_TOKEN                     | API authentication token for AxonOps |
+| auth_token  | AXONOPS_TOKEN                     | API token for AxonOps Cloud |
+| api_token   | AXONOPS_API_TOKEN                 | API token for a self-hosted AxonOps server |
 | base_url    | AXONOPS_URL                       | AxonOps server URL (self-hosted deployments) |
 | cluster_type| AXONOPS_CLUSTER_TYPE              | Cluster type, e.g. `cassandra` (default), `kafka` |
 | username    | AXONOPS_USERNAME                  | Username for AxonOps API authentication (if not using token) |
 | password    | AXONOPS_PASSWORD                  | Password for AxonOps API authentication (if not using token) |
-| enable_logging | (Ansible variable only)        | Optional flag to enable logging of API responses and errors (default: false) |
+| enable_logging | (Ansible variable only)        | Optional flag to show the result of each task, including API errors (default: false). Secrets stay hidden |
 | use_saml    | AXONOPS_USE_SAML                  | Optional flag to indicate if SAML authentication should be used (default: false) |
 
 

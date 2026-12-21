@@ -11,6 +11,7 @@
     axonops_teams_integrations: "{{ axonops_teams_integrations + (lookup('file', item) | from_yaml).axonops_teams_integrations }}"
   with_fileglob:
     - "config/{{ org }}/teams_integrations.yml"
+  no_log: true
 
 - name: Load cluster-specific Teams integration rules
   tags: always
@@ -18,6 +19,7 @@
     axonops_teams_integrations: "{{ axonops_teams_integrations + (lookup('file', item) | from_yaml).axonops_teams_integrations }}"
   with_fileglob:
     - "config/{{ org }}/{{ cluster }}/teams_integrations.yml"
+  no_log: true
 
 - name: "Install Teams integrations {{ org }}/{{ cluster }}"
   axonops.axonops.teams_integration:
@@ -35,10 +37,14 @@
     override_saas: "{{ override_saas | default(omit) }}"
     use_saml: "{{ use_saml | default(omit) }}"
     validate_certs: "{{ validate_certs | default(omit) }}"
-  loop: "{{ axonops_teams_integrations }}"
+  vars:
+    teams_item: "{{ axonops_teams_integrations[teams_index] }}"
+  # Ansible prints the loop item, so loop over positions instead of items that hold secrets.
+  loop: "{{ range(axonops_teams_integrations | length) | list }}"
   no_log: "{{ false if enable_logging is defined and enable_logging else true }}"
   loop_control:
-    loop_var: teams_item
+    loop_var: teams_index
+    label: "{{ teams_item.name }}"
   tags:
     - axonops_teams_integrations
     - teams_integrations

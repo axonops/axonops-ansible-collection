@@ -37,6 +37,16 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **Modules and the `configurations` role no longer print secrets** (#211): a failed API
+  request put the request headers and data in the error message, which exposed the API token,
+  the login password and integration secrets. Errors now show the method and URL with the
+  server's response or the connection error. On a 401 or 403 they also name the credential
+  that was used and its environment variable, but never the value. The secret arguments of
+  the integration, `backup` and `commitlog_archive` modules have `no_log`, and stored secrets
+  are masked in the diff. The role printed the secrets in its `config/` files with `-v` or
+  `enable_logging: true`, and now hides them. Replace every token, password or webhook URL
+  that appeared in output that was shared or stored, for example in CI logs.
+
 - **`agent` role added the agent twice on method switch** (#148): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to
