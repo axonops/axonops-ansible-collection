@@ -1,0 +1,49 @@
+---
+name: Unit Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'plugins/**'
+      - 'roles/configurations/**'
+      - 'tests/unit/**'
+      - '.github/workflows/unit-tests.yml'
+  pull_request:
+    paths:
+      - 'plugins/**'
+      - 'roles/configurations/**'
+      - 'tests/unit/**'
+      - '.github/workflows/unit-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Unit Tests (ansible-core${{ matrix.ansible }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Recent versions mask some secrets themselves, so test an older one too.
+        include:
+          - ansible: '==2.17.*'
+            python: '3.12'
+          - ansible: '>=2.21'
+            python: '3.13'
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '${{ matrix.python }}'
+
+      - name: Install test dependencies.
+        run: pip3 install -r tests/unit/requirements.txt 'ansible-core${{ matrix.ansible }}'
+
+      - name: Run the unit tests.
+        run: python -m pytest tests/unit -v

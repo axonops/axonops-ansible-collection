@@ -70,13 +70,13 @@ RETURN = r'''
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.axonops.axonops.plugins.module_utils.axonops_utils import make_module_args, \
-    dicts_are_different, get_axonops_instance
+    dicts_are_different, diff_without_secrets, get_axonops_instance
 
 
 def run_module():
     module_args = make_module_args({
         'name': {'type': 'str', 'required': True},
-        'webhook_url': {'type': 'str'},
+        'webhook_url': {'type': 'str', 'no_log': True},
         'channel': {'type': 'str', 'required': False, 'default': ''},
         'present': {'type': 'bool', 'default': True},
         'axonops_url': {'type': 'str', 'required': False, 'default': ''},
@@ -143,7 +143,7 @@ def run_module():
     else:
         changed = dicts_are_different(new_data, old_data)
     result['changed'] = changed
-    result['diff'] = {'before': old_data, 'after': new_data}
+    result['diff'] = diff_without_secrets(old_data, new_data)
 
     # Exit if in check mode or no changes
     if module.check_mode or not changed:

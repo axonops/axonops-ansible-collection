@@ -1,0 +1,58 @@
+---
+- name: Check if axonops user exists and get groups
+  ansible.builtin.getent:
+    database: group
+  register: group_info
+
+- name: Get axonops user info
+  ansible.builtin.getent:
+    database: passwd
+    key: axonops
+  register: user_info
+  failed_when: false
+
+- name: Populate service facts
+  tags: service,always
+  ansible.builtin.service_facts:
+
+- name: Stop axon-agent if axonops user doesn't belong to cassandra group
+  ansible.builtin.systemd:
+    name: axon-agent
+    state: stopped
+  register: stop_service
+  failed_when:
+    - stop_service.failed == true
+    - '"Could not find the requested service" not in stop_service.msg'
+  when:
+    - ansible_facts.services['axon-agent.service'] is defined
+    - ansible_facts.services['axon-agent.service'].status | default('not-found') != 'not-found'
+    - user_info.ansible_facts.getent_passwd.axonops is defined
+    # getent lists the members of a group by name, separated by commas.
+    # The home folder cannot be changed either while the agent runs.
+    - >-
+      'axonops' not in (group_info.ansible_facts.getent_group.cassandra | default(['', '', '']))[2].split(',')
+      or user_info.ansible_facts.getent_passwd.axonops[4] != '/home/axonops'
+
+- name: AxonOps user
+  ansible.builtin.user:
+    name: axonops
+    groups: cassandra
+    append: true
+    shell: /bin/bash
+    home: /home/axonops
+
+- name: Add axonops to cassandra
+  ansible.builtin.user:
+    name: cassandra
+    groups: axonops
+    append: true
+
+- name: Start axon-agent
+  ansible.builtin.systemd:
+    name: axon-agent
+    state: started
+  when:
+    - ansible_facts.services['axon-agent.service'] is defined
+    - ansible_facts.services['axon-agent.service'].status | default('not-found') != 'not-found'
+
+# code: language=ansible
