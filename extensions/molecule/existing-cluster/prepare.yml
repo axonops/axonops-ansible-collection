@@ -1,0 +1,146 @@
+---
+# Installs Cassandra without this collection, the way an existing cluster may have been built.
+- name: Install Cassandra without this collection
+  hosts: all
+  become: true
+  vars:
+    heap: |
+      MAX_HEAP_SIZE=512M
+      HEAP_NEWSIZE=128M
+  tasks:
+    # The Java packages fail to install on slim images without this folder.
+    - name: Create the folder for manual pages
+      ansible.builtin.file:
+        path: /usr/share/man/man1
+        state: directory
+        mode: "0755"
+
+    - name: Install the Apache Cassandra 5.0 package
+      when: install_method == 'deb'
+      block:
+        - name: Install Java and the tools to add a package source
+          ansible.builtin.apt:
+            name: [openjdk-17-jre-headless, curl, gnupg]
+            update_cache: true
+
+        - name: Add the Apache Cassandra package source
+          ansible.builtin.shell: |
+            set -e
+            mkdir -p /etc/apt/keyrings
+            curl -fsS https://downloads.apache.org/cassandra/KEYS -o /etc/apt/keyrings/apache-cassandra.asc
+            echo "deb [signed-by=/etc/apt/keyrings/apache-cassandra.asc] https://debian.cassandra.apache.org 50x main" > /etc/apt/sources.list.d/cassandra.list
+          args:
+            creates: /etc/apt/sources.list.d/cassandra.list
+
+        - name: Set a small heap
+          ansible.builtin.copy:
+            dest: /etc/default/cassandra
+            content: "{{ heap }}export MAX_HEAP_SIZE HEAP_NEWSIZE\n"
+            mode: "0644"
+
+        - name: Install Cassandra
+          ansible.builtin.apt:
+            name: cassandra
+            update_cache: true
+
+    - name: Install the Apache Cassandra 5.0 RPM
+      when: install_method == 'rpm'
+      block:
+        - name: Add the Apache Cassandra package source
+          ansible.builtin.yum_repository:
+            name: cassandra
+            description: Apache Cassandra
+            baseurl: https://redhat.cassandra.apache.org/50x/
+            gpgcheck: true
+            repo_gpgcheck: true
+            gpgkey: https://downloads.apache.org/cassandra/KEYS
+
+        - name: Install Java and Cassandra
+          ansible.builtin.dnf:
+            name: [java-17-openjdk-headless, cassandra]
+
+        - name: Set a small heap
+          ansible.builtin.lineinfile:
+            path: /etc/cassandra/conf/cassandra-env.sh
+            line: "{{ item }}"
+            insertbefore: BOF
+          loop: "{{ heap.splitlines() }}"
+
+    - name: Install Cassandra 4.0 from the tar file, with its own user, folder and JMX password
+      when: install_method == 'tar'
+      block:
+        - name: Install Java
+          ansible.builtin.apt:
+            name: [openjdk-11-jre-headless, curl, gnupg]
+            update_cache: true
+
+        - name: Add the user
+          ansible.builtin.user:
+            name: dbuser
+            system: true
+            home: /srv/cass
+            create_home: false
+
+        - name: Unpack the newest Cassandra 4.0
+          ansible.builtin.shell: |
+            set -e
+            V=$(curl -fsS https://downloads.apache.org/cassandra/ | grep -o '4\.0\.[0-9]*' | sort -V | tail -1)
+            mkdir -p /srv/cass
+            curl -fsS https://downloads.apache.org/cassandra/$V/apache-cassandra-$V-bin.tar.gz | tar xz -C /srv/cass --strip-components=1
+            chown -R dbuser /srv/cass
+          args:
+            creates: /srv/cass/bin/cassandra
+
+        - name: Set a small heap
+          ansible.builtin.blockinfile:
+            path: /srv/cass/conf/cassandra-env.sh
+            block: "{{ heap }}"
+            insertbefore: BOF
+            marker: "# {mark} heap for the test"
+
+        # At the end, after the local JMX settings that turn authentication off.
+        - name: Require a JMX password
+          ansible.builtin.lineinfile:
+            path: /srv/cass/conf/cassandra-env.sh
+            line: JVM_OPTS="$JVM_OPTS -Dcom.sun.management.jmxremote.authenticate=true -Dcom.sun.management.jmxremote.password.file=/srv/cass/jmx.pw"
+
+        - name: Write the JMX password file
+          ansible.builtin.copy:
+            dest: /srv/cass/jmx.pw
+            content: "monitor molecule-secret\n"
+            owner: dbuser
+            mode: "0600"
+
+        - name: Add the service
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/mydb.service
+            content: |
+              [Unit]
+              Description=Database
+              [Service]
+              User=dbuser
+              ExecStart=/srv/cass/bin/cassandra -f
+              [Install]
+              WantedBy=multi-user.target
+            mode: "0644"
+
+    - name: Start Cassandra
+      ansible.builtin.systemd_service:
+        name: "{{ 'mydb' if install_method == 'tar' else 'cassandra' }}"
+        state: restarted
+        daemon_reload: true
+
+    - name: Wait until Cassandra is up
+      ansible.builtin.command:
+        argv: "{{ (['/srv/cass/bin/nodetool', '-u', 'monitor', '-pw', 'molecule-secret'] if install_method == 'tar' else ['nodetool']) + ['status'] }}"
+      register: ring
+      until: ring.rc == 0 and ring.stdout is search('(?m)^UN ')
+      retries: 30
+      delay: 10
+      changed_when: false
+
+    - name: Record the state of the server before AxonOps
+      ansible.builtin.script:
+        cmd: files/snapshot.py /root/before.json
+        executable: python3
+      changed_when: false

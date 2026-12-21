@@ -1,0 +1,60 @@
+---
+name: Existing Cluster Playbooks Molecule
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'playbooks/**'
+      - 'roles/agent/**'
+      - 'extensions/molecule/existing-cluster/**'
+      - '.github/workflows/existing-cluster-molecule.yml'
+  pull_request:
+    paths:
+      - 'playbooks/**'
+      - 'roles/agent/**'
+      - 'extensions/molecule/existing-cluster/**'
+      - '.github/workflows/existing-cluster-molecule.yml'
+
+jobs:
+  molecule:
+    name: Molecule existing cluster
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Cassandra comes from the Apache packages or the tar file, not from this collection.
+        # debian13 and rockylinux10 are left out: their own repositories have no Java 11 or 17,
+        # which Cassandra 4.0 and 5.0 need.
+        distro:
+          - debian12      # Apache Debian package 5.0
+          - ubuntu2404    # Apache Debian package 5.0
+          - ubuntu2604    # Apache Debian package 5.0
+          - rockylinux9   # Apache RPM 5.0
+          - ubuntu2204    # tar file 4.0, own user, service name, folder and JMX password
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+        with:
+          path: ansible_collections/axonops/axonops
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install test dependencies.
+        run: pip3 install ansible molecule molecule-plugins[docker] docker
+        working-directory: .
+
+      - name: Run Molecule test
+        run: molecule -v test -s existing-cluster
+        working-directory: ansible_collections/axonops/axonops/extensions
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: existing-${{ matrix.distro }}
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}

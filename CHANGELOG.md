@@ -8,6 +8,14 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Added
 
+- **Playbooks for existing Cassandra clusters**: `inspect_cluster`, `connect_existing_cluster`,
+  `rolling_restart` and `disconnect_existing_cluster` in the new `playbooks/` folder connect a
+  running Cassandra cluster that this collection did not install to AxonOps Cloud or
+  self-hosted AxonOps. They install only the AxonOps agent and Java agent, do not restart
+  Cassandra while connecting, and undo the changes on request. See
+  `docs/existing-clusters.md`. The Molecule scenario `extensions/molecule/existing-cluster`
+  tests them against the Apache Debian package, the Apache RPM and a tar file install.
+
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
   key URL. `agent`, `dash` and `cqlai` now read `axonops_debian_repository`, as `server`
@@ -23,6 +31,10 @@ All notable changes to this collection are documented here. The format is based 
   `cluster_type` parameter of the `AxonOps` client instead of an actual cluster type.
 
 ### Changed
+
+- **`examples/cassandra-rolling-start.yml`** now runs the new `rolling_restart` playbook: it
+  drains each node, restarts it, waits until every node is up, and stops if a node is already
+  down. The `state` variable is gone.
 
 - **Cassandra agent loaded via `axonops-jvm.options`** (ASB-4712): the `cassandra` role
   `cassandra-env.sh` templates (3.11.x, 4.1.x, 5.0.x) now source

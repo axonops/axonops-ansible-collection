@@ -1,0 +1,138 @@
+---
+- name: Inspect the cluster
+  ansible.builtin.import_playbook: ../../../playbooks/inspect_cluster.yml
+
+- name: Check what connecting changed
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  vars:
+    common_files:
+      - /etc/passwd*
+      - /etc/group*
+      - /etc/shadow*
+      - /etc/gshadow*
+      - /etc/subuid*
+      - /etc/subgid*
+      - /etc/ld.so.cache
+      - /etc/apt/sources.list
+      - /etc/apt/trusted.gpg.d/debian-*
+      - /usr/share/keyrings/debian-*
+      - /var/lib/axonops/*
+      - /var/log/axonops/*
+    left_packages: [apt-transport-https, debian-archive-keyring]
+  tasks:
+    - name: Set the inventory values
+      ansible.builtin.include_tasks: settings.yml
+
+    - name: Record the state after connecting
+      ansible.builtin.script:
+        cmd: files/snapshot.py /root/connected.json
+        executable: python3
+      changed_when: false
+
+    - name: Write the list of allowed changes
+      ansible.builtin.copy:
+        dest: /root/allowed-connect.json
+        mode: "0600"
+        content: "{{ allowed | to_json }}"
+      vars:
+        allowed:
+          packages: "{{ ['axon-agent', 'axon-cassandra*'] + left_packages }}"
+          users: [axonops]
+          groups: "{{ ['axonops', 'cassandra', 'dbuser'] }}"
+          files: "{{ common_files + ['/etc/axonops/*', '/etc/sudoers.d/axonops', '/etc/apt/sources.list.d/packages_axonops_com_apt.list',
+                     '/usr/share/keyrings/axonops-archive-keyring.gpg', '/etc/yum.repos.d/axonops-yum-noarch.repo', '/usr/share/axonops/*',
+                     '/usr/lib/systemd/system/axon-agent.service', '/etc/systemd/system/*.wants/axon-agent.service', '*/cassandra-env.sh'] }}"
+
+    - name: Compare with the state before
+      ansible.builtin.script:
+        cmd: files/compare.py /root/before.json /root/connected.json /root/allowed-connect.json
+        executable: python3
+      changed_when: false
+
+    - name: Read both states
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: [/root/before.json, /root/connected.json]
+      register: states
+
+    - name: Check that Cassandra was not restarted and that only one line was added to cassandra-env.sh
+      ansible.builtin.assert:
+        that:
+          - before.cassandra.started == connected.cassandra.started
+          - connected.cassandra.agents == 0
+          - changed_env | length == 1
+      vars:
+        before: "{{ states.results[0].content | b64decode | from_json }}"
+        connected: "{{ states.results[1].content | b64decode | from_json }}"
+        changed_env: "{{ connected.files | dict2items | selectattr('key', 'match', '.*/cassandra-env.sh$') | rejectattr('value', 'in', before.files.values() | list) | list }}"
+
+- name: Restart Cassandra to load the Java agent
+  ansible.builtin.import_playbook: ../../../playbooks/rolling_restart.yml
+
+- name: Check that the Java agent runs
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the running Cassandra process
+      ansible.builtin.script:
+        cmd: ../../../playbooks/files/inspect_cassandra.sh
+      register: process
+      changed_when: false
+
+    - name: Check that Cassandra loaded the Java agent and can read the agent files
+      ansible.builtin.assert:
+        that: "'agents=1' in process.stdout_lines"
+
+    - name: Check that the AxonOps agent runs
+      ansible.builtin.command:
+        argv: [systemctl, is-active, axon-agent]
+      changed_when: false
+
+- name: Remove AxonOps, first run
+  ansible.builtin.import_playbook: ../../../playbooks/disconnect_existing_cluster.yml
+
+- name: Check that the agent is still installed while Cassandra runs it
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Look for the Java agent
+      ansible.builtin.stat:
+        path: /usr/share/axonops/axonops-jvm.options
+      register: options
+      failed_when: not options.stat.exists
+
+- name: Restart Cassandra without the Java agent
+  ansible.builtin.import_playbook: ../../../playbooks/rolling_restart.yml
+
+- name: Remove AxonOps, second run
+  ansible.builtin.import_playbook: ../../../playbooks/disconnect_existing_cluster.yml
+
+- name: Check that the server is as before
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  vars:
+    common_files: [/etc/passwd-, /etc/group-, /etc/shadow-, /etc/gshadow-, /etc/subuid-, /etc/subgid-, /etc/ld.so.cache, /etc/apt/sources.list,
+                   /etc/apt/trusted.gpg.d/debian-*, /usr/share/keyrings/debian-*, /var/lib/axonops/*, /var/log/axonops/*]
+  tasks:
+    - name: Record the state after removing AxonOps
+      ansible.builtin.script:
+        cmd: files/snapshot.py /root/removed.json
+        executable: python3
+      changed_when: false
+
+    - name: Write the list of allowed changes
+      ansible.builtin.copy:
+        dest: /root/allowed-removed.json
+        mode: "0600"
+        content: "{{ {'packages': ['apt-transport-https', 'debian-archive-keyring'], 'files': common_files} | to_json }}"
+
+    - name: Compare with the state before
+      ansible.builtin.script:
+        cmd: files/compare.py /root/before.json /root/removed.json /root/allowed-removed.json
+        executable: python3
+      changed_when: false
