@@ -75,7 +75,7 @@
           fi
 
           JVM_OPTS="$JVM_OPTS $JVM_EXTRA_OPTS"
-          # Pre-existing OLD-method AxonOps line (ASB-4712): switching to the
+          # Pre-existing OLD-method AxonOps line: switching to the
           # options-file method must replace this, not append a second line.
           JVM_OPTS="$JVM_OPTS -javaagent:/usr/share/axonops/axon-cassandra5.0-agent-jdk17.jar=/etc/axonops/axon-agent.yml"
   roles:
@@ -93,7 +93,7 @@
       register: _cass_env_out
       changed_when: false
 
-    - name: Assert exactly one AxonOps agent line and it is the options file (ASB-4712)
+    - name: Assert exactly one AxonOps agent line and it is the options file
       ansible.builtin.assert:
         that:
           - _cass_env_out.stdout_lines | select('search', 'axonops') | list | length == 1
