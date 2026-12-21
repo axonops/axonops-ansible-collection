@@ -11,6 +11,7 @@
     axonops_slack_integrations: "{{ axonops_slack_integrations + (lookup('file', item) | from_yaml).axonops_slack_integrations }}"
   with_fileglob:
     - "config/{{ org }}/slack_integrations.yml"
+  no_log: true
 
 - name: Load cluster-specific Slack integration rules
   tags: always
@@ -18,6 +19,7 @@
     axonops_slack_integrations: "{{ axonops_slack_integrations + (lookup('file', item) | from_yaml).axonops_slack_integrations }}"
   with_fileglob:
     - "config/{{ org }}/{{ cluster }}/slack_integrations.yml"
+  no_log: true
 
 - name: "Install Slack integrations {{ org }}/{{ cluster }}"
   axonops.axonops.slack_integration:
@@ -36,10 +38,14 @@
     override_saas: "{{ override_saas | default(omit) }}"
     use_saml: "{{ use_saml | default(omit) }}"
     validate_certs: "{{ validate_certs | default(omit) }}"
-  loop: "{{ axonops_slack_integrations }}"
+  vars:
+    slack_item: "{{ axonops_slack_integrations[slack_index] }}"
+  # Ansible prints the loop item, so loop over positions instead of items that hold secrets.
+  loop: "{{ range(axonops_slack_integrations | length) | list }}"
   no_log: "{{ false if enable_logging is defined and enable_logging else true }}"
   loop_control:
-    loop_var: slack_item
+    loop_var: slack_index
+    label: "{{ slack_item.name }}"
   tags:
     - axonops_slack_integrations
     - slack_integrations
