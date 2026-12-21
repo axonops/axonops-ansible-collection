@@ -52,6 +52,11 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **`preflight` memory check was reversed** (#206): it warned on hosts with 8 GB or more and
+  said nothing on hosts with less. It now warns below `preflight_min_memory_mb`, which is
+  `7500` by default, so that a server sold as 8 GB passes. The message has the detected and
+  the recommended amount. The check still never fails a play.
+
 - **The nginx proxy of the `dash` role could not be installed, and its TLS settings were
   outdated** (#222): with `ssl_create: true`, the role installed packages that Debian, Ubuntu
   and Rocky Linux do not have. The proxy now allows TLS 1.2 and 1.3 instead of TLS 1.1 and
