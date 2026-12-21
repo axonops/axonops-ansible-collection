@@ -1,5 +1,8 @@
 [Back to the course](../README.md) | Previous: [6. Three-node cluster](../06-three-node-cluster/) | Next: [8. AxonOps server](../08-axonops-server/)
 
+> [!NOTE]
+> On a course for an existing cluster, go back to the course page for [AxonOps Cloud](../existing-cluster/cloud.md) or [self-hosted AxonOps](../existing-cluster/self-hosted.md) at the end of this lesson. The Cloud course replaces the example values later. The self-hosted course keeps them.
+
 # 7. Store secrets
 
 Put passwords in an encrypted file, so that the project can be shared or stored in Git.

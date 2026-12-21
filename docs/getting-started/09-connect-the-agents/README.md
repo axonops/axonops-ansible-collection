@@ -17,7 +17,6 @@ Install the AxonOps agent on the Cassandra servers and see the cluster in the da
 | [`inventory/group_vars/cassandra.yml`](inventory/group_vars/cassandra.yml) | Adds the agent settings |
 | [`playbooks/cassandra.yml`](playbooks/cassandra.yml) | Adds the `agent` role |
 | [`playbooks/restart-cassandra.yml`](playbooks/restart-cassandra.yml) | Restarts one node at a time |
-| [`playbooks/existing-cluster-agent.yml`](playbooks/existing-cluster-agent.yml) | Only for clusters that were not built in this course |
 
 ## The two parts of the agent
 
@@ -140,6 +139,8 @@ The first two tasks stop the run before anything is restarted: one if a node is 
 ansible-playbook playbooks/restart-cassandra.yml
 ```
 
+This playbook fits the cluster from this course: the `nodetool` path, the service name and the `node_ip` setting are the ones used here. The collection also has a ready-made playbook for any cluster, `axonops.axonops.rolling_restart`, which takes the `nodetool` path and the service name as settings, does not need `node_ip`, and also works when JMX needs a login. The [courses for an existing cluster](../README.md#choose-a-course) use it.
+
 ## If something goes wrong
 
 | Symptom | Cause |
@@ -151,30 +152,7 @@ ansible-playbook playbooks/restart-cassandra.yml
 
 ## Using an existing Cassandra cluster instead
 
-This section replaces the rest of the lesson for servers that already run Cassandra.
-
-> [!WARNING]
-> Do not run `playbooks/cassandra.yml` from this course against an existing cluster. It would install and configure Cassandra again.
-
-1. List the existing servers in the `cassandra` group of the inventory. Set `node_ip` to the address on which each server accepts client connections, which is `rpc_address` in `cassandra.yaml`. If that is `0.0.0.0`, use any address of the server.
-2. Create `inventory/group_vars/cassandra.yml` with only the agent settings from the start of this lesson. Set `axon_java_agent` to match the running Cassandra and Java versions.
-3. Add two more settings. They name the folder that holds `cassandra-env.sh`, and the line that the role adds to that file to load the Java agent:
-
-   ```yaml
-   axon_agent_cassandra_config_directory: /etc/cassandra
-   axon_agent_cassandra_config: ". /usr/share/axonops/axonops-jvm.options"
-   ```
-
-   The folder is usually `/etc/cassandra` for Debian packages, `/etc/cassandra/conf` for Red Hat packages and `/opt/cassandra/conf` for installations by this collection.
-4. Copy [`playbooks/existing-cluster-agent.yml`](playbooks/existing-cluster-agent.yml) into the project. It expects Cassandra to run as the user `cassandra`.
-5. Run it on one server first, then on all of them:
-
-   ```bash
-   ansible-playbook playbooks/existing-cluster-agent.yml --limit cass-01
-   ansible-playbook playbooks/existing-cluster-agent.yml
-   ```
-
-6. Set `nodetool` in `playbooks/restart-cassandra.yml` to the path that `which nodetool` prints on a server, then run that playbook. The playbook from step 4 does not restart Cassandra, and Cassandra loads the Java agent only at a restart.
+Clusters that were not built in this course have their own courses, which add the agents and change nothing else: [AxonOps Cloud](../existing-cluster/cloud.md) or [self-hosted AxonOps](../existing-cluster/self-hosted.md).
 
 ## Where to go next
 

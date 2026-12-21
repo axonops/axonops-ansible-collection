@@ -1,5 +1,8 @@
 [Back to the course](../README.md) | Previous: [2. Connect to a server](../02-connect-to-a-server/) | Next: [4. Single-node Cassandra](../04-single-node-cassandra/)
 
+> [!NOTE]
+> On a course for an existing cluster, stop before "Use a role" and go back to the course page for [AxonOps Cloud](../existing-cluster/cloud.md) or [self-hosted AxonOps](../existing-cluster/self-hosted.md).
+
 # 3. Install the collection
 
 Download the AxonOps collection from Ansible Galaxy, then use two of its roles to check and prepare the server.

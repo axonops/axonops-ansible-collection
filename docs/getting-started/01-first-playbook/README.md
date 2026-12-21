@@ -1,5 +1,8 @@
 [Back to the course](../README.md) | Next: [2. Connect to a server](../02-connect-to-a-server/)
 
+> [!NOTE]
+> On a course for an existing cluster, go back to the course page for [AxonOps Cloud](../existing-cluster/cloud.md) or [self-hosted AxonOps](../existing-cluster/self-hosted.md) at the end of this lesson.
+
 # 1. First playbook
 
 Install Ansible and run a playbook on the control node itself. No servers are involved yet.

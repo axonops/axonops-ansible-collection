@@ -10,7 +10,9 @@ All notable changes to this collection are documented here. The format is based 
 
 - **Getting started course**: `docs/getting-started/` has nine lessons that take a reader with no Ansible
   experience from installing Ansible to a three-node Cassandra cluster monitored by a self-hosted AxonOps
-  server. Each lesson has its own runnable project files.
+  server. Each lesson has its own runnable project files. Two more courses,
+  `docs/getting-started/existing-cluster/`, connect a running cluster to AxonOps Cloud or to
+  a self-hosted AxonOps server with the existing cluster playbooks, and change nothing else.
 - **Keystore types for Cassandra 5.0 in the `cassandra` role** (#219):
   `cassandra_ssl_internode_store_type` and `cassandra_ssl_client_store_type` can be `JKS` or
   `PKCS12`.

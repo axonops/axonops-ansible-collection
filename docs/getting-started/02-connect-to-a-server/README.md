@@ -1,5 +1,8 @@
 [Back to the course](../README.md) | Previous: [1. First playbook](../01-first-playbook/) | Next: [3. Install the collection](../03-install-the-collection/)
 
+> [!NOTE]
+> On a course for an existing cluster, use one of the Cassandra servers instead of a new one: this lesson only reads from it. Go back to the course page for [AxonOps Cloud](../existing-cluster/cloud.md) or [self-hosted AxonOps](../existing-cluster/self-hosted.md) at the end.
+
 # 2. Connect to a server
 
 List a server in an inventory and run commands on it through Ansible.
