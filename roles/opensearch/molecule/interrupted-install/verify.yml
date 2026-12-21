@@ -1,0 +1,77 @@
+---
+- name: Verify
+  hosts: all
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Look for the installed files
+      ansible.builtin.stat:
+        path: "/usr/share/opensearch/{{ item }}"
+      register: verify_files
+      loop: [bin/opensearch, config/opensearch.yml]
+
+    - name: OpenSearch is installed from an existing archive
+      ansible.builtin.assert:
+        that: verify_files.results | map(attribute='stat.exists') | list == [true, true]
+
+    - name: Create a folder with a configuration but no distribution
+      ansible.builtin.file:
+        path: /opt/broken/config
+        state: directory
+        mode: "0755"
+
+    - name: Mark a file that is part of the archive
+      ansible.builtin.lineinfile:
+        path: /usr/share/opensearch/config/log4j2.properties
+        line: "# changed by the operator"
+        insertafter: EOF
+
+    - name: Unsafe states are refused
+      ansible.builtin.include_tasks: tasks/refused.yml
+      loop:
+        - name: installed, but the configuration folder does not exist
+          conf_dir: /etc/wrong-folder
+          root: /usr/share/opensearch
+          version: "3.9.0"
+          message: /etc/wrong-folder does not exist
+        - name: configuration without a distribution
+          conf_dir: /opt/broken/config
+          root: /opt/broken
+          version: "3.9.0"
+          message: no OpenSearch core jar
+        - name: downgrade
+          conf_dir: /usr/share/opensearch/config
+          root: /usr/share/opensearch
+          version: "3.8.0"
+          message: Downgrades are not supported
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.name }}"
+
+    - name: Read the changed file
+      ansible.builtin.slurp:
+        src: /usr/share/opensearch/config/log4j2.properties
+      register: verify_log4j
+
+    - name: The archive was not extracted over the installation
+      ansible.builtin.assert:
+        that: "'# changed by the operator' in (verify_log4j.content | b64decode)"
+
+    - name: Remove the archive
+      ansible.builtin.file:
+        path: "{{ verify_archive }}"
+        state: absent
+
+    - name: Run the role again without the archive
+      ansible.builtin.include_role:
+        name: opensearch
+
+    - name: Look for the archive
+      ansible.builtin.stat:
+        path: "{{ verify_archive }}"
+        get_checksum: false
+      register: verify_archive_stat
+
+    - name: An installed version is not downloaded again
+      ansible.builtin.assert:
+        that: not verify_archive_stat.stat.exists

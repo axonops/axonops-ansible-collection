@@ -52,6 +52,12 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **`opensearch` role could not continue after an interrupted download** (#207): a first run
+  that stopped between the download and the extraction made every later run fail, because the
+  role installed only when the download changed something. It now looks at what is installed.
+  It also no longer downloads the archive again when the same version is installed and `/tmp`
+  was cleared.
+
 - **`preflight` memory check was reversed** (#206): it warned on hosts with 8 GB or more and
   said nothing on hosts with less. It now warns below `preflight_min_memory_mb`, which is
   `7500` by default, so that a server sold as 8 GB passes. The message has the detected and
