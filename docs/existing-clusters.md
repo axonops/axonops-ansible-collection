@@ -2,7 +2,9 @@
 
 Four playbooks connect a running Apache Cassandra cluster to AxonOps, Cloud or self-hosted,
 when this collection did not install that cluster. They install the AxonOps agent and the
-AxonOps Java agent and change nothing else. They do not install, tune or reconfigure Cassandra.
+AxonOps Java agent, and make only the changes listed in
+[What changes on each server](#what-changes-on-each-server). They do not install, tune or
+reconfigure Cassandra.
 
 | Playbook | What it does | Changes the servers |
 |----------|--------------|---------------------|
@@ -20,8 +22,9 @@ cluster that the playbooks reject, contact [AxonOps support](https://axonops.com
 
 - The AxonOps package source: `/etc/apt/sources.list.d/packages_axonops_com_apt.list` and
   `/usr/share/keyrings/axonops-archive-keyring.gpg` on Debian and Ubuntu (the downloaded key
-  also stays in `/tmp/axonops-repo-signing-key.gpg`),
-  `/etc/yum.repos.d/axonops-yum-noarch.repo` on RHEL and Rocky Linux.
+  also stays in `/tmp/axonops-repo-signing-key.gpg` until removal),
+  `/etc/yum.repos.d/axonops-yum-noarch.repo` on Rocky Linux. Rocky Linux 9 is tested; RHEL uses
+  the same steps but is not tested.
 - The packages `axon-agent` and the Java agent for the Cassandra and Java versions, for example
   `axon-cassandra5.0-agent-jdk17`. On Debian and Ubuntu, `gnupg`, `apt-transport-https` and
   `debian-archive-keyring` are also installed when they are missing.
@@ -40,6 +43,9 @@ cluster that the playbooks reject, contact [AxonOps support](https://axonops.com
   ```
 
 - The `axon-agent` service, enabled and started.
+- Only when `axon_agent_needrestart_exclude` is set, on Debian and Ubuntu:
+  `/etc/needrestart/conf.d/axonops.conf`, which keeps `needrestart` from restarting the services
+  listed there. By default the agent role deletes this file if it exists.
 
 On Debian and Ubuntu, Ansible rewrites comment lines in `/etc/apt/sources.list` when it adds the
 package source (for example `## text` becomes `# # text`). The package sources in that file do
@@ -64,24 +70,39 @@ on. `inspect_cluster` reads both from the running process and picks the package.
 | Cassandra | Java | Java agent package | Tested with these playbooks |
 |-----------|------|--------------------|-----------------------------|
 | 3.0 | 8 | `axon-cassandra3.0-agent` | No |
-| 3.11 | 8 | `axon-cassandra3.11-agent` | Yes |
+| 3.11 | 8 | `axon-cassandra3.11-agent` | By hand |
 | 4.0 | 8 | `axon-cassandra4.0-agent-jdk8` | No |
-| 4.0 | 11 | `axon-cassandra4.0-agent` | Yes |
+| 4.0 | 11 | `axon-cassandra4.0-agent` | In CI |
 | 4.1 | 8 | `axon-cassandra4.1-agent-jdk8` | No |
-| 4.1 | 11 | `axon-cassandra4.1-agent` | Yes |
+| 4.1 | 11 | `axon-cassandra4.1-agent` | By hand, two nodes |
 | 5.0 | 11 | `axon-cassandra5.0-agent-jdk11` | No |
-| 5.0 | 17 | `axon-cassandra5.0-agent-jdk17` | Yes |
+| 5.0 | 17 | `axon-cassandra5.0-agent-jdk17` | In CI |
 
 `inspect_cluster` stops on DataStax Enterprise, and reports a problem when Cassandra does not
 run as a systemd service. Neither is covered by these playbooks.
 
 ## Before starting
 
-- Ansible on a control machine, with SSH and `sudo` access to every Cassandra server.
+- Ansible on a control machine, with SSH and `sudo` access to every Cassandra server, and this
+  collection installed:
+
+  ```bash
+  ansible-galaxy collection install axonops.axonops
+  ```
+
 - Cassandra running on every server, and every node up and normal (`UN` in `nodetool status`).
 - An inventory group with the Cassandra servers. The playbooks use the group `cassandra`. For
   another group, add `-e cassandra_hosts=<group>` to every command. This setting does not work
   from the inventory, because Ansible picks the hosts before it reads inventory variables.
+  A minimal inventory:
+
+  ```ini
+  [cassandra]
+  cass1.example.com
+  cass2.example.com
+  cass3.example.com
+  ```
+
 - Each server can reach the AxonOps server:
   - AxonOps Cloud: `agents.axonops.cloud` on port 443. The organization name and the agent key
     come from AxonOps Cloud.
@@ -114,9 +135,19 @@ ok: [cass1] => {
 }
 ```
 
-Lines that start with `PROBLEM` must be fixed before going on. A `NOTE` that `nodetool status`
-failed usually means that JMX needs a login; `rolling_restart` takes the login as described
-below.
+Lines that start with `PROBLEM` must be fixed before going on:
+
+| Problem | What to do |
+|---------|------------|
+| No AxonOps agent for this combination of Cassandra and Java | Contact AxonOps support |
+| Cannot connect to the AxonOps server | Open the firewall from the server to the host and port shown |
+| The folder with `cassandra-env.sh` was not found | Find it by hand and set `axon_agent_cassandra_config_directory` |
+| Cassandra does not run as a systemd service | Not covered by these playbooks; contact AxonOps support |
+| Nodes are not up and normal | Repair the cluster first |
+
+`inspect_cluster` runs `nodetool status` without a JMX login. On a cluster where JMX needs a
+login, the `NOTE` that `nodetool status` failed is therefore expected. `rolling_restart` takes
+the login as described below.
 
 ## Step 2: Put the settings in the inventory
 
@@ -135,7 +166,7 @@ axon_agent_key: "{{ vault_axon_agent_key }}"
 # axon_agent_server_port: 1888
 
 # From inspect_cluster
-axon_java_agent: axon-cassandra4.0-agent
+axon_java_agent: axon-cassandra5.0-agent-jdk17
 axon_agent_cassandra_config_directory: /etc/cassandra
 cassandra_user: cassandra
 cassandra_group: cassandra
@@ -147,8 +178,11 @@ cassandra_nodetool: /usr/bin/nodetool
 # cassandra_jmx_password: "{{ vault_cassandra_jmx_password }}"
 ```
 
-Keep the agent key and the JMX password in an encrypted file, for example with
-`ansible-vault`.
+Keep the agent key and the JMX password encrypted. For example, create
+`group_vars/cassandra/vault.yml` with `ansible-vault create group_vars/cassandra/vault.yml`,
+put `vault_axon_agent_key: <key>` in it, and add `--ask-vault-pass` to each `ansible-playbook`
+command. With a `vault.yml` file, the settings above go in `group_vars/cassandra/main.yml`
+next to it instead of `group_vars/cassandra.yml`.
 
 ## Step 3: Connect one server, then the rest
 
@@ -165,8 +199,8 @@ server it checks:
 - that `cassandra_service`, `cassandra_user` and `cassandra_group` are plain names, because the
   service name goes into the sudo rule;
 - that the Cassandra user and `cassandra-env.sh` exist;
-- the connection to the AxonOps server. Set `axon_agent_check_connection: false` to skip the connection check, for
-example when a proxy is in the way.
+- the connection to the AxonOps server. Set `axon_agent_check_connection: false` to skip this
+  check, for example when a proxy is in the way.
 
 A second run changes nothing.
 
@@ -191,9 +225,9 @@ the login to a temporary file in `/tmp` that only root can read, passes it to `n
 example with Ctrl-C or a lost connection, the file stays until it is deleted by hand. The
 password does not appear in the output.
 
-Each node gets 600 seconds to accept connections and to see every node up again. A node that
-replays a large commit log may need longer: set `cassandra_restart_timeout` in seconds. When
-the time runs out the run stops, and the node keeps starting on its own.
+Each of the two waits, for client connections and then for every node up, gets 600 seconds.
+A node that replays a large commit log may need longer: set `cassandra_restart_timeout` in
+seconds. When the time runs out the run stops, and the node keeps starting on its own.
 
 `--check` shows which nodes would restart and restarts none.
 

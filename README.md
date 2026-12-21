@@ -86,7 +86,7 @@ For a complete guide including deployment patterns and quick references, see the
 
 To change the version of an existing Cassandra, OpenSearch or Kafka cluster without an outage, see [Upgrading Existing Deployments](docs/upgrading.md).
 
-To connect a running Cassandra cluster that this collection did not install, see [Connecting an Existing Cassandra Cluster](docs/existing-clusters.md). The playbooks `inspect_cluster`, `connect_existing_cluster`, `rolling_restart` and `disconnect_existing_cluster` install only the AxonOps agents and change nothing else.
+To connect a running Cassandra cluster that this collection did not install, see [Connecting an Existing Cassandra Cluster](docs/existing-clusters.md). The playbooks `inspect_cluster`, `connect_existing_cluster`, `rolling_restart` and `disconnect_existing_cluster` install the AxonOps agents and make only the changes that guide lists.
 
 ## Playbooks
 

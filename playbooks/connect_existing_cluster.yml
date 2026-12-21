@@ -1,6 +1,7 @@
 ---
 # Connects an existing Cassandra cluster to AxonOps. It installs the AxonOps agent and the
-# Java agent, and nothing else. It does not restart Cassandra: run rolling_restart for that.
+# Java agent, with only the changes listed in docs/existing-clusters.md. It does not restart
+# Cassandra: run rolling_restart for that.
 #
 #   ansible-playbook axonops.axonops.connect_existing_cluster -i inventory --limit <one server>
 #

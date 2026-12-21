@@ -138,8 +138,9 @@ See [docs/roles/kafka.md](../docs/roles/kafka.md) for TLS, SASL/SCRAM and ACL se
 #### [cassandra-rolling-start.yml](cassandra-rolling-start.yml)
 Restarts Cassandra one node at a time. It now runs the playbook `axonops.axonops.rolling_restart`:
 each node is drained and restarted, and the next node waits until every node is up again. It
-stops before it touches a node if any node is down. The `state` variable is gone; to start stopped
-nodes, start the Cassandra service on each of them.
+stops before it touches a node if any node is down. It no longer starts or restarts `axon-agent`,
+and the `state` variable is gone; to start stopped nodes, start the Cassandra service on each of
+them.
 
 ```bash
 ansible-playbook -i inventory cassandra-rolling-start.yml

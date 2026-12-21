@@ -11,10 +11,10 @@ All notable changes to this collection are documented here. The format is based 
 - **Playbooks for existing Cassandra clusters**: `inspect_cluster`,
   `connect_existing_cluster`, `rolling_restart` and `disconnect_existing_cluster` in the new
   `playbooks/` folder connect a running Cassandra cluster that this collection did not
-  install to AxonOps Cloud or self-hosted AxonOps. They install only the AxonOps agent and
-  Java agent, refuse a Java agent that does not match the running Cassandra and Java, do not
-  restart Cassandra while connecting, and undo the changes on request. See
-  `docs/existing-clusters.md`. The Molecule scenario `extensions/molecule/existing-cluster`
+  install to AxonOps Cloud or self-hosted AxonOps. They install the AxonOps agent and Java
+  agent with a listed set of changes, refuse a Java agent that does not match the running
+  Cassandra and Java, do not restart Cassandra while connecting, and undo the changes on
+  request. See `docs/existing-clusters.md`. The Molecule scenario `extensions/molecule/existing-cluster`
   tests them against the Apache Debian package, the Apache RPM and a tar file install.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
@@ -33,9 +33,10 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Changed
 
-- **`examples/cassandra-rolling-start.yml`** now runs the new `rolling_restart` playbook: it
-  drains each node, restarts it, waits until every node is up, and stops if a node is already
-  down. The `state` variable is gone.
+- **`examples/cassandra-rolling-start.yml`** (breaking) now runs the new `rolling_restart`
+  playbook: it drains each node, restarts it, waits until every node is up, and stops if a
+  node is already down. It no longer starts or restarts `axon-agent`, and the `state`
+  variable is gone.
 
 - **Cassandra agent loaded via `axonops-jvm.options`** (ASB-4712): the `cassandra` role
   `cassandra-env.sh` templates (3.11.x, 4.1.x, 5.0.x) now source
