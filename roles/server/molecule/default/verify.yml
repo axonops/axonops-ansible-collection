@@ -90,3 +90,33 @@
         - {server: "2.0.40", dash: "2.0.39"}
         - {server: "2.1.0", dash: ""}
         - {server: "latest", dash: "2.0.40"}
+
+- name: Assert api_host is written only when set
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - ../../defaults/main.yml
+  vars:
+    axon_server_org_name: test-org
+    _text: "{{ lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') }}"
+  tasks:
+    - name: Without the variable there is no api_host
+      ansible.builtin.assert:
+        that: "'api_host' not in (_text | from_yaml)"
+
+    - name: An empty value is the same as no value
+      ansible.builtin.assert:
+        that: "'api_host' not in (_text | from_yaml)"
+      vars:
+        axon_server_api_listen_address: "{{ item }}"
+      loop: ["", null]
+
+    - name: A value is written and the other addresses stay the same
+      ansible.builtin.assert:
+        that:
+          - (_text | from_yaml).api_host == item
+          - (_text | from_yaml).host == '0.0.0.0'
+          - (_text | from_yaml).api_port == 8080
+      vars:
+        axon_server_api_listen_address: "{{ item }}"
+      loop: [127.0.0.1, "::1"]
