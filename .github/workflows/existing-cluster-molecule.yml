@@ -55,7 +55,7 @@ jobs:
       - name: Install test dependencies.
         run: |
           pip3 install "${{ matrix.ansible }}" molecule molecule-plugins[docker] docker
-          ansible-galaxy collection install community.docker
+          ansible-galaxy collection install community.docker ansible.posix
         working-directory: .
 
       - name: Run Molecule test
