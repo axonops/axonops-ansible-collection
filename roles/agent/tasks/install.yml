@@ -76,30 +76,44 @@
   when: axon_agent_jvm_options is defined and axon_agent_jvm_options != ""
   notify: Restart axon-agent
 
-# Offline installation
-- name: Copy AxonOps Agent package to target
-  ansible.builtin.copy:
-    src: "{{ axon_agent_download_path }}"
-    dest: "/tmp/axon-agent-{{ axon_agent_version }}.{{ pkg_ext }}"
-    mode: "0644"
-    owner: root
-    group: root
-  when: not has_internet_access
-
+# Offline installation: without internet both packages come from the control node;
+# axon_java_agent_force_offline_install alone only takes the Java agent offline.
 - name: Offline installation
-  when: axon_java_agent_force_offline_install
+  when: not has_internet_access or axon_java_agent_force_offline_install
   block:
-    - name: Check axon_agent_version is defined
+    - name: Check the versions needed for an offline install are set
       ansible.builtin.assert:
         that:
-          - axon_agent_version is defined
-          - axon_agent_version != ""
+          - has_internet_access or (axon_agent_version is defined and axon_agent_version != "")
+          - has_internet_access or axon_agent_download_path is defined
           - axon_java_agent == '' or (axon_java_agent_version is defined and axon_java_agent_version != "")
+          - axon_java_agent == '' or axon_java_agent_download_path is defined
+        fail_msg: >-
+          An offline install needs axon_agent_version and axon_agent_download_path when has_internet_access is false,
+          and axon_java_agent_version and axon_java_agent_download_path when axon_java_agent is set.
+
+    - name: Copy AxonOps Agent package to target
+      ansible.builtin.copy:
+        src: "{{ axon_agent_download_path }}"
+        dest: "/tmp/axon-agent-{{ axon_agent_version }}.{{ pkg_ext }}"
+        mode: "0644"
+        owner: root
+        group: root
+      when: not has_internet_access
 
     - name: Install AxonOps Agent offline (rpm)
       ansible.builtin.package:
         name: "/tmp/axon-agent-{{ axon_agent_version }}.{{ pkg_ext }}"
         state: present
+      when: not has_internet_access and ansible_os_family == "RedHat"
+      notify: Restart axon-agent
+
+    - name: Install AxonOps Agent offline (deb)
+      ansible.builtin.apt:
+        deb: "/tmp/axon-agent-{{ axon_agent_version }}.{{ pkg_ext }}"
+        state: present
+      when: not has_internet_access and ansible_os_family == "Debian"
+      notify: Restart axon-agent
 
     - name: Copy AxonOps Java Agent package to target
       ansible.builtin.copy:
@@ -108,19 +122,21 @@
         mode: "0644"
         owner: root
         group: root
-      when: axon_java_agent != '' and (axon_java_agent_force_offline_install or not has_internet_access)
+      when: axon_java_agent != ''
 
     - name: Install AxonOps Java Agent offline (rpm)
       ansible.builtin.package:
         name: "/tmp/{{ axon_java_agent }}-{{ axon_java_agent_version }}.{{ pkg_ext }}"
         state: present
-      when: ansible_os_family == "RedHat" and axon_java_agent != '' and (axon_java_agent_force_offline_install or not has_internet_access)
+      when: ansible_os_family == "RedHat" and axon_java_agent != ''
+      notify: Restart axon-agent
 
     - name: Install AxonOps Java Agent offline (deb)
-      ansible.builtin.package:
+      ansible.builtin.apt:
         deb: "/tmp/{{ axon_java_agent }}-{{ axon_java_agent_version }}.{{ pkg_ext }}"
         state: present
-      when: ansible_os_family == "Debian" and axon_java_agent != '' and (axon_java_agent_force_offline_install or not has_internet_access)
+      when: ansible_os_family == "Debian" and axon_java_agent != ''
+      notify: Restart axon-agent
 
 - name: Set up proxy for the axon-agent
   when: axon_agent_proxy_addr is defined and axon_agent_proxy_addr != ""
