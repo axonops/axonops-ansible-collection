@@ -208,9 +208,14 @@ server it checks:
 - the connection to the AxonOps server. Set `axon_agent_check_connection: false` to skip this
   check, for example when a proxy is in the way.
 
+Cassandra must run under systemd, because the AxonOps agent restarts it with `systemctl`. A
+Cassandra started another way is refused.
+
 After the agent is installed, the playbook checks that the `axonops` user is in
 `cassandra_group`, that `cassandra_user` is in the `axonops` group, and that the
-`cassandra-env.sh` Cassandra reads has the Java agent line exactly once.
+`cassandra-env.sh` Cassandra reads loads the Java agent exactly once. Group changes only reach a
+process when it starts, so the playbook also restarts `axon-agent` when the running agent does not
+have the Cassandra group yet, for example after an earlier run stopped halfway.
 
 A second run changes nothing.
 
@@ -222,15 +227,16 @@ ansible-playbook -i inventory axonops.axonops.rolling_restart
 
 For each node, the playbook:
 
-1. Runs `nodetool status` and stops, without touching the node, if `nodetool` fails or any node
-   in the cluster is not up and normal.
+1. Runs `nodetool status` and stops, without touching the node, if `nodetool` fails, if any
+   node in the cluster is not up and normal, or if `axon_agent_cassandra_config_directory` is
+   set and has no `cassandra-env.sh`.
 2. Runs `nodetool drain`, which writes memory to disk and stops accepting requests.
 3. Restarts the Cassandra service.
 4. Waits until the node accepts client connections (`nodetool statusbinary`) and every node is
    up and normal again.
 5. When `axon_agent_cassandra_config_directory` is set, as in the inventory from Step 2, checks
-   the restarted process: it must run the AxonOps Java agent exactly when `cassandra-env.sh`
-   loads it, and, with the agent loaded, Cassandra must have the `axonops` group and the
+   the restarted process: it must run the AxonOps Java agent exactly when the
+   `cassandra-env.sh` that it reads loads it (comment lines do not count), and, with the agent loaded, Cassandra must have the `axonops` group and the
    running `axon-agent` must have the Cassandra group. Group changes only reach a process when
    it starts, so a failure here usually means `axon-agent` or Cassandra has not been restarted
    since the playbook `connect_existing_cluster` ran. Then the playbook goes on to the next
@@ -276,6 +282,12 @@ What stays:
   connect step installed them, and the rewritten comment lines in `/etc/apt/sources.list`.
 
 If Cassandra was never restarted after connecting, the first run removes everything.
+
+The playbook only removes lines that start with `. /usr/share/axonops/axonops-jvm.options` or
+with `JVM_OPTS=` and load `-javaagent:/usr/share/axonops/`. Indented lines are left alone,
+because removing them can break the file, for example the `if`/`else` block that the
+`axonops.axonops.cassandra` role writes. The playbook prints those lines and keeps the agent.
+Remove the whole block by hand, restart Cassandra, and run the playbook again.
 
 ## How the playbooks are tested
 

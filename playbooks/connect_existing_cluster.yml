@@ -87,6 +87,15 @@
       changed_when: false
       check_mode: false
 
+    - name: Check that systemd runs Cassandra
+      ansible.builtin.assert:
+        that: _cassandra.service | default('') | length > 0
+        fail_msg: >-
+          Cassandra on {{ inventory_hostname }} (process {{ _cassandra.pid }}) was not started by
+          systemd. The AxonOps agent restarts Cassandra with systemctl, so stop Cassandra, start
+          it with systemctl, and run the playbook again.
+        quiet: true
+
     # The group memberships and the Java agent line only work if they match what the running
     # Cassandra really uses, so the settings are checked against the process.
     - name: Check the settings against the running Cassandra
@@ -133,32 +142,73 @@
         groups: axonops
         append: true
 
-    - name: Read the group memberships
-      ansible.builtin.command:
-        argv: [id, -nG, "{{ item }}"]
-      loop: [axonops, "{{ _user }}"]
-      register: _memberships
-      changed_when: false
-      when: not ansible_check_mode
+    - name: Restart axon-agent now if its groups changed
+      ansible.builtin.meta: flush_handlers
 
-    - name: Look for the Java agent line in the cassandra-env.sh that Cassandra uses
-      ansible.builtin.command:
-        argv: [grep, -cxF, "{{ axon_agent_cassandra_config }}", "{{ _cassandra.config_real }}/cassandra-env.sh"]
-      register: _agent_line
-      changed_when: false
-      failed_when: _agent_line.rc > 1
+    - name: Check the result
       when: not ansible_check_mode
+      block:
+        - name: Read the group memberships
+          ansible.builtin.command:
+            argv: [id, -nG, "{{ item }}"]
+          loop: [axonops, "{{ _user }}"]
+          register: _memberships
+          changed_when: false
 
-    - name: Check the group memberships and the Java agent line
-      ansible.builtin.assert:
-        that:
-          - _group in _memberships.results[0].stdout.split()
-          - "'axonops' in _memberships.results[1].stdout.split()"
-          - _agent_line.stdout | int == 1
-        fail_msg: >-
-          On {{ inventory_hostname }}: axonops is in the groups {{ _memberships.results[0].stdout }}
-          (needs {{ _group }}), {{ _user }} is in the groups {{ _memberships.results[1].stdout }}
-          (needs axonops), and {{ _cassandra.config_real }}/cassandra-env.sh has the line
-          "{{ axon_agent_cassandra_config }}" {{ _agent_line.stdout }} time(s) (needs 1).
-        quiet: true
-      when: not ansible_check_mode
+        # Lines at the start of a line load the agent on their own; indented lines sit inside
+        # a block, such as the if/else that the cassandra role writes.
+        - name: Count the lines that load the Java agent in the cassandra-env.sh that Cassandra uses
+          ansible.builtin.command:
+            argv: [grep, -cE, "{{ item }}", "{{ _cassandra.config_real }}/cassandra-env.sh"]
+          loop:
+            - "^{{ axon_agent_cassandra_config | regex_escape }}$"
+            - '^(JVM_OPTS=.*-javaagent:/usr/share/axonops/|\. /usr/share/axonops/axonops-jvm\.options)'
+          register: _agent_lines
+          changed_when: false
+          failed_when: _agent_lines.rc > 1
+
+        - name: Check the group memberships and the Java agent line
+          ansible.builtin.assert:
+            that:
+              - _group in _memberships.results[0].stdout.split()
+              - "'axonops' in _memberships.results[1].stdout.split()"
+              - _agent_lines.results[0].stdout | int == 1
+              - _agent_lines.results[1].stdout | int == 1
+            fail_msg: >-
+              On {{ inventory_hostname }}: axonops is in the groups {{ _memberships.results[0].stdout }}
+              (needs {{ _group }}), {{ _user }} is in the groups {{ _memberships.results[1].stdout }}
+              (needs axonops), and {{ _cassandra.config_real }}/cassandra-env.sh has the line
+              "{{ axon_agent_cassandra_config }}" {{ _agent_lines.results[0].stdout }} time(s) and
+              {{ _agent_lines.results[1].stdout }} line(s) that load the AxonOps Java agent (needs 1
+              of each).
+            quiet: true
+
+        - name: Read the group ids
+          ansible.builtin.getent:
+            database: group
+
+        - name: Read the groups of the running axon-agent
+          ansible.builtin.include_tasks: tasks/read_agent_groups.yml
+
+        # Group changes only reach a process when it starts.
+        - name: Restart axon-agent if it runs without the Cassandra group
+          ansible.builtin.systemd_service:
+            name: axon-agent
+            state: restarted
+          when: ansible_facts.getent_group[_group][1] not in _agent_groups
+          register: _agent_restart
+
+        - name: Read the groups of the restarted axon-agent
+          ansible.builtin.include_tasks: tasks/read_agent_groups.yml
+          when: _agent_restart is changed
+
+        - name: Check that axon-agent runs with the Cassandra group
+          ansible.builtin.assert:
+            that:
+              - _agent_running | bool
+              - ansible_facts.getent_group[_group][1] in _agent_groups
+            fail_msg: >-
+              axon-agent on {{ inventory_hostname }} {{ 'runs with the group ids ' ~ (_agent_groups | join(' '))
+              if _agent_running | bool else 'does not run' }}, so it cannot read the Cassandra files of
+              the group {{ _group }}. Check it with systemctl status axon-agent.
+            quiet: true

@@ -35,7 +35,9 @@
     - name: Stop loading the Java agent when Cassandra starts
       ansible.builtin.lineinfile:
         path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
-        regexp: '(-javaagent:/usr/share/axonops/|\. /usr/share/axonops/axonops-jvm\.options)'
+        # Only lines at the start of a line. Lines inside a block, such as the if/else that the
+        # cassandra role writes, stay and are reported below, so the file keeps working.
+        regexp: '^(JVM_OPTS=.*-javaagent:/usr/share/axonops/|\. /usr/share/axonops/axonops-jvm\.options)'
         state: absent
 
     # Any other line that loads AxonOps would stop Cassandra from starting once the agent is gone.

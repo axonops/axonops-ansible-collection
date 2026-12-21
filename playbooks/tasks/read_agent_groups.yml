@@ -1,0 +1,28 @@
+---
+# Sets _agent_running and _agent_groups (the supplementary group ids of the running axon-agent).
+# Waits up to a minute while axon-agent is between restarts.
+- name: Find the AxonOps agent process
+  ansible.builtin.command:
+    argv: [systemctl, show, -p, MainPID, axon-agent]
+  register: _agent_pid
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  until: (_agent_pid.stdout | default('') | regex_replace('^MainPID=', '') | trim) not in ['', '0']
+  retries: 12
+  delay: 5
+
+- name: Read the groups of the AxonOps agent process
+  ansible.builtin.slurp:
+    src: "/proc/{{ _agent_pid.stdout | regex_replace('^MainPID=', '') | trim }}/status"
+  register: _agent_status
+  failed_when: false
+  when: (_agent_pid.stdout | default('') | regex_replace('^MainPID=', '') | trim) not in ['', '0']
+
+- name: Remember the groups of the AxonOps agent process
+  ansible.builtin.set_fact:
+    _agent_running: "{{ _agent_status.content is defined }}"
+    _agent_groups: >-
+      {{ (((_agent_status.content | b64decode).splitlines() | select('match', 'Groups:') | first | default('Groups:'))
+         | regex_replace('^Groups:', '') | split)
+         if _agent_status.content is defined else [] }}
