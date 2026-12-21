@@ -35,6 +35,15 @@ All notable changes to this collection are documented here. The format is based 
   `openldap_tls_remote_src: true`, `openldap_tls_cert`, `openldap_tls_key` and
   `openldap_tls_ca` are paths on the directory server, so a private key created there does
   not have to be copied to the control node. The default is unchanged.
+- **Playbooks for existing Cassandra clusters**: `inspect_cluster`,
+  `connect_existing_cluster`, `rolling_restart` and `disconnect_existing_cluster` in the new
+  `playbooks/` folder connect a running Cassandra cluster that this collection did not
+  install to AxonOps Cloud or self-hosted AxonOps. They install the AxonOps agent and Java
+  agent with a listed set of changes, refuse a Java agent that does not match the running
+  Cassandra and Java, do not restart Cassandra while connecting, and undo the changes on
+  request. See `docs/existing-clusters.md`. The Molecule scenario
+  `extensions/molecule/existing-cluster` tests them against the Apache Debian package, the
+  Apache RPM and a tar file install.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
@@ -66,6 +75,10 @@ All notable changes to this collection are documented here. The format is based 
   `examples/openldap.yml` to the old value (`dc=axonops,dc=local` by default) and
   `openldap_tls_common_name` to the name in its certificate. AxonOps Server now checks that
   certificate, so its host must trust the CA.
+- **`examples/cassandra-rolling-start.yml`** (breaking) now runs the new `rolling_restart`
+  playbook: it drains each node, restarts it, waits until every node is up, and stops if a
+  node is already down. It no longer starts or restarts `axon-agent`, and the `state`
+  variable is gone.
 
 - **Cassandra agent loaded via `axonops-jvm.options`** (ASB-4712): the `cassandra` role
   `cassandra-env.sh` templates (3.11.x, 4.1.x, 5.0.x) now source

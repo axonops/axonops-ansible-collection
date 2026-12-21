@@ -1,0 +1,31 @@
+---
+- name: Inspect the cluster
+  ansible.builtin.import_playbook: ../../../playbooks/inspect_cluster.yml
+
+- name: Use the settings that the inspection found
+  hosts: cassandra
+  gather_facts: false
+  tasks:
+    - name: Check the inspection
+      ansible.builtin.assert:
+        that:
+          - cassandra_inspection.package == expected.package
+          - cassandra_inspection.config_dir in expected.config_dir
+          - cassandra_inspection.user == expected.user
+          - cassandra_inspection.service == expected.service
+          - cassandra_inspection.nodes_up | string == expected.nodes_up
+          - not cassandra_inspection.agent_loaded | bool
+      vars:
+        expected: "{{ all_expected[install_method] }}"
+        all_expected:
+          deb: {package: axon-cassandra5.0-agent-jdk17, config_dir: [/etc/cassandra], user: cassandra, service: cassandra, nodes_up: "1"}
+          rpm: {package: axon-cassandra5.0-agent-jdk17, config_dir: [/etc/cassandra/conf, /etc/cassandra/default.conf], user: cassandra,
+                service: cassandra, nodes_up: "1"}
+          # nodetool status in inspect_cluster has no JMX login
+          tar: {package: axon-cassandra4.0-agent, config_dir: [/srv/cass/conf], user: dbuser, service: mydb, nodes_up: unknown}
+
+    - name: Set the inventory values
+      ansible.builtin.include_tasks: settings.yml
+
+- name: Connect the cluster
+  ansible.builtin.import_playbook: ../../../playbooks/connect_existing_cluster.yml

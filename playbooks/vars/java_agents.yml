@@ -1,0 +1,10 @@
+---
+# The AxonOps Java agent package for each Cassandra version and Java version,
+# from the packages in the AxonOps repositories.
+# Cassandra version: {Java version: package}
+_java_agents:
+  "3.0": {"8": axon-cassandra3.0-agent}
+  "3.11": {"8": axon-cassandra3.11-agent}
+  "4.0": {"8": axon-cassandra4.0-agent-jdk8, "11": axon-cassandra4.0-agent}
+  "4.1": {"8": axon-cassandra4.1-agent-jdk8, "11": axon-cassandra4.1-agent}
+  "5.0": {"11": axon-cassandra5.0-agent-jdk11, "17": axon-cassandra5.0-agent-jdk17}
