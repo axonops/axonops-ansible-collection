@@ -14,8 +14,9 @@ All notable changes to this collection are documented here. The format is based 
   install to AxonOps Cloud or self-hosted AxonOps. They install the AxonOps agent and Java
   agent with a listed set of changes, refuse a Java agent that does not match the running
   Cassandra and Java, do not restart Cassandra while connecting, and undo the changes on
-  request. See `docs/existing-clusters.md`. The Molecule scenario `extensions/molecule/existing-cluster`
-  tests them against the Apache Debian package, the Apache RPM and a tar file install.
+  request. See `docs/existing-clusters.md`. The Molecule scenario
+  `extensions/molecule/existing-cluster` tests them against the Apache Debian package, the
+  Apache RPM and a tar file install.
 
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
