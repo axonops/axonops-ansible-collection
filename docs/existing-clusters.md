@@ -199,8 +199,18 @@ server it checks:
 - that `cassandra_service`, `cassandra_user` and `cassandra_group` are plain names, because the
   service name goes into the sudo rule;
 - that the Cassandra user and `cassandra-env.sh` exist;
+- that the settings match the running Cassandra process: it must run as `cassandra_user` and
+  `cassandra_group`, under the systemd service `cassandra_service`, and read `cassandra-env.sh`
+  from `axon_agent_cassandra_config_directory` (a symbolic link to the same folder is fine).
+  The group memberships and the Java agent line only work when they go to the user, group and
+  file that Cassandra really uses, so a wrong value stops the playbook before it changes
+  anything;
 - the connection to the AxonOps server. Set `axon_agent_check_connection: false` to skip this
   check, for example when a proxy is in the way.
+
+After the agent is installed, the playbook checks that the `axonops` user is in
+`cassandra_group`, that `cassandra_user` is in the `axonops` group, and that the
+`cassandra-env.sh` Cassandra reads has the Java agent line exactly once.
 
 A second run changes nothing.
 
@@ -217,7 +227,14 @@ For each node, the playbook:
 2. Runs `nodetool drain`, which writes memory to disk and stops accepting requests.
 3. Restarts the Cassandra service.
 4. Waits until the node accepts client connections (`nodetool statusbinary`) and every node is
-   up and normal again, then goes on to the next node.
+   up and normal again.
+5. When `axon_agent_cassandra_config_directory` is set, as in the inventory from Step 2, checks
+   the restarted process: it must run the AxonOps Java agent exactly when `cassandra-env.sh`
+   loads it, and, with the agent loaded, Cassandra must have the `axonops` group and the
+   running `axon-agent` must have the Cassandra group. Group changes only reach a process when
+   it starts, so a failure here usually means `axon-agent` or Cassandra has not been restarted
+   since the playbook `connect_existing_cluster` ran. Then the playbook goes on to the next
+   node.
 
 If JMX needs a login, set `cassandra_jmx_user` and `cassandra_jmx_password`. The playbook writes
 the login to a temporary file in `/tmp` that only root can read, passes it to `nodetool` with

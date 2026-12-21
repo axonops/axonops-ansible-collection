@@ -88,6 +88,18 @@
           echo "{{ item.value }}  10.0.0.2  100 KiB  16  100.0%  22222222-2222-2222-2222-222222222222  rack1"
       loop: "{{ {'down': 'DN', 'unknown': '?N'} | dict2items }}"
 
+    - name: Add a folder that the running Cassandra does not use
+      ansible.builtin.file:
+        path: /root/otherconf
+        state: directory
+        mode: "0755"
+
+    - name: Add a cassandra-env.sh that the running Cassandra does not use
+      ansible.builtin.copy:
+        dest: /root/otherconf/cassandra-env.sh
+        content: "# not used\n"
+        mode: "0644"
+
     - name: Record when Cassandra started
       ansible.builtin.script:
         cmd: files/snapshot.py /root/refuse-before.json
@@ -103,6 +115,10 @@
         - {playbook: connect_existing_cluster, extra: {axon_java_agent: ""}, message: does not match}
         - {playbook: connect_existing_cluster, extra: {cassandra_service: "cassandra,/bin/sh"}, message: cassandra_service}
         - {playbook: connect_existing_cluster, extra: {cassandra_service: ""}, message: cassandra_service}
+        - {playbook: connect_existing_cluster, extra: {cassandra_user: nobody}, message: the running Cassandra}
+        - {playbook: connect_existing_cluster, extra: {cassandra_group: root}, message: the running Cassandra}
+        - {playbook: connect_existing_cluster, extra: {cassandra_service: cron}, message: the running Cassandra}
+        - {playbook: connect_existing_cluster, extra: {axon_agent_cassandra_config_directory: /root/otherconf}, message: the running Cassandra}
         - {playbook: rolling_restart, extra: {cassandra_nodetool: /root/nodetool-down}, message: "Not every node is up"}
         - {playbook: rolling_restart, extra: {cassandra_nodetool: /root/nodetool-unknown}, message: "Not every node is up"}
         - {playbook: disconnect_existing_cluster, extra: {axon_agent_cassandra_config_directory: /nonexistent}, message: cassandra-env.sh}
@@ -202,6 +218,32 @@
       ansible.builtin.command:
         argv: [systemctl, is-active, axon-agent]
       changed_when: false
+
+    - name: Find the AxonOps agent process
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=MainPID, --value, axon-agent]
+      register: agent_pid
+      changed_when: false
+
+    - name: Read the groups of the running processes
+      ansible.builtin.slurp:
+        src: "/proc/{{ item }}/status"
+      loop:
+        - "{{ process.stdout_lines | select('match', 'pid=') | first | split('=') | last }}"
+        - "{{ agent_pid.stdout | trim }}"
+      register: process_status
+
+    - name: Read the group ids
+      ansible.builtin.getent:
+        database: group
+
+    - name: Check that the running Cassandra has the axonops group and the agent has the Cassandra group
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.getent_group.axonops[1] in groups_of[0]
+          - ansible_facts.getent_group[cassandra_group][1] in groups_of[1]
+      vars:
+        groups_of: "{{ process_status.results | map(attribute='content') | map('b64decode') | map('regex_search', '(?m)^Groups:(.*)$', '\\1') | map('first') | map('split') | list }}"
 
 - name: Remove AxonOps, first run
   ansible.builtin.import_playbook: ../../../playbooks/disconnect_existing_cluster.yml
