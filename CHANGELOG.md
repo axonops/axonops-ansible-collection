@@ -52,6 +52,12 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **mTLS did not work with the `server` role** (#213): `skipVerify` in `axon-server.yml` was
+  written as text, such as `'False'`, and axon-server 2.1.0 does not start with that. It is
+  now a boolean. A missing `axon_server_tls_cafile` now stops the play with a clear message.
+  With `axon_server_tls_mode: mTLS`, the file changes once, and `axon-server` restarts on the
+  next run.
+
 - **`opensearch` role could not continue after an interrupted download** (#207): a first run
   that stopped between the download and the extraction made every later run fail, because the
   role installed only when the download changed something. It now looks at what is installed.

@@ -86,8 +86,8 @@ The username, password, shard, replica and `skip_verify` settings are not render
 | `axon_server_tls_mode` | `disabled` | TLS mode: `disabled`, `TLS`, or `mTLS` |
 | `axon_server_tls_certfile` | - | **Required** for `TLS` and `mTLS`. Server certificate path on the target host |
 | `axon_server_tls_keyfile` | - | **Required** for `TLS` and `mTLS`. Server private key path on the target host |
-| `axon_server_tls_cafile` | - | CA file path. Used by `mTLS` only (the template does not check that it is set) |
-| `axon_server_tls_skipverify` | `false` | Skip client certificate verification. Used by `mTLS` only |
+| `axon_server_tls_cafile` | - | **Required** for `mTLS`. Path on the target host of the CA file that client certificates are checked with |
+| `axon_server_tls_skipverify` | `false` | Boolean. Skip client certificate verification. Used by `mTLS` only |
 
 ### LDAP Configuration
 

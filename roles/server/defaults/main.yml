@@ -45,6 +45,8 @@ axon_server_ldap_setting:
       backupAdminRole: 'cn=backups_ro,o=Groups,dc=axonops,dc=io'
 
 axon_server_tls_mode: disabled
+# Do not check client certificates. Used by mTLS only.
+axon_server_tls_skipverify: false
 
 # Reports v2 — URL where axon-server reaches the reporting service (AXON_REPORTING_URL).
 # The reporting service (axon-reporting) runs on the same host as axon-dash. Override
