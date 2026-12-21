@@ -24,7 +24,7 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Changed
 
-- **Cassandra agent loaded via `axonops-jvm.options`** (ASB-4712): the `cassandra` role
+- **Cassandra agent loaded via `axonops-jvm.options`** (#148): the `cassandra` role
   `cassandra-env.sh` templates (3.11.x, 4.1.x, 5.0.x) now source
   `/usr/share/axonops/axonops-jvm.options` when that file is present (shipped by AxonOps
   Cassandra agents >= 1.1.0 for 3.11/4.0/4.1/5.0), and fall back to the raw
@@ -39,7 +39,7 @@ All notable changes to this collection are documented here. The format is based 
   It also no longer downloads the archive again when the same version is installed and `/tmp`
   was cleared.
 
-- **`agent` role added the agent twice on method switch** (ASB-4712): the
+- **`agent` role added the agent twice on method switch** (#148): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to
   `. /usr/share/axonops/axonops-jvm.options` left both lines and loaded the agent twice. The
