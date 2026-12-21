@@ -1,0 +1,8 @@
+---
+- name: Converge
+  hosts: all
+  tasks:
+    - name: Run the AxonOps user tasks of the role
+      ansible.builtin.include_role:
+        name: cassandra
+        tasks_from: axonops_user.yml

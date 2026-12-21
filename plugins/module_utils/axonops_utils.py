@@ -7,17 +7,27 @@ def make_module_args(module_args: dict) -> dict:
     return {**base_module_args(), **module_args}
 
 
+# Module arguments that hold a secret. They are masked in the diff and in error messages.
+SECRET_ARGUMENTS = (
+    'auth_token', 'api_token', 'password', 'webhook_url', 'integration_key', 'opsgenie_key',
+    's3_secret_access_key', 'ssh_pass', 'azure_key',
+)
+
+
 def base_module_args() -> dict:
     return {
         "base_url": {"type": 'str', "required": False, "fallback": (env_fallback, ['AXONOPS_URL'])},
         "org": {"type": 'str', "required": True, "fallback": (env_fallback, ['AXONOPS_ORG'])},
         "cluster": {"type": 'str', "required": False, "fallback": (env_fallback, ['AXONOPS_CLUSTER'])},
-        "auth_token": {"type": 'str', "required": False, "fallback": (env_fallback, ['AXONOPS_TOKEN'])},
+        "auth_token": {"type": 'str', "required": False, "no_log": True,
+                       "fallback": (env_fallback, ['AXONOPS_TOKEN'])},
         "username": {"type": 'str', "required": False, "fallback": (env_fallback, ['AXONOPS_USERNAME'])},
-        "password": {"type": 'str', "required": False, "fallback": (env_fallback, ['AXONOPS_PASSWORD'])},
+        "password": {"type": 'str', "required": False, "no_log": True,
+                     "fallback": (env_fallback, ['AXONOPS_PASSWORD'])},
         "cluster_type": {"type": 'str', "required": False, "fallback": (env_fallback, ['AXONOPS_CLUSTER_TYPE']),
                          'default': 'cassandra'},
-        "api_token": {"type": 'str', "required": False, "fallback": (env_fallback, ['AXONOPS_API_TOKEN'])},
+        "api_token": {"type": 'str', "required": False, "no_log": True,
+                      "fallback": (env_fallback, ['AXONOPS_API_TOKEN'])},
         "override_saas": {"type": 'bool', "required": False, "fallback": (env_fallback, ['AXONOPS_OVERRIDE_SAAS']),
                           'default': False},
         "use_saml": {"type": 'bool', "required": False, "fallback": (env_fallback, ['AXONOPS_USE_SAML']),
@@ -38,8 +48,23 @@ def get_axonops_instance(params):
         api_token=params.get('api_token', ''),
         override_saas=params.get('override_saas', False),
         use_saml=params.get('use_saml', False),
-        validate_certs=params.get('validate_certs', True)
+        validate_certs=params.get('validate_certs', True),
+        secrets=[params[name] for name in SECRET_ARGUMENTS if params.get(name)]
     )
+
+
+def diff_without_secrets(before: dict, after: dict) -> dict:
+    """
+    Build the diff of a module result with the secrets masked.
+    no_log hides only the values passed to the module, not the ones that AxonOps has stored.
+    """
+    masked = {'before': dict(before), 'after': dict(after)}
+    for key in SECRET_ARGUMENTS:
+        if before.get(key):
+            masked['before'][key] = '********'
+        if after.get(key):
+            masked['after'][key] = '********' if before.get(key) == after[key] else '******** (changed)'
+    return masked
 
 
 def dicts_are_different(a: dict, b: dict) -> bool:
