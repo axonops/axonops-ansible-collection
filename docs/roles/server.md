@@ -32,8 +32,17 @@ The `server` role installs and configures the AxonOps Server, which is the core 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `axon_server_listen_address` | `0.0.0.0` | IP address the server listens on |
+| `axon_server_api_listen_address` | not set | IP address for the API port. If it is not set, the role writes no `api_host` |
 | `axon_server_listen_port` | `8080` | API port (used by axon-dash to connect to axon-server) |
 | `axon_server_agents_port` | `1888` | Agent port (used by axon-agent to connect to axon-server) |
+
+With AxonOps Server and the dashboard on one host, the API does not have to be reachable from other hosts:
+
+```yaml
+axon_server_api_listen_address: 127.0.0.1
+```
+
+Agents still connect to `axon_server_listen_address` on port 1888. Do not use a loopback address when the dashboard runs on another host. Anything else that calls the API port from another host, such as the modules of the `configurations` role or the CLI, also stops working.
 
 ### Search Backend Configuration
 
@@ -77,8 +86,8 @@ The username, password, shard, replica and `skip_verify` settings are not render
 | `axon_server_tls_mode` | `disabled` | TLS mode: `disabled`, `TLS`, or `mTLS` |
 | `axon_server_tls_certfile` | - | **Required** for `TLS` and `mTLS`. Server certificate path on the target host |
 | `axon_server_tls_keyfile` | - | **Required** for `TLS` and `mTLS`. Server private key path on the target host |
-| `axon_server_tls_cafile` | - | CA file path. Used by `mTLS` only (the template does not check that it is set) |
-| `axon_server_tls_skipverify` | `false` | Skip client certificate verification. Used by `mTLS` only |
+| `axon_server_tls_cafile` | - | **Required** for `mTLS`. Path on the target host of the CA file that client certificates are checked with |
+| `axon_server_tls_skipverify` | `false` | Boolean. Skip client certificate verification. Used by `mTLS` only |
 
 ### LDAP Configuration
 
@@ -89,12 +98,20 @@ The username, password, shard, replica and `skip_verify` settings are not render
 
 When `axon_server_ldap_enabled` is true, `axon_server_ldap_setting.port` is required and must be an integer between 1 and 65535. A numeric string such as `"636"` is converted to an integer when rendered; anything else fails the preflight check.
 
-No directory yet? The [openldap](openldap.md) role installs a local OpenLDAP server, seeds groups that match `rolesMapping`, and publishes a ready-made `openldap_axon_server_ldap_setting` fact. That fact never includes `bindPassword` — combine it with the password from vault before assigning it to `axon_server_ldap_setting`:
+AxonOps Server can use any LDAP directory, including Active Directory, that has:
 
-```yaml
-axon_server_ldap_setting: >-
-  {{ openldap_axon_server_ldap_setting | combine({'bindPassword': vault_openldap_admin_password}) }}
-```
+- an address that the axon-server host can reach, with LDAPS and a certificate that the host trusts
+- an account that can search for people, for `bindDN` and `bindPassword`. Search access is enough
+- one group for each AxonOps role, for `rolesMapping`
+- the groups of each person in an attribute, for `rolesAttribute`. This is usually `memberOf`
+
+`userFilter` finds the person who logs in. `%s` is replaced by the name that is typed. Most LDAP servers use `(uid=%s)`, and Active Directory uses `(sAMAccountName=%s)`. Active Directory was not tested with this collection.
+
+LDAP needs a license key in `axon_server_license_key`. Without one, AxonOps Server ignores these settings.
+
+[axon-server-ldap.yml](../../examples/axon-server-ldap.yml) is a complete playbook. The role writes the whole `axon-server.yml`, so run it with all the values of the original installation. These are the `axon_server_*` variables and, if they were set, `cassandra_dc` and the repository variables. The [AxonOps LDAP page](https://axonops.com/docs/authentication/ldap/) describes the settings.
+
+No directory yet? The optional [openldap](openldap.md) role installs one.
 
 ### Retention Configuration
 
@@ -311,9 +328,9 @@ using `single-node` mode with automatically generated TLS certificates:
       insecureSkipVerify: false
       # serverName: "ldap.example.com"  # optional: override TLS SNI hostname (defaults to host)
       base: "dc=example,dc=com"
-      bindDN: "cn=admin,dc=example,dc=com"
-      bindPassword: "{{ vault_ldap_password }}"
-      userFilter: "(sAMAccountName=%s)"
+      bindDN: "uid=axonops-bind,ou=People,dc=example,dc=com"
+      bindPassword: "{{ vault_ldap_bind_password }}"
+      userFilter: "(uid=%s)"  # Active Directory: (sAMAccountName=%s)
       rolesAttribute: memberOf
       callAttempts: 3
       rolesMapping:

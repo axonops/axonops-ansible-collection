@@ -37,6 +37,7 @@ jobs:
           - noexec-tmp
           - snapshot
           - upgrade
+          - interrupted-install
 
     steps:
       - name: Check out the codebase.
@@ -61,7 +62,7 @@ jobs:
           MOLECULE_INSTANCE_NAME: opensearch-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule create
-        if: matrix.scenario == 'upgrade'
+        if: matrix.scenario == 'upgrade' || matrix.scenario == 'interrupted-install'
         run: molecule -v create -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
@@ -71,7 +72,7 @@ jobs:
           MOLECULE_INSTANCE_NAME: opensearch-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule prepare
-        if: matrix.scenario == 'upgrade'
+        if: matrix.scenario == 'upgrade' || matrix.scenario == 'interrupted-install'
         run: molecule -v prepare -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
@@ -90,7 +91,7 @@ jobs:
           MOLECULE_INSTANCE_NAME: opensearch-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule idempotence
-        if: matrix.scenario == 'snapshot' || matrix.scenario == 'upgrade'
+        if: matrix.scenario == 'snapshot' || matrix.scenario == 'upgrade' || matrix.scenario == 'interrupted-install'
         run: molecule -v idempotence -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'

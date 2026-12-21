@@ -15,7 +15,8 @@ All preflight checks are enabled by default and can be individually disabled by 
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `preflight_check_memory` | `true` | Report system memory (informational, never fails) |
+| `preflight_check_memory` | `true` | Warn when the host has less memory than `preflight_min_memory_mb` (never fails) |
+| `preflight_min_memory_mb` | `7500` | Recommended minimum in MB. A server with 8 GB reports a little less than 8192 MB |
 | `preflight_check_ntp` | `true` | Check that `chronyd` or `ntpd` is installed |
 | `preflight_check_os` | `true` | Check if operating system is supported |
 | `preflight_check_cassandra_data_directory` | `true` | Check that `cassandra_data_directory` is not on NFS/CIFS/GlusterFS |
@@ -29,7 +30,8 @@ None
 
 ### Memory Check
 - Runs `free -m` and reads total memory
-- Never fails the play: it only prints a debug message and does not enforce a minimum (8 GB is the recommended minimum for Cassandra)
+- Prints a warning with the detected and the recommended amount when the host has less than `preflight_min_memory_mb`
+- Never fails the play
 
 ### NTP Check
 - Fails unless `chronyd` or `ntpd` is installed (`chronyd -v` or `ntpd -v` succeeds)
@@ -177,7 +179,7 @@ ansible-playbook playbook.yml --skip-tags preflight
 
 ### Memory Check Output
 
-**Problem**: The memory check prints a message (it does not fail) when the host has insufficient memory for Cassandra.
+**Problem**: The memory check prints a warning (it does not fail) when the host has less memory than `preflight_min_memory_mb`.
 
 **Solution**:
 - Increase system RAM

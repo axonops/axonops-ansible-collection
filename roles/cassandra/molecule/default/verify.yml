@@ -195,7 +195,7 @@
 
 # code: language=ansible
 
-# BDD verification — AxonOps agent loaded via axonops-jvm.options (ASB-4712)
+# BDD verification — AxonOps agent loaded via axonops-jvm.options
 #
 # Behaviour under test: when axon_java_agent is set, the rendered cassandra-env.sh
 # MUST source /usr/share/axonops/axonops-jvm.options when that file is present and

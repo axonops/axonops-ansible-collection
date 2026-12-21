@@ -32,10 +32,13 @@
       register: memory_check
       changed_when: false
 
-    - name: Assert minimum RAM (in MB)
-      when: memory_check.stdout_lines[1].split()[1] | int >= 8192
+    - name: Warn when the host has less memory than recommended
+      when: memory_check.stdout_lines[1].split()[1] | int < preflight_min_memory_mb | int
       ansible.builtin.debug:
-        msg: "Insufficient RAM for Cassandra (minimum 8GB recommended)."
+        msg: >-
+          WARNING: This host has {{ memory_check.stdout_lines[1].split()[1] }} MB of memory. At least
+          {{ preflight_min_memory_mb }} MB is recommended for Cassandra.
+      register: preflight_memory_warning
 
 - name: Check swap is disabled
   when: preflight_check_swap is defined and preflight_check_swap | bool
