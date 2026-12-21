@@ -1,0 +1,40 @@
+---
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Create the kafka user
+      ansible.builtin.user:
+        name: kafka
+
+    - name: Create a group that the role does not manage
+      ansible.builtin.group:
+        name: monitoring
+
+    - name: Create the axonops user outside the kafka group
+      ansible.builtin.user:
+        name: axonops
+        groups: monitoring
+        home: /home/axonops
+
+    - name: Install a stub axon-agent unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/axon-agent.service
+        content: |
+          [Unit]
+          Description=Stub for axon-agent
+
+          [Service]
+          User=axonops
+          ExecStart=/usr/bin/sleep infinity
+
+          [Install]
+          WantedBy=multi-user.target
+        mode: "0644"
+
+    - name: Start the stub agent
+      ansible.builtin.systemd:
+        name: axon-agent
+        state: started
+        enabled: true
+        daemon_reload: true

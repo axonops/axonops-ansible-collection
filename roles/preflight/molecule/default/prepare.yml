@@ -1,0 +1,9 @@
+---
+- name: Prepare
+  hosts: all
+  tasks:
+    - name: Install the package with the free command
+      ansible.builtin.package:
+        name: "{{ 'procps' if ansible_facts.os_family == 'Debian' else 'procps-ng' }}"
+        state: present
+        update_cache: true

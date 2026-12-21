@@ -1,0 +1,9 @@
+---
+- name: Converge
+  hosts: all
+  vars:
+    # These two cannot pass in a container.
+    preflight_check_ntp: false
+    preflight_check_swap: false
+  roles:
+    - role: preflight

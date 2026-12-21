@@ -8,6 +8,10 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Added
 
+- **API address in the `server` role** (#220): `axon_server_api_listen_address` sets `api_host`
+  in `axon-server.yml`, for example to `127.0.0.1` when the dashboard runs on the same host.
+  Without it, the file does not change.
+
 - **Configurable Debian repository for `agent`, `dash` and `cqlai`**: these roles hard-coded
   `packages.axonops.com` for the apt source, and all four Debian roles hard-coded the signing
   key URL. `agent`, `dash` and `cqlai` now read `axonops_debian_repository`, as `server`
@@ -24,6 +28,21 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Changed
 
+- **LDAP examples** (#223): connecting AxonOps Server to a directory and installing one are
+  now separate. `examples/axon-server-ldap.yml` connects to any LDAP directory, and the
+  optional `examples/openldap.yml` installs one. They replace
+  `examples/openldap-axon-server.yml`.
+
+  `examples/axon-server.yml` and `examples/air-gapped/axon-server.yml` no longer turn on
+  LDAP. Running the new version against a server with LDAP login **turns login off**, so set
+  `axon_server_ldap_enabled` and `axon_server_ldap_setting` first. In the air-gapped
+  playbook, `install_openldap: true` alone no longer turns on login.
+
+  For a directory that was installed with the old example, set `openldap_base_dn` in
+  `examples/openldap.yml` to the old value (`dc=axonops,dc=local` by default) and
+  `openldap_tls_common_name` to the name in its certificate. AxonOps Server now checks that
+  certificate, so its host must trust the CA.
+
 - **Cassandra agent loaded via `axonops-jvm.options`** (#148): the `cassandra` role
   `cassandra-env.sh` templates (3.11.x, 4.1.x, 5.0.x) now source
   `/usr/share/axonops/axonops-jvm.options` when that file is present (shipped by AxonOps
@@ -38,6 +57,49 @@ All notable changes to this collection are documented here. The format is based 
   role installed only when the download changed something. It now looks at what is installed.
   It also no longer downloads the archive again when the same version is installed and `/tmp`
   was cleared.
+
+- **`preflight` memory check was reversed** (#206): it warned on hosts with 8 GB or more and
+  said nothing on hosts with less. It now warns below `preflight_min_memory_mb`, which is
+  `7500` by default, so that a server sold as 8 GB passes. The message has the detected and
+  the recommended amount. The check still never fails a play.
+
+- **The nginx proxy of the `dash` role could not be installed, and its TLS settings were
+  outdated** (#222): with `ssl_create: true`, the role installed packages that Debian, Ubuntu
+  and Rocky Linux do not have. The proxy now allows TLS 1.2 and 1.3 instead of TLS 1.1 and
+  1.2, and sends the `Host`, `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` headers.
+  New optional keys of `axon_dash_nginx` set the ciphers, curves, HTTP redirect and HSTS.
+  nginx starts at boot, and the role tests the configuration and reloads nginx instead of
+  restarting it, except when `listen` changes. If the test fails, the old file is put back.
+  The role no longer changes the permissions of other sites' files. On hosts with SELinux
+  enabled, it sets `httpd_can_network_connect`. With `enabled: true`, the configuration file
+  changes on the next run.
+
+- **Special characters in passwords broke `axon-server.yml`** (#205): the `server` role wrote
+  the search database user name and password without quotes. A password such as `!Abcdef123`
+  made the file invalid, and others were cut short or read as a number. The search database
+  and CQL credentials and the license key are now quoted and escaped, so every character is
+  kept. Remove any quotes or escaping that were added inside these values as a workaround,
+  such as `"'!Abcdef123'"` for the search database password or `\"` in a CQL password. Spaces
+  at the start or end of the search database credentials are now kept too. If a search
+  database user name or password is set, the file changes once, and `axon-server` restarts on
+  the next run.
+
+- **`cassandra` and `kafka` roles restarted `axon-agent` on every run** (#208): the check for
+  the group membership of the `axonops` user compared a user ID with user names and never
+  matched. The agent is now restarted only when the role has to change the user's group or
+  home folder. Both roles also removed `axonops` from every other extra group. On a host with
+  both roles, each run removed the group that the other role had added. Extra groups are now
+  kept.
+
+- **Modules and the `configurations` role no longer print secrets** (#211): a failed API
+  request put the request headers and data in the error message, which exposed the API token,
+  the login password and integration secrets. Errors now show the method and URL with the
+  server's response or the connection error. On a 401 or 403 they also name the credential
+  that was used and its environment variable, but never the value. The secret arguments of
+  the integration, `backup` and `commitlog_archive` modules have `no_log`, and stored secrets
+  are masked in the diff. The role printed the secrets in its `config/` files with `-v` or
+  `enable_logging: true`, and now hides them. Replace every token, password or webhook URL
+  that appeared in output that was shared or stored, for example in CI logs.
 
 - **`agent` role added the agent twice on method switch** (#148): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`

@@ -2,7 +2,11 @@
 
 ## Overview
 
-The `openldap` role installs a local OpenLDAP (`slapd`) directory and seeds it with users and groups. AxonOps Server can then use it for LDAP authentication and role mapping. Use it to demo, test or run AxonOps LDAP/RBAC without a corporate directory.
+The `openldap` role installs an OpenLDAP (`slapd`) directory with users and groups.
+
+**This role is optional.** It is for people who want to log in to AxonOps with LDAP and have no directory yet. With an existing LDAP server or Active Directory, skip it and follow [LDAP Configuration](server.md#ldap-configuration) in the server role.
+
+OpenLDAP is a community directory server. It is not part of AxonOps.
 
 The role:
 
@@ -218,26 +222,20 @@ LDAPTLS_CACERT=/etc/ldap/tls/ca.crt ldapwhoami -x -H ldaps://ldap.example.com \
   -D "uid=alice,ou=People,dc=axonops,dc=local" -W
 ```
 
-### 3. Directory plus AxonOps Server with LDAP authentication
+### 3. Connect AxonOps Server to the directory
 
-See [`examples/openldap-axon-server.yml`](../../examples/openldap-axon-server.yml). The second play passes the published fact to the `server` role:
+Two playbooks do this, one after the other:
+
+1. [openldap.yml](../../examples/openldap.yml) installs the directory and prints the values for the second playbook.
+2. [axon-server-ldap.yml](../../examples/axon-server-ldap.yml) connects AxonOps Server. It works the same with any other directory.
+
+When both roles run in one playbook, the published fact can be used instead of writing the setting by hand. It uses the directory administrator as `bindDN`:
 
 ```yaml
-- name: Deploy AxonOps Server with LDAP authentication
-  hosts: axon-server
-  become: true
-  vars:
-    axon_server_org_name: "mycompany"
-    axon_server_license_key: "{{ vault_axon_server_license_key }}"
-    axon_server_ldap_enabled: true
-    axon_server_ldap_setting: >-
-      {{ hostvars[groups['ldap'][0]]['openldap_axon_server_ldap_setting']
-         | combine({'bindPassword': vault_openldap_admin_password}) }}
-  roles:
-    - axonops.axonops.server
+axon_server_ldap_setting: >-
+  {{ hostvars[groups['ldap'][0]]['openldap_axon_server_ldap_setting']
+     | combine({'bindPassword': vault_openldap_admin_password}) }}
 ```
-
-To write the setting by hand instead, copy the values from the fact above into `axon_server_ldap_setting`.
 
 **License requirement:** axon-server only enables LDAP with a valid license key (`axon_server_license_key`). Without one, the `server` role prints a warning and LDAP login does not work.
 
@@ -245,9 +243,9 @@ To write the setting by hand instead, copy the values from the fact above into `
 
 Run these steps once against a real axon-server:
 
-1. Run `examples/openldap-axon-server.yml` with a valid license key.
+1. Run `examples/openldap.yml`, make the axon-server host trust the CA, and run `examples/axon-server-ldap.yml` with a valid license key.
 2. On the LDAP host, confirm the user's groups:
-   `ldapsearch -x -H ldap://localhost -D "uid=alice,ou=People,dc=axonops,dc=local" -W -b "uid=alice,ou=People,dc=axonops,dc=local" -s base memberOf`
+   `ldapsearch -x -H ldap://localhost -D "uid=alice,ou=People,dc=example,dc=com" -W -b "uid=alice,ou=People,dc=example,dc=com" -s base memberOf`
 3. On the axon-server host, confirm `/etc/axonops/axon-server.yml` has `auth.enabled: true`, `type: LDAP` and the expected `rolesMapping`.
 4. Log in to axon-dash as `alice`. The user must get the AxonOps role mapped to `axonops_super` (super user).
 5. Log in as `bob`. The user must get read-only access.

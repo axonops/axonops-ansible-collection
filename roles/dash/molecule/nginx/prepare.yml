@@ -1,0 +1,37 @@
+---
+- name: Prepare
+  hosts: all
+  tasks:
+    - name: Update the apt cache
+      ansible.builtin.apt:
+        update_cache: true
+      when: ansible_os_family == 'Debian'
+
+    - name: Install the tools used by the checks
+      ansible.builtin.package:
+        # The RedHat images have curl-minimal, which conflicts with curl.
+        name: "{{ ['openssl', 'curl'] if ansible_os_family == 'Debian' else ['openssl'] }}"
+
+    - name: Copy the stub upstream
+      ansible.builtin.copy:
+        src: upstream.py
+        dest: /opt/upstream.py
+        mode: "0644"
+
+    - name: Create a service for the stub upstream
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/upstream.service
+        mode: "0644"
+        content: |
+          [Service]
+          ExecStart=/usr/bin/python3 /opt/upstream.py
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Start the stub upstream
+      ansible.builtin.systemd:
+        name: upstream
+        state: started
+        enabled: true
+        daemon_reload: true
