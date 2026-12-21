@@ -19,7 +19,8 @@ cluster that the playbooks reject, contact [AxonOps support](https://axonops.com
 `connect_existing_cluster` makes these changes and no others:
 
 - The AxonOps package source: `/etc/apt/sources.list.d/packages_axonops_com_apt.list` and
-  `/usr/share/keyrings/axonops-archive-keyring.gpg` on Debian and Ubuntu,
+  `/usr/share/keyrings/axonops-archive-keyring.gpg` on Debian and Ubuntu (the downloaded key
+  also stays in `/tmp/axonops-repo-signing-key.gpg`),
   `/etc/yum.repos.d/axonops-yum-noarch.repo` on RHEL and Rocky Linux.
 - The packages `axon-agent` and the Java agent for the Cassandra and Java versions, for example
   `axon-cassandra5.0-agent-jdk17`. On Debian and Ubuntu, `gnupg`, `apt-transport-https` and
@@ -48,7 +49,12 @@ Cassandra keeps running. The Java agent loads at the next restart, which `rollin
 one node at a time. During package installation the playbook sets `NEEDRESTART_MODE=l`, so that
 `needrestart` on Debian and Ubuntu lists services instead of restarting them.
 
-`cassandra.yaml`, the JVM settings, kernel settings, other packages and the data are not touched.
+`cassandra.yaml`, the JVM settings, kernel settings and the data are not touched. The package
+lists are refreshed, and no other installed package is upgraded or removed.
+
+The playbook sets two agent role variables itself, so values for them in the inventory have no
+effect: `axon_agent_cassandra_config` (the line above) and `axon_agent_sudoers` (the rule above,
+built from `cassandra_service`).
 
 ## Supported versions
 
@@ -94,14 +100,18 @@ The playbook prints, for each server, the Cassandra and Java versions, any probl
 settings to put in the inventory:
 
 ```text
-Cassandra 4.0.21 on Java 11
-Settings for the inventory:
-axon_java_agent: axon-cassandra4.0-agent
-axon_agent_cassandra_config_directory: /srv/cass/conf
-cassandra_user: dbuser
-cassandra_group: dbuser
-cassandra_service: mydb
-cassandra_nodetool: /srv/cass/bin/nodetool
+ok: [cass1] => {
+    "msg": [
+        "Cassandra 5.0.9 on Java 17",
+        "Settings for the inventory:",
+        "axon_java_agent: axon-cassandra5.0-agent-jdk17",
+        "axon_agent_cassandra_config_directory: /etc/cassandra",
+        "cassandra_user: cassandra",
+        "cassandra_group: cassandra",
+        "cassandra_service: cassandra",
+        "cassandra_nodetool: /usr/bin/nodetool"
+    ]
+}
 ```
 
 Lines that start with `PROBLEM` must be fixed before going on. A `NOTE` that `nodetool status`
@@ -148,8 +158,14 @@ ansible-playbook -i inventory axonops.axonops.connect_existing_cluster
 ```
 
 The playbook works on one server at a time and stops at the first error. Before it changes a
-server it checks the settings, the Cassandra user, `cassandra-env.sh` and the connection to the
-AxonOps server. Set `axon_agent_check_connection: false` to skip the connection check, for
+server it checks:
+
+- that `axon_java_agent` is the right package for the Cassandra and Java versions that run on
+  the server, so a missing or copied value cannot install the wrong agent;
+- that `cassandra_service`, `cassandra_user` and `cassandra_group` are plain names, because the
+  service name goes into the sudo rule;
+- that the Cassandra user and `cassandra-env.sh` exist;
+- the connection to the AxonOps server. Set `axon_agent_check_connection: false` to skip the connection check, for
 example when a proxy is in the way.
 
 A second run changes nothing.
@@ -170,8 +186,14 @@ For each node, the playbook:
    up and normal again, then goes on to the next node.
 
 If JMX needs a login, set `cassandra_jmx_user` and `cassandra_jmx_password`. The playbook writes
-the login to a temporary file that only root can read, passes it to `nodetool` with `-pwf`, and
-deletes the file at the end, also after an error. The password does not appear in the output.
+the login to a temporary file in `/tmp` that only root can read, passes it to `nodetool` with
+`-pwf`, and deletes the file at the end, also when a task fails. If the run is interrupted, for
+example with Ctrl-C or a lost connection, the file stays until it is deleted by hand. The
+password does not appear in the output.
+
+Each node gets 600 seconds to accept connections and to see every node up again. A node that
+replays a large commit log may need longer: set `cassandra_restart_timeout` in seconds. When
+the time runs out the run stops, and the node keeps starting on its own.
 
 `--check` shows which nodes would restart and restarts none.
 
@@ -181,7 +203,9 @@ After the restart the nodes appear in AxonOps. Running `inspect_cluster` again s
 ## Removing AxonOps
 
 Cassandra does not start when `cassandra-env.sh` loads the Java agent and the agent files are
-gone, so removal takes three runs:
+gone. The playbook therefore removes the agent only when Cassandra does not run it and no line in
+`cassandra-env.sh` mentions `/usr/share/axonops/`. If Cassandra was restarted after connecting,
+removal takes three runs:
 
 ```bash
 # 1. Remove the line from cassandra-env.sh. The agent stays while Cassandra still runs it.
@@ -200,11 +224,17 @@ What stays:
 - On Debian and Ubuntu, `gnupg`, `apt-transport-https` and `debian-archive-keyring` if the
   connect step installed them, and the rewritten comment lines in `/etc/apt/sources.list`.
 
+If Cassandra was never restarted after connecting, the first run removes everything.
+
 ## How the playbooks are tested
 
 The `existing-cluster` Molecule scenario in `extensions/molecule/` installs Cassandra without
-this collection, records the state of the server, runs the playbooks, and compares the state
-after each step with the list above:
+this collection and records the state of the server. It then connects the server and compares
+the state with the list above, checks that Cassandra was not restarted, and checks the sudo
+rule, the group memberships and the one added line. It runs each playbook with unsafe settings
+(a wrong Java agent, bad service names, a node down or unknown, a missing `cassandra-env.sh`) and
+checks that each run stops and changes nothing. Last, it restarts, removes AxonOps, and compares
+the state with the state before:
 
 | Platform | Cassandra |
 |----------|-----------|

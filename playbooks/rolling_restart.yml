@@ -4,7 +4,8 @@
 #
 #   ansible-playbook axonops.axonops.rolling_restart -i inventory
 #
-# If JMX needs a login, set cassandra_jmx_user and cassandra_jmx_password.
+# If JMX needs a login, set cassandra_jmx_user and cassandra_jmx_password. Each node gets
+# cassandra_restart_timeout seconds (default 600) to come back; after that the run stops.
 - name: Restart Cassandra one node at a time
   hosts: "{{ cassandra_hosts | default('cassandra') }}"
   become: true
@@ -14,9 +15,13 @@
   vars:
     _login: "{{ cassandra_jmx_password | default('', true) | length > 0 }}"
     _nodetool: >-
-      {{ [cassandra_nodetool | default('nodetool')]
+      {{ [cassandra_nodetool | default('nodetool', true)]
          + (['-u', cassandra_jmx_user | default('cassandra'), '-pwf', _password_file.path] if _login | bool else []) }}
-    _not_up: "{{ _ring.stdout_lines | select('match', '[UD][NLJM] ') | reject('match', 'UN ') | list }}"
+    # Node states in nodetool status: U(p) or D(own), then N(ormal), L(eaving), J(oining) or M(oving); ? when unknown.
+    _not_up: "{{ _ring.stdout_lines | select('match', '[UD?][NLJM?] ') | reject('match', 'UN ') | list }}"
+    _up: "{{ _ring.stdout_lines | select('match', 'UN ') | list }}"
+    # How long to wait for a restarted node, in seconds. A node replaying a large commit log may need more.
+    _wait: "{{ cassandra_restart_timeout | default(600, true) | int }}"
   tasks:
     - name: Restart this node
       block:
@@ -48,7 +53,7 @@
 
         - name: Stop here if nodetool does not work
           ansible.builtin.assert:
-            that: _ring.rc == 0 and _ring.stdout_lines | select('match', 'UN ') | length > 0
+            that: _ring.rc == 0 and _up | length > 0
             fail_msg: >-
               nodetool status failed on {{ inventory_hostname }}, so nothing was restarted. Check that Cassandra
               runs, and check cassandra_nodetool, cassandra_jmx_user and cassandra_jmx_password.
@@ -63,7 +68,7 @@
 
         - name: Remember the number of nodes
           ansible.builtin.set_fact:
-            _nodes: "{{ _ring.stdout_lines | select('match', 'UN ') | length }}"
+            _nodes: "{{ _up | length }}"
 
         - name: Flush writes to disk and stop accepting requests
           ansible.builtin.command:
@@ -81,7 +86,7 @@
           register: _binary
           changed_when: false
           until: _binary.rc == 0 and _binary.stdout | trim == 'running'
-          retries: 60
+          retries: "{{ (_wait | int / 10) | round(0, 'ceil') | int }}"
           delay: 10
           when: not ansible_check_mode
 
@@ -90,8 +95,8 @@
             argv: "{{ _nodetool + ['status'] }}"
           register: _ring
           changed_when: false
-          until: _ring.rc == 0 and _not_up | length == 0 and _ring.stdout_lines | select('match', 'UN ') | length == _nodes | int
-          retries: 60
+          until: _ring.rc == 0 and _not_up | length == 0 and _up | length == _nodes | int
+          retries: "{{ (_wait | int / 10) | round(0, 'ceil') | int }}"
           delay: 10
           when: not ansible_check_mode
       always:

@@ -68,6 +68,118 @@
         connected: "{{ states.results[1].content | b64decode | from_json }}"
         changed_env: "{{ connected.files | dict2items | selectattr('key', 'match', '.*/cassandra-env.sh$') | rejectattr('value', 'in', before.files.values() | list) | list }}"
 
+- name: Check that the playbooks refuse unsafe settings
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  vars:
+    settings: "{{ dict(setting_names | zip(setting_names | map('extract', hostvars[inventory_hostname]))) }}"
+    setting_names: [axon_java_agent, axon_agent_cassandra_config_directory, cassandra_user, cassandra_group, cassandra_service,
+                    cassandra_nodetool, cassandra_jmx_user, cassandra_jmx_password]
+  tasks:
+    - name: Add nodetool stand-ins that report a node down, and a node in an unknown state
+      ansible.builtin.copy:
+        dest: "/root/nodetool-{{ item.key }}"
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          echo "Datacenter: datacenter1"
+          echo "UN  10.0.0.1  100 KiB  16  100.0%  11111111-1111-1111-1111-111111111111  rack1"
+          echo "{{ item.value }}  10.0.0.2  100 KiB  16  100.0%  22222222-2222-2222-2222-222222222222  rack1"
+      loop: "{{ {'down': 'DN', 'unknown': '?N'} | dict2items }}"
+
+    - name: Record when Cassandra started
+      ansible.builtin.script:
+        cmd: files/snapshot.py /root/refuse-before.json
+        executable: python3
+      changed_when: false
+
+    - name: Check that each unsafe setting is refused
+      ansible.builtin.include_tasks: refuse.yml
+      loop_control:
+        loop_var: case
+      loop:
+        - {playbook: connect_existing_cluster, extra: {axon_java_agent: axon-cassandra4.1-agent}, message: does not match}
+        - {playbook: connect_existing_cluster, extra: {axon_java_agent: ""}, message: does not match}
+        - {playbook: connect_existing_cluster, extra: {cassandra_service: "cassandra,/bin/sh"}, message: cassandra_service}
+        - {playbook: connect_existing_cluster, extra: {cassandra_service: ""}, message: cassandra_service}
+        - {playbook: rolling_restart, extra: {cassandra_nodetool: /root/nodetool-down}, message: "Not every node is up"}
+        - {playbook: rolling_restart, extra: {cassandra_nodetool: /root/nodetool-unknown}, message: "Not every node is up"}
+        - {playbook: disconnect_existing_cluster, extra: {axon_agent_cassandra_config_directory: /nonexistent}, message: cassandra-env.sh}
+
+    - name: Record the state after the refused runs
+      ansible.builtin.script:
+        cmd: files/snapshot.py /root/refuse-after.json
+        executable: python3
+      changed_when: false
+
+    - name: Write the list of allowed changes
+      ansible.builtin.copy:
+        dest: /root/allowed-refuse.json
+        mode: "0600"
+        content: "{{ {'files': ['/var/lib/axonops/*', '/var/log/axonops/*']} | to_json }}"
+
+    - name: Check that the refused runs changed nothing
+      ansible.builtin.script:
+        cmd: files/compare.py /root/refuse-before.json /root/refuse-after.json /root/allowed-refuse.json
+        executable: python3
+      changed_when: false
+
+    - name: Read the states
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: [/root/refuse-before.json, /root/refuse-after.json]
+      register: refuse_states
+
+    - name: Check that the refused runs restarted nothing
+      ansible.builtin.assert:
+        that:
+          - (refuse_states.results[0].content | b64decode | from_json).cassandra == (refuse_states.results[1].content | b64decode | from_json).cassandra
+
+    - name: Check the sudo rule
+      ansible.builtin.command:
+        argv: [visudo, -c, -f, /etc/sudoers.d/axonops]
+      changed_when: false
+
+    - name: Read the sudo rule
+      ansible.builtin.slurp:
+        src: /etc/sudoers.d/axonops
+      register: sudo_rule
+
+    - name: Check that the sudo rule covers only the Cassandra service
+      ansible.builtin.assert:
+        that:
+          - (sudo_rule.content | b64decode).splitlines() | select('match', 'axonops ') | list == [expected]
+      vars:
+        expected: "axonops ALL=NOPASSWD: {{ ['start', 'restart', 'stop', 'status'] | map('regex_replace', '^(.*)$', '/bin/systemctl \\1 ' ~ cassandra_service) | join(',') }}"
+
+    - name: Read the group memberships
+      ansible.builtin.command:
+        argv: [id, -nG, "{{ item }}"]
+      loop: [axonops, "{{ cassandra_user }}"]
+      register: memberships
+      changed_when: false
+
+    - name: Check that the agent and Cassandra can read each other's files
+      ansible.builtin.assert:
+        that:
+          - cassandra_group in memberships.results[0].stdout.split()
+          - "'axonops' in memberships.results[1].stdout.split()"
+
+    - name: Read cassandra-env.sh and the copy from before
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: [/root/cassandra-env.sh.before, "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"]
+      register: env_files
+
+    - name: Check that connecting added one line to cassandra-env.sh and changed nothing else
+      ansible.builtin.assert:
+        that:
+          - after == before + ['. /usr/share/axonops/axonops-jvm.options']
+      vars:
+        before: "{{ (env_files.results[0].content | b64decode).splitlines() }}"
+        after: "{{ (env_files.results[1].content | b64decode).splitlines() }}"
+
 - name: Restart Cassandra to load the Java agent
   ansible.builtin.import_playbook: ../../../playbooks/rolling_restart.yml
 

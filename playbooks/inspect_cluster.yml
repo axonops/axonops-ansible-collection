@@ -10,33 +10,26 @@
   hosts: "{{ cassandra_hosts | default('cassandra') }}"
   become: true
   gather_facts: false
+  vars_files:
+    - vars/java_agents.yml
   vars:
-    _server_host: "{{ axon_agent_server_host | default('agents.axonops.cloud') }}"
-    _server_port: "{{ axon_agent_server_port | default(443 if _server_host == 'agents.axonops.cloud' else 1888) }}"
-    # Cassandra version: {Java version: package}
-    _packages:
-      "3.0": {"8": axon-cassandra3.0-agent}
-      "3.11": {"8": axon-cassandra3.11-agent}
-      "4.0": {"8": axon-cassandra4.0-agent-jdk8, "11": axon-cassandra4.0-agent}
-      "4.1": {"8": axon-cassandra4.1-agent-jdk8, "11": axon-cassandra4.1-agent}
-      "5.0": {"11": axon-cassandra5.0-agent-jdk11, "17": axon-cassandra5.0-agent-jdk17}
+    _server_host: "{{ axon_agent_server_host | default('agents.axonops.cloud', true) }}"
+    _server_port: "{{ axon_agent_server_port | default(443 if _server_host == 'agents.axonops.cloud' else 1888, true) }}"
+    # Node states in nodetool status: U(p) or D(own), then N(ormal), L(eaving), J(oining) or M(oving); ? when unknown.
+    _node_lines: "{{ _ring.stdout_lines | default([]) | select('match', '[UD?][NLJM?] ') | list }}"
   tasks:
     - name: Read the running Cassandra process
-      ansible.builtin.script:
-        cmd: files/inspect_cassandra.sh
-      register: _process
-      changed_when: false
-      check_mode: false
+      ansible.builtin.include_tasks: tasks/read_cassandra.yml
 
     - name: Stop if Cassandra is not running
       ansible.builtin.assert:
-        that: _process.stdout_lines | length > 0
+        that: _cassandra.running
         fail_msg: No running Cassandra was found on {{ inventory_hostname }}. Start Cassandra and run the playbook again.
         quiet: true
 
     - name: Stop for DataStax Enterprise
       ansible.builtin.assert:
-        that: "'main=com.datastax.bdp.DseModule' not in _process.stdout_lines"
+        that: _cassandra.main != 'com.datastax.bdp.DseModule'
         fail_msg: This server runs DataStax Enterprise, which this playbook does not cover. Contact AxonOps support.
         quiet: true
 
@@ -50,9 +43,7 @@
 
     - name: Ask Cassandra for the state of the nodes
       ansible.builtin.command:
-        argv: ["{{ _fact.nodetool }}", status]
-      vars:
-        _fact: "{{ dict(_process.stdout_lines | map('split', '=', 1)) }}"
+        argv: ["{{ _cassandra.nodetool }}", status]
       register: _ring
       changed_when: false
       check_mode: false
@@ -61,23 +52,18 @@
     - name: Collect the results
       ansible.builtin.set_fact:
         cassandra_inspection:
-          version: "{{ _fact.version }}"
-          java: "{{ _java }}"
-          package: "{{ (_packages[_release] | default({}))[_java] | default('') }}"
-          config_dir: "{{ _fact.config_dir | default('') }}"
-          user: "{{ _fact.user }}"
-          group: "{{ _fact.group }}"
-          service: "{{ _fact.service }}"
-          nodetool: "{{ _fact.nodetool }}"
-          agent_loaded: "{{ _fact.agents | int > 0 }}"
+          version: "{{ _cassandra.version }}"
+          java: "{{ _cassandra.java_major }}"
+          package: "{{ _cassandra.package }}"
+          config_dir: "{{ _cassandra.config_dir | default('') }}"
+          user: "{{ _cassandra.user }}"
+          group: "{{ _cassandra.group }}"
+          service: "{{ _cassandra.service }}"
+          nodetool: "{{ _cassandra.nodetool }}"
+          agent_loaded: "{{ _cassandra.agents > 0 }}"
           server_reachable: "{{ _server.state | default('') == 'started' }}"
-          nodes_up: "{{ _ring.stdout_lines | default([]) | select('match', 'UN ') | length if _ring.rc | default(1) == 0 else 'unknown' }}"
-          nodes_not_up: "{{ _ring.stdout_lines | default([]) | select('match', '[UD][NLJM] ') | reject('match', 'UN ') | length if _ring.rc | default(1) == 0 else 'unknown' }}"
-      vars:
-        _fact: "{{ dict(_process.stdout_lines | map('split', '=', 1)) }}"
-        _release: "{{ _fact.version.split('.')[:2] | join('.') }}"
-        # Java 8 calls itself 1.8.
-        _java: "{{ _fact.java.split('.')[1] if _fact.java.startswith('1.') else _fact.java.split('.')[0] }}"
+          nodes_up: "{{ (_node_lines | select('match', 'UN ') | list | length) if _ring.rc | default(1) == 0 else 'unknown' }}"
+          nodes_not_up: "{{ (_node_lines | reject('match', 'UN ') | list | length) if _ring.rc | default(1) == 0 else 'unknown' }}"
 
     - name: Show the results
       ansible.builtin.debug:
@@ -97,5 +83,5 @@
              + (['PROBLEM: the folder with cassandra-env.sh was not found.'] if not r.config_dir else [])
              + (['PROBLEM: Cassandra does not run as a systemd service.'] if not r.service else [])
              + (['NOTE: nodetool status failed, so the state of the nodes is unknown. JMX may need a login.'] if r.nodes_up == 'unknown' else [])
-             + (['PROBLEM: ' ~ r.nodes_not_up ~ ' node(s) are not up and normal. Repair this first.'] if r.nodes_not_up | int > 0 else [])
+             + (['PROBLEM: ' ~ r.nodes_not_up ~ ' node(s) are not up and normal. Repair this first.'] if r.nodes_not_up != 'unknown' and r.nodes_not_up | int > 0 else [])
              + (['NOTE: an AxonOps Java agent is already loaded.'] if r.agent_loaded | bool else []) }}

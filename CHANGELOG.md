@@ -8,11 +8,12 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Added
 
-- **Playbooks for existing Cassandra clusters**: `inspect_cluster`, `connect_existing_cluster`,
-  `rolling_restart` and `disconnect_existing_cluster` in the new `playbooks/` folder connect a
-  running Cassandra cluster that this collection did not install to AxonOps Cloud or
-  self-hosted AxonOps. They install only the AxonOps agent and Java agent, do not restart
-  Cassandra while connecting, and undo the changes on request. See
+- **Playbooks for existing Cassandra clusters**: `inspect_cluster`,
+  `connect_existing_cluster`, `rolling_restart` and `disconnect_existing_cluster` in the new
+  `playbooks/` folder connect a running Cassandra cluster that this collection did not
+  install to AxonOps Cloud or self-hosted AxonOps. They install only the AxonOps agent and
+  Java agent, refuse a Java agent that does not match the running Cassandra and Java, do not
+  restart Cassandra while connecting, and undo the changes on request. See
   `docs/existing-clusters.md`. The Molecule scenario `extensions/molecule/existing-cluster`
   tests them against the Apache Debian package, the Apache RPM and a tar file install.
 

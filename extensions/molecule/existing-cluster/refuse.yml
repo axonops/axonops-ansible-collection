@@ -1,0 +1,22 @@
+---
+# Runs a playbook with unsafe settings and checks that it stops with the expected message.
+# Variables: case.playbook, case.extra (settings for -e), case.message.
+- name: "Run {{ case.playbook }} with {{ case.extra | to_json }}"
+  ansible.builtin.command:
+    argv:
+      - ansible-playbook
+      - -i
+      - "{{ inventory_dir }}"
+      - "{{ playbook_dir }}/../../../playbooks/{{ case.playbook }}.yml"
+      - -e
+      - "{{ settings | combine(case.extra) | to_json }}"
+  environment:
+    # Plain output, with each message on one line.
+    ANSIBLE_STDOUT_CALLBACK: ansible.builtin.json
+    ANSIBLE_NOCOLOR: "1"
+    ANSIBLE_FORCE_COLOR: "0"
+  delegate_to: localhost
+  become: false
+  register: refused
+  changed_when: false
+  failed_when: refused.rc == 0 or case.message not in (refused.stdout | default('')) ~ (refused.stderr | default(''))

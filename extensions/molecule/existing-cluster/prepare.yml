@@ -139,6 +139,13 @@
       delay: 10
       changed_when: false
 
+    - name: Keep a copy of cassandra-env.sh
+      ansible.builtin.copy:
+        src: "{{ {'deb': '/etc/cassandra', 'rpm': '/etc/cassandra/conf', 'tar': '/srv/cass/conf'}[install_method] }}/cassandra-env.sh"
+        dest: /root/cassandra-env.sh.before
+        remote_src: true
+        mode: "0600"
+
     - name: Record the state of the server before AxonOps
       ansible.builtin.script:
         cmd: files/snapshot.py /root/before.json
