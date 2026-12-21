@@ -52,6 +52,17 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **The nginx proxy of the `dash` role could not be installed, and its TLS settings were
+  outdated** (#222): with `ssl_create: true`, the role installed packages that Debian, Ubuntu
+  and Rocky Linux do not have. The proxy now allows TLS 1.2 and 1.3 instead of TLS 1.1 and
+  1.2, and sends the `Host`, `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` headers.
+  New optional keys of `axon_dash_nginx` set the ciphers, curves, HTTP redirect and HSTS.
+  nginx starts at boot, and the role tests the configuration and reloads nginx instead of
+  restarting it, except when `listen` changes. If the test fails, the old file is put back.
+  The role no longer changes the permissions of other sites' files. On hosts with SELinux
+  enabled, it sets `httpd_can_network_connect`. With `enabled: true`, the configuration file
+  changes on the next run.
+
 - **Special characters in passwords broke `axon-server.yml`** (#205): the `server` role wrote
   the search database user name and password without quotes. A password such as `!Abcdef123`
   made the file invalid, and others were cut short or read as a number. The search database
