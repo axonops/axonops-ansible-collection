@@ -1,6 +1,6 @@
 ---
 # Detect the installed version and refuse unsafe states before anything is
-# downloaded or changed. Sets _opensearch_installed_version.
+# downloaded or changed. Sets _opensearch_installed_version and _opensearch_install_needed.
 
 - name: Check for existing OpenSearch lib directory
   ansible.builtin.stat:
@@ -33,6 +33,12 @@
           | regex_replace('^opensearch-([0-9.]+)\.jar$', '\1'))
          if _opensearch_core_jar.files | default([]) | length > 0 else '' }}
 
+# The archive can be in /tmp from a run that stopped before it was extracted. So look at what
+# is installed, and not at whether the archive was downloaded in this run.
+- name: Determine whether OpenSearch has to be installed
+  ansible.builtin.set_fact:
+    _opensearch_install_needed: "{{ _opensearch_installed_version | length == 0 }}"
+
 - name: Find leftovers from an interrupted upgrade
   ansible.builtin.find:
     paths: "{{ opensearch_install_root }}"
@@ -58,9 +64,20 @@
       - _opensearch_installed_version | length > 0 or not _opensearch_conf_stat.stat.exists
     fail_msg: >-
       {{ opensearch_conf_dir }} exists but no OpenSearch core jar was found in
-      {{ opensearch_install_root }}/lib. A previous upgrade may have been
-      interrupted. Restore the distribution from {{ opensearch_install_root }}/.old-*
-      (move its entries back into {{ opensearch_install_root }}) and re-run.
+      {{ opensearch_install_root }}/lib. If a previous upgrade was interrupted,
+      restore the distribution from {{ opensearch_install_root }}/.old-*
+      (move its entries back into {{ opensearch_install_root }}) and re-run. If
+      the first install was interrupted and there is no data on this host, remove
+      {{ opensearch_install_root }} and re-run.
+
+- name: Refuse to install over an existing distribution
+  ansible.builtin.assert:
+    that:
+      - _opensearch_installed_version | length == 0 or _opensearch_conf_stat.stat.exists
+    fail_msg: >-
+      OpenSearch {{ _opensearch_installed_version }} is installed in
+      {{ opensearch_install_root }}, but {{ opensearch_conf_dir }} does not exist.
+      Correct opensearch_conf_dir or restore the directory, and re-run.
 
 - name: Refuse to downgrade OpenSearch
   ansible.builtin.assert:

@@ -11,6 +11,19 @@
       ansible.builtin.set_fact:
         axon_server_config_text: "{{ axon_server_config.content | b64decode }}"
 
+    - name: Credentials survive rendering
+      ansible.builtin.assert:
+        that: _config[item.key] == item.value
+      vars:
+        _rendered: "{{ axon_server_config_text | from_yaml }}"
+        _config: "{{ _rendered | combine(_rendered.search_db) }}"
+      loop:
+        - {key: username, value: '@molecule: search'}
+        - {key: password, value: '!@#%&*"\molecule'}
+        - {key: cql_username, value: '#molecule'}
+        - {key: cql_password, value: '!cql"pass\word'}
+        - {key: license_key, value: 'molecule"license\key'}
+
     - name: Assert Reports v2 axon_reporting_url is templated and legacy axon_dash_url is not
       # The default axon_server_version is >= 2.0.39, so the new-syntax branch
       # must be selected.
@@ -139,3 +152,108 @@
           loop: [true, false, "true", "false", null]
           loop_control:
             loop_var: skip_verify
+
+- name: Render the template with passwords that are special in YAML
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - ../../defaults/main.yml
+  tasks:
+    - name: Render every credential from the same password
+      # Variables of a block win over vars_files.
+      vars:
+        axon_server_org_name: test-org
+        axon_server_cql_hosts: ["127.0.0.1"]
+        axon_server_searchdb_username: "{{ password }}"
+        axon_server_searchdb_password: "{{ password }}"
+        axon_server_username: "{{ password }}"
+        axon_server_password: "{{ password }}"
+        axon_server_license_key: "{{ password }}"
+      block:
+        - name: Every password in the table survives
+          ansible.builtin.assert:
+            that:
+              - _config.search_db.username == password
+              - _config.search_db.password == password
+              - _config.cql_username == password
+              - _config.cql_password == password
+              - _config.license_key == password
+          vars:
+            _config: "{{ lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') | from_yaml }}"
+          loop:
+            - "!Abcdef123"
+            - "@Abcdef123"
+            - "%Abcdef123"
+            - "*Abcdef123"
+            - "{Abcdef123"
+            - "`Abcdef123"
+            - "Abc: def123"
+            - "&Abcdef123"
+            - "#Abcdef123"
+            - "Abc #def123"
+            - "1234567890"
+            - "Abcdef123!"
+            - "Abcdef123"
+            - "a\"b\\c'd"
+            - "null"
+            - "pässwörd-😀"
+          loop_control:
+            loop_var: password
+
+        - name: A password given as a number is written as a string
+          ansible.builtin.assert:
+            that: _config.search_db.password == '1234567890'
+          vars:
+            password: 1234567890
+            _config: "{{ lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') | from_yaml }}"
+
+        # ansible-vault encrypt_string --stdin-name keeps the newline that echo adds.
+        - name: A newline at the end of a password is removed
+          ansible.builtin.assert:
+            that:
+              - _config.search_db.password == 'Abcdef123'
+              - _config.cql_password == 'Abcdef123'
+          vars:
+            password: "Abcdef123\n"
+            _config: "{{ lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') | from_yaml }}"
+
+        - name: Empty variables stay empty
+          ansible.builtin.assert:
+            that:
+              - _config.search_db.password is not defined
+              - _config.cql_username == ''
+              - _config.cql_password == ''
+              - _config.license_key == ''
+          vars:
+            password:
+            _config: "{{ lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') | from_yaml }}"
+
+- name: Assert api_host is written only when set
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - ../../defaults/main.yml
+  vars:
+    axon_server_org_name: test-org
+    _text: "{{ lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') }}"
+  tasks:
+    - name: Without the variable there is no api_host
+      ansible.builtin.assert:
+        that: "'api_host' not in (_text | from_yaml)"
+
+    - name: An empty value is the same as no value
+      ansible.builtin.assert:
+        that: "'api_host' not in (_text | from_yaml)"
+      vars:
+        axon_server_api_listen_address: "{{ item }}"
+      loop: ["", null]
+
+    - name: A value is written and the other addresses stay the same
+      ansible.builtin.assert:
+        that:
+          - (_text | from_yaml).api_host == item
+          - (_text | from_yaml).host == '0.0.0.0'
+          - (_text | from_yaml).api_port == 8080
+      vars:
+        axon_server_api_listen_address: "{{ item }}"
+      loop: [127.0.0.1, "::1"]

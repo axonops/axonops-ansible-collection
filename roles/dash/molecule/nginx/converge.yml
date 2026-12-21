@@ -1,0 +1,13 @@
+---
+- name: Converge with every key of axon_dash_nginx
+  hosts: all
+  vars_files:
+    - vars.yml
+  tasks:
+    # axon-dash itself is covered by the default scenario.
+    - name: Include only the nginx tasks of the role
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: nginx.yml
+      vars:
+        axon_dash_nginx: "{{ verify_all_keys }}"
