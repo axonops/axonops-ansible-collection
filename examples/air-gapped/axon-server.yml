@@ -42,7 +42,8 @@
     axon_server_license_key: "{{ lookup('ansible.builtin.env', 'AXON_SERVER_LICENSE_KEY') }}"
     install_cassandra: true
     install_opensearch: true
-    install_openldap: true
+    # Only for people who have no LDAP server or Active Directory yet.
+    install_openldap: false
     axon_server_cql_hosts:
       - localhost:9042
     axon_dash_listen_address: 0.0.0.0
@@ -87,7 +88,34 @@
     # certificate instead in production.
     axon_server_searchdb_tls_skip_verify: true
 
-    # --- OpenLDAP ---
+    # --- Login with LDAP or Active Directory ---
+    # Without it, everyone who can reach the dashboard can use it, so limit access to port
+    # 3000. To turn it on, set this to true and change the values in ldap_directory. They are
+    # not used with install_openldap: true.
+    axon_server_ldap_enabled: false
+    ldap_directory:
+      host: ldap.example.com
+      port: 636
+      useSSL: true
+      startTLS: false
+      insecureSkipVerify: false
+      base: dc=example,dc=com
+      bindDN: uid=axonops-bind,ou=People,dc=example,dc=com
+      bindPassword: "{{ lookup('ansible.builtin.env', 'LDAP_BIND_PASSWORD') }}"
+      userFilter: (uid=%s)    # Active Directory (not tested): (sAMAccountName=%s)
+      rolesAttribute: memberOf
+      callAttempts: 3
+      rolesMapping:
+        _global_:
+          superUserRole: cn=axonops_super,ou=Groups,dc=example,dc=com
+          adminRole: cn=axonops_admin,ou=Groups,dc=example,dc=com
+          readOnlyRole: cn=axonops_readonly,ou=Groups,dc=example,dc=com
+          backupAdminRole: cn=axonops_backup,ou=Groups,dc=example,dc=com
+    axon_server_ldap_setting: >-
+      {{ (openldap_axon_server_ldap_setting | combine({'bindPassword': openldap_admin_password}))
+         if install_openldap | bool else ldap_directory }}
+
+    # --- OpenLDAP (used when install_openldap: true) ---
     # RHEL: the role would install epel-release; EPEL must already come from the internal mirror.
     openldap_install_epel: false
     openldap_admin_password: "{{ lookup('ansible.builtin.env', 'OPENLDAP_ADMIN_PASSWORD') }}"
@@ -117,10 +145,6 @@
         mail: backup@example.com
         password: "{{ lookup('ansible.builtin.env', 'LDAP_BACKUP_PASSWORD') }}"
         groups: [axonops_backup]
-    axon_server_ldap_enabled: "{{ install_openldap | default(false) | bool }}"
-    axon_server_ldap_setting: >-
-      {{ openldap_axon_server_ldap_setting | default({})
-         | combine({'bindPassword': openldap_admin_password}) }}
 
   pre_tasks:
     - name: Check the target platform
@@ -148,7 +172,17 @@
       loop: >-
         {{ ['OPENSEARCH_ADMIN_PASSWORD']
            + (['OPENLDAP_ADMIN_PASSWORD', 'LDAP_SUPERUSER_PASSWORD', 'LDAP_ADMIN_USER_PASSWORD',
-               'LDAP_READONLY_PASSWORD', 'LDAP_BACKUP_PASSWORD'] if install_openldap | bool else []) }}
+               'LDAP_READONLY_PASSWORD', 'LDAP_BACKUP_PASSWORD'] if install_openldap | bool else [])
+           + (['LDAP_BIND_PASSWORD'] if axon_server_ldap_enabled | bool and not install_openldap | bool else []) }}
+
+    - name: Check the directory is set
+      ansible.builtin.assert:
+        that: ldap_directory.host != 'ldap.example.com'
+        fail_msg: Change the values in ldap_directory before turning on LDAP.
+        quiet: true
+      when:
+        - axon_server_ldap_enabled | bool
+        - not install_openldap | bool
 
     - name: Check the offline bundle on the control node
       delegate_to: localhost
