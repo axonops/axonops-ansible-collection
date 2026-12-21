@@ -1,0 +1,49 @@
+---
+- name: Verify audit logging
+  hosts: all
+  vars:
+    verify_conf: /opt/apache-cassandra-5.0.9/conf
+  tasks:
+    - name: Read the rendered configuration
+      ansible.builtin.slurp:
+        src: "{{ verify_conf }}/{{ item }}"
+      loop:
+        - cassandra.yaml
+        - logback.xml
+      register: verify_files
+
+    - name: cassandra.yaml enables audit logging
+      ansible.builtin.assert:
+        that:
+          - verify_yaml.audit_logging_options.enabled is true
+          - verify_yaml.audit_logging_options.logger[0].class_name == 'FileAuditLogger'
+          - verify_yaml.audit_logging_options.included_categories == 'DDL,DCL,AUTH,ERROR'
+      vars:
+        verify_yaml: "{{ verify_files.results[0].content | b64decode | from_yaml }}"
+
+    - name: logback.xml writes audit events to their own file
+      ansible.builtin.assert:
+        that:
+          - "'<file>/var/log/cassandra/audit/audit.log</file>' in verify_logback"
+          - "'<logger name=\"org.apache.cassandra.audit\"' in verify_logback"
+      vars:
+        verify_logback: "{{ verify_files.results[1].content | b64decode }}"
+
+    - name: Run the role with the old variable name
+      block:
+        - name: Include the role with audit_logging_options
+          ansible.builtin.include_role:
+            name: cassandra
+          vars:
+            cassandra_version: "5.0.9"
+            audit_logging_options:
+              enabled: true
+
+        - name: Fail if the role accepted the old name
+          ansible.builtin.fail:
+            msg: "The role accepted audit_logging_options."
+      rescue:
+        - name: Old variable name is rejected
+          ansible.builtin.assert:
+            that: "'cassandra_audit_logging_options' in ansible_failed_result.msg"
+            fail_msg: "Unexpected failure: {{ ansible_failed_result.msg | default('') }}"

@@ -52,6 +52,16 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **`cassandra` role ignored `audit_logging_options`** (#212): `defaults/main.yml` defined this
+  variable, but the templates for 4.1 and 5.0 read `cassandra_audit_logging_options`, so
+  nothing was audited and no error was shown. The default now has the name that the templates
+  use. The old name with `enabled: true` stops the play on 4.1 and 5.0, and the message names
+  the new variable. The role also warns if only `cassandra_audit_log_enabled` is set.
+  `cassandra.yaml` holds the `audit_logging_options` block only when `enabled` is `true`.
+  Where `cassandra_audit_logging_options` is set and `enabled` is not `true`, the next run
+  removes that block and restarts Cassandra. `nodetool enableauditlog` then uses the
+  Cassandra defaults unless options are passed to it.
+
 - **mTLS did not work with the `server` role** (#213): `skipVerify` in `axon-server.yml` was
   written as text, such as `'False'`, and axon-server 2.1.0 does not start with that. It is
   now a boolean. A missing `axon_server_tls_cafile` now stops the play with a clear message.
