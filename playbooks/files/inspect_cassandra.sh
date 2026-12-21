@@ -23,6 +23,9 @@ for dir in /proc/[0-9]*; do
   [ -n "$java_version" ] || java_version=$("$java" -version 2>&1 | sed -n 's/^.* version "\([^"]*\)".*$/\1/p' | head -n 1)
 
   echo "main=$main"
+  echo "pid=${dir#/proc/}"
+  # Supplementary group ids of the process, as ps and /proc show them.
+  echo "groups=$(sed -n 's/^Groups:[[:space:]]*//p' "$dir/status" | tr -s ' \t' ' ' | sed 's/ $//')"
   echo "user=$(stat -c %U "$dir")"
   echo "group=$(stat -c %G "$dir")"
   echo "version=$(printf '%s\n' "$classpath" | sed -n 's|^.*/apache-cassandra-\([0-9][0-9.]*[0-9]\)\.jar$|\1|p' | head -n 1)"
@@ -34,6 +37,7 @@ for dir in /proc/[0-9]*; do
   printf '%s\n' "$classpath" | while read -r entry; do
     if [ -f "$entry/cassandra.yaml" ]; then
       echo "config_dir=$(cd "$entry" && pwd)"
+      echo "config_real=$(cd "$entry" && pwd -P)"
       break
     fi
   done

@@ -80,6 +80,33 @@
       register: _startup_file
       failed_when: not _startup_file.stat.exists
 
+    - name: Find the real folder of the configured cassandra-env.sh
+      ansible.builtin.command:
+        argv: [readlink, -f, "{{ axon_agent_cassandra_config_directory }}"]
+      register: _config_real
+      changed_when: false
+      check_mode: false
+
+    # The group memberships and the Java agent line only work if they match what the running
+    # Cassandra really uses, so the settings are checked against the process.
+    - name: Check the settings against the running Cassandra
+      ansible.builtin.assert:
+        that:
+          - _user == _cassandra.user
+          - _group == _cassandra.group
+          - _service == _cassandra.service
+          - _cassandra.config_real | default('') | length > 0
+          - _config_real.stdout == _cassandra.config_real | default('')
+        fail_msg: >-
+          The settings do not match the running Cassandra on {{ inventory_hostname }}
+          (process {{ _cassandra.pid }}). It runs as user {{ _cassandra.user }}, group
+          {{ _cassandra.group }}, systemd service "{{ _cassandra.service }}", and reads
+          cassandra-env.sh from {{ _cassandra.config_dir | default('an unknown folder') }}. The
+          settings say cassandra_user {{ _user }}, cassandra_group {{ _group }}, cassandra_service
+          {{ _service }}, axon_agent_cassandra_config_directory {{ axon_agent_cassandra_config_directory }}.
+          Run inspect_cluster and use the values it prints.
+        quiet: true
+
     - name: Check that this server can reach the AxonOps server
       ansible.builtin.wait_for:
         host: "{{ _host }}"
@@ -105,3 +132,33 @@
         name: "{{ _user }}"
         groups: axonops
         append: true
+
+    - name: Read the group memberships
+      ansible.builtin.command:
+        argv: [id, -nG, "{{ item }}"]
+      loop: [axonops, "{{ _user }}"]
+      register: _memberships
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Look for the Java agent line in the cassandra-env.sh that Cassandra uses
+      ansible.builtin.command:
+        argv: [grep, -cxF, "{{ axon_agent_cassandra_config }}", "{{ _cassandra.config_real }}/cassandra-env.sh"]
+      register: _agent_line
+      changed_when: false
+      failed_when: _agent_line.rc > 1
+      when: not ansible_check_mode
+
+    - name: Check the group memberships and the Java agent line
+      ansible.builtin.assert:
+        that:
+          - _group in _memberships.results[0].stdout.split()
+          - "'axonops' in _memberships.results[1].stdout.split()"
+          - _agent_line.stdout | int == 1
+        fail_msg: >-
+          On {{ inventory_hostname }}: axonops is in the groups {{ _memberships.results[0].stdout }}
+          (needs {{ _group }}), {{ _user }} is in the groups {{ _memberships.results[1].stdout }}
+          (needs axonops), and {{ _cassandra.config_real }}/cassandra-env.sh has the line
+          "{{ axon_agent_cassandra_config }}" {{ _agent_line.stdout }} time(s) (needs 1).
+        quiet: true
+      when: not ansible_check_mode
