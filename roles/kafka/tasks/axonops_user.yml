@@ -1,0 +1,58 @@
+---
+- name: Gather group information
+  ansible.builtin.getent:
+    database: group
+  register: _kafka_reg_group_info
+
+- name: Gather axonops user information
+  ansible.builtin.getent:
+    database: passwd
+    key: axonops
+  register: _kafka_reg_axonops_user
+  failed_when: false
+
+- name: Populate service facts
+  ansible.builtin.service_facts:
+  tags: service, always
+
+- name: Stop axon-agent if axonops user is not in kafka group
+  ansible.builtin.systemd:
+    name: axon-agent
+    state: stopped
+  register: _kafka_reg_stop_agent
+  failed_when:
+    - _kafka_reg_stop_agent.failed
+    - '"Could not find the requested service" not in _kafka_reg_stop_agent.msg'
+  when:
+    - ansible_facts.services['axon-agent.service'] is defined
+    - ansible_facts.services['axon-agent.service'].status | default('not-found') != 'not-found'
+    - _kafka_reg_axonops_user.ansible_facts.getent_passwd.axonops is defined
+    # getent lists the members of a group by name, separated by commas.
+    # The home folder cannot be changed either while the agent runs.
+    - >-
+      'axonops' not in (_kafka_reg_group_info.ansible_facts.getent_group[kafka_group] | default(['', '', '']))[2].split(',')
+      or _kafka_reg_axonops_user.ansible_facts.getent_passwd.axonops[4] != '/home/axonops'
+
+- name: Add axonops user to kafka group
+  ansible.builtin.user:
+    name: axonops
+    groups: "{{ kafka_group }}"
+    append: true
+    shell: /bin/bash
+    home: /home/axonops
+
+- name: Add kafka user to axonops group
+  ansible.builtin.user:
+    name: "{{ kafka_user }}"
+    groups: axonops
+    append: true
+
+- name: Start axon-agent
+  ansible.builtin.systemd:
+    name: axon-agent
+    state: started
+  when:
+    - ansible_facts.services['axon-agent.service'] is defined
+    - ansible_facts.services['axon-agent.service'].status | default('not-found') != 'not-found'
+
+# code: language=ansible

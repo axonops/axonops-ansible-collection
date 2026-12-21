@@ -71,7 +71,7 @@ RETURN = r'''
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.axonops.axonops.plugins.module_utils.axonops_utils import make_module_args, \
-    dicts_are_different, get_axonops_instance
+    dicts_are_different, diff_without_secrets, get_axonops_instance
 
 
 def run_module():
@@ -79,7 +79,7 @@ def run_module():
         'name': {'type': 'str', 'required': True},
         'instance_name': {'type': 'str'},
         'user': {'type': 'str'},
-        'password': {'type': 'str'},
+        'password': {'type': 'str', 'no_log': True},
         'present': {'type': 'bool', 'default': True},
     })
 
@@ -142,7 +142,7 @@ def run_module():
     else:
         changed = dicts_are_different(new_data, old_data)
     result['changed'] = changed
-    result['diff'] = {'before': old_data, 'after': new_data}
+    result['diff'] = diff_without_secrets(old_data, new_data)
 
     # Exit if in check mode or no changes
     if module.check_mode or not changed:

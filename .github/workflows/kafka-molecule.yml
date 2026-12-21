@@ -38,6 +38,7 @@ jobs:
           - sasl
           - secured
           - argspec
+          - with-agent
 
     steps:
       - name: Check out the codebase.
@@ -75,8 +76,9 @@ jobs:
 
       # Only the secured scenario starts the service, so only it can exercise
       # the post-start tasks (SCRAM users, ACLs, topics) on a second run.
+      # with-agent checks that a second run does not restart axon-agent.
       - name: Run Molecule idempotence
-        if: matrix.scenario == 'secured'
+        if: matrix.scenario == 'secured' || matrix.scenario == 'with-agent'
         run: molecule -v idempotence -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
@@ -86,7 +88,7 @@ jobs:
           MOLECULE_INSTANCE_NAME: kafka-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule verify
-        if: matrix.scenario == 'secured'
+        if: matrix.scenario == 'secured' || matrix.scenario == 'with-agent'
         run: molecule -v verify -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
