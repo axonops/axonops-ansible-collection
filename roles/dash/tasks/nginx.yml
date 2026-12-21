@@ -1,67 +1,153 @@
 ---
+- name: Check the listen value for the redirect
+  ansible.builtin.assert:
+    that: axon_dash_nginx.listen is regex('^(.*:)?[0-9]+$')
+    fail_msg: >-
+      axon_dash_nginx.listen must be a port or address:port when redirect is true,
+      for example 0.0.0.0:443. It is "{{ axon_dash_nginx.listen }}".
+  when: axon_dash_nginx.redirect | default(false) | bool
+
 - name: Install epel
-  package:
+  ansible.builtin.package:
     name: epel-release
     state: present
   when: ansible_os_family == 'RedHat'
 
-- set_fact:
+- name: Set the nginx configuration file (RedHat)
+  ansible.builtin.set_fact:
     nginx_conf_file: "/etc/nginx/conf.d/axon_dash.conf"
-    python_crypto: ["python36-cryptography", "python-cryptography", "python-passlib"]
   when: ansible_os_family == 'RedHat'
 
-- set_fact:
+- name: Set the nginx configuration file (Debian)
+  ansible.builtin.set_fact:
     nginx_conf_file: "/etc/nginx/sites-enabled/axon_dash"
-    python_crypto: ["python3-cryptography", "python-passlib", "python3-passlib"]
   when: ansible_os_family == 'Debian'
 
+- name: Install nginx
+  ansible.builtin.package:
+    name: nginx
+    state: present
+
 - name: Ensure config dir exists
-  file:
+  ansible.builtin.file:
     state: directory
     path: "{{ nginx_conf_file | dirname }}"
-    recurse: true
-    mode: 0755
+    mode: "0755"
 
-- name: Generate a Self Signed OpenSSL certificate for Node Exporter
+- name: Generate a self-signed certificate for the dashboard
+  when: axon_dash_nginx.ssl_create
   block:
     - name: Python crypto modules
-      package:
-        name: "{{ python_crypto }}"
-        state: latest
+      ansible.builtin.package:
+        name: python3-cryptography
+        state: present
+
+    # No mode, so that existing directories such as /etc/ssl/private keep theirs.
+    - name: Create the directories of the certificate, key and CSR
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+      loop: "{{ [axon_dash_nginx.ssl_cert, axon_dash_nginx.ssl_key, axon_dash_nginx.ssl_csr] | map('dirname') | unique }}"
 
     - name: Generate an OpenSSL private key.
-      openssl_privatekey:
+      community.crypto.openssl_privatekey:
         path: "{{ axon_dash_nginx.ssl_key }}"
+      notify: reload nginx
 
     - name: Generate an OpenSSL CSR.
-      openssl_csr:
+      community.crypto.openssl_csr:
         path: "{{ axon_dash_nginx.ssl_csr }}"
         privatekey_path: "{{ axon_dash_nginx.ssl_key }}"
         common_name: "{{ axon_dash_nginx.hostname }}"
 
     - name: Gen certs
-      openssl_certificate:
+      community.crypto.x509_certificate:
         path: "{{ axon_dash_nginx.ssl_cert }}"
         privatekey_path: "{{ axon_dash_nginx.ssl_key }}"
         csr_path: "{{ axon_dash_nginx.ssl_csr }}"
         provider: selfsigned
-  when: axon_dash_nginx.ssl_create
+      notify: reload nginx
 
-- name: Install nginx
-  package:
+- name: Let nginx connect to the dashboard when SELinux is enabled
+  when:
+    - ansible_os_family == 'RedHat'
+    - (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled'
+  block:
+    - name: Install the SELinux library for Python
+      ansible.builtin.package:
+        name: python3-libsemanage
+        state: present
+      register: _axon_dash_libsemanage
+
+    - name: Set httpd_can_network_connect
+      ansible.posix.seboolean:
+        name: httpd_can_network_connect
+        state: true
+        persistent: true
+      # In check mode the library may not be installed yet.
+      when: not (ansible_check_mode and _axon_dash_libsemanage is changed)
+
+- name: Look for an existing nginx configuration
+  ansible.builtin.stat:
+    path: "{{ nginx_conf_file }}"
+  register: _axon_dash_nginx_stat
+
+- name: Read the existing nginx configuration
+  ansible.builtin.slurp:
+    src: "{{ nginx_conf_file }}"
+  register: _axon_dash_nginx_old
+  when: _axon_dash_nginx_stat.stat.exists
+
+# The test covers all sites. If it fails, the old file is put back, so that a later restart
+# of nginx works and the next run applies the change again.
+- name: Configure nginx
+  block:
+    - name: Install nginx template
+      ansible.builtin.template:
+        dest: "{{ nginx_conf_file }}"
+        src: "nginx.conf.j2"
+        mode: "0644"
+      notify: reload nginx
+
+    - name: Test the nginx configuration
+      ansible.builtin.command: nginx -t
+      changed_when: false
+  rescue:
+    - name: Put the old nginx configuration back
+      ansible.builtin.copy:
+        dest: "{{ nginx_conf_file }}"
+        content: "{{ _axon_dash_nginx_old.content | b64decode }}"
+        mode: "0644"
+      when: _axon_dash_nginx_stat.stat.exists
+
+    - name: Remove the new nginx configuration
+      ansible.builtin.file:
+        path: "{{ nginx_conf_file }}"
+        state: absent
+      when: not _axon_dash_nginx_stat.stat.exists
+
+    - name: Stop because the nginx configuration is not valid
+      ansible.builtin.fail:
+        msg: "The nginx configuration was not changed: {{ ansible_failed_result.stderr | default(ansible_failed_result.msg, true) }}"
+
+# nginx cannot move from one address to all addresses, or back, with a reload. It keeps
+# the old configuration, and the reload reports no error.
+- name: Restart nginx when the HTTPS address changes
+  ansible.builtin.service:
     name: nginx
-    state: present
-
-- name: Install nginx template
-  template:
-    dest: "{{ nginx_conf_file }}"
-    src: "nginx.conf.j2"
-    mode: 0644
-  notify: reload nginx
+    state: restarted
+  when:
+    - _axon_dash_nginx_stat.stat.exists
+    - _old_listen != _new_listen
+  vars:
+    _listen_regex: '(?m)^\s*listen\s+([^;]+?)\s+ssl;'
+    _old_listen: "{{ _axon_dash_nginx_old.content | default('') | b64decode | regex_findall(_listen_regex) }}"
+    _new_listen: "{{ lookup('ansible.builtin.template', 'nginx.conf.j2') | regex_findall(_listen_regex) }}"
 
 - name: Start up nginx
-  service:
+  ansible.builtin.service:
     name: nginx
     state: started
+    enabled: true
 
 # code: language=ansible

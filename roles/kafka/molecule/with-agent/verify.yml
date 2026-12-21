@@ -1,0 +1,96 @@
+---
+- name: Verify the agent's group membership
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the groups of the axonops user
+      ansible.builtin.command: id -nG axonops
+      register: verify_groups
+      changed_when: false
+
+    - name: Extra groups are kept
+      ansible.builtin.assert:
+        that:
+          - "'monitoring' in verify_groups.stdout.split()"
+          - "'kafka' in verify_groups.stdout.split()"
+        fail_msg: "axonops is in these groups: {{ verify_groups.stdout }}"
+
+    - name: Read the state and start time of the agent
+      ansible.builtin.command: systemctl show axon-agent -p MainPID -p ActiveState -p ActiveEnterTimestampMonotonic
+      register: verify_agent_before
+      changed_when: false
+
+    - name: Read the process ID of the agent
+      ansible.builtin.command: systemctl show axon-agent -p MainPID --value
+      register: verify_agent_pid
+      changed_when: false
+
+    # A process keeps the groups it was started with, so this fails if the agent was not restarted.
+    - name: Read the groups of the running agent
+      ansible.builtin.command: ps -o supgrp= -p {{ verify_agent_pid.stdout }}
+      register: verify_agent_groups
+      changed_when: false
+
+    - name: Agent was restarted when membership changed
+      ansible.builtin.assert:
+        that:
+          - "'ActiveState=active' in verify_agent_before.stdout"
+          - "'kafka' in verify_agent_groups.stdout.strip().split(',')"
+        fail_msg: "axon-agent runs with these groups: {{ verify_agent_groups.stdout }}"
+
+    - name: Run the AxonOps user tasks of the role again
+      ansible.builtin.include_role:
+        name: kafka
+        tasks_from: axonops_user.yml
+
+    - name: Read the state and start time of the agent again
+      ansible.builtin.command: systemctl show axon-agent -p MainPID -p ActiveState -p ActiveEnterTimestampMonotonic
+      register: verify_agent_after
+      changed_when: false
+
+    - name: Agent is not restarted when membership is correct
+      ansible.builtin.assert:
+        that: verify_agent_after.stdout == verify_agent_before.stdout
+        fail_msg: "before: {{ verify_agent_before.stdout }}, after: {{ verify_agent_after.stdout }}"
+
+# The Debian package of the agent creates the user with another home folder, and
+# usermod cannot change that while the user has a running process.
+- name: Verify a user that is in the group but has another home folder
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Stop the agent
+      ansible.builtin.systemd:
+        name: axon-agent
+        state: stopped
+
+    - name: Set the home folder that the Debian package uses
+      ansible.builtin.user:
+        name: axonops
+        home: /var/lib/axonops
+
+    - name: Start the agent
+      ansible.builtin.systemd:
+        name: axon-agent
+        state: started
+
+    - name: Run the AxonOps user tasks of the role
+      ansible.builtin.include_role:
+        name: kafka
+        tasks_from: axonops_user.yml
+
+    - name: Read the home folder of the axonops user
+      ansible.builtin.getent:
+        database: passwd
+        key: axonops
+
+    - name: Read the state of the agent
+      ansible.builtin.command: systemctl is-active axon-agent
+      register: verify_agent_state
+      changed_when: false
+
+    - name: Home folder is set and the agent runs
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.getent_passwd.axonops[4] == '/home/axonops'
+          - verify_agent_state.stdout == 'active'

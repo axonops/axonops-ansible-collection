@@ -11,6 +11,7 @@
     axonops_pagerduty_integrations: "{{ axonops_pagerduty_integrations + (lookup('file', item) | from_yaml).axonops_pagerduty_integrations }}"
   with_fileglob:
     - "config/{{ org }}/pagerduty_integrations.yml"
+  no_log: true
 
 - name: Load cluster-specific PagerDuty integration rules
   tags: always
@@ -18,6 +19,7 @@
     axonops_pagerduty_integrations: "{{ axonops_pagerduty_integrations + (lookup('file', item) | from_yaml).axonops_pagerduty_integrations }}"
   with_fileglob:
     - "config/{{ org }}/{{ cluster }}/pagerduty_integrations.yml"
+  no_log: true
 
 - name: "Install PagerDuty integrations on {{ org }}/{{ cluster }}"
   axonops.axonops.pagerduty_integration:
@@ -35,10 +37,14 @@
     override_saas: "{{ override_saas | default(omit) }}"
     use_saml: "{{ use_saml | default(omit) }}"
     validate_certs: "{{ validate_certs | default(omit) }}"
-  loop: "{{ axonops_pagerduty_integrations }}"
+  vars:
+    pagerduty_item: "{{ axonops_pagerduty_integrations[pagerduty_index] }}"
+  # Ansible prints the loop item, so loop over positions instead of items that hold secrets.
+  loop: "{{ range(axonops_pagerduty_integrations | length) | list }}"
   no_log: "{{ false if enable_logging is defined and enable_logging else true }}"
   loop_control:
-    loop_var: pagerduty_item
+    loop_var: pagerduty_index
+    label: "{{ pagerduty_item.name }}"
   tags:
     - axonops_pagerduty_integrations
     - pagerduty_integrations

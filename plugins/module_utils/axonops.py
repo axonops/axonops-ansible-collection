@@ -1,4 +1,5 @@
 import json
+import re
 import urllib.parse
 from urllib.error import HTTPError
 
@@ -10,7 +11,7 @@ class AxonOps:
 
     def __init__(self, org_name: str, auth_token: str = '', base_url: str = '', username: str = '', password: str = '',
                  cluster_type: str = 'cassandra', api_token: str = '', override_saas: bool = False, use_saml: bool = False,
-                 validate_certs: bool = True):
+                 validate_certs: bool = True, secrets=()):
         self.org_name = org_name
         self.auth_token = auth_token
         self.api_token = api_token
@@ -20,6 +21,8 @@ class AxonOps:
         self.jwt = ''
         self.use_saml = use_saml
         self.validate_certs = validate_certs
+        # other secrets that a request may hold, to mask them in error messages
+        self.secrets = secrets
 
         # save the integration output to a var so we can use it multiple times
         self.integrations_output = {}
@@ -79,14 +82,70 @@ class AxonOps:
 
             if return_error:
                 self.errors.append(return_error)
+                return None
             if not result or 'token' not in result:
-                self.errors.append(f"{self.base_url}/api/login returned an invalid result {result} {return_error}")
+                self.errors.append(self.redact(f"{self.base_url}/api/login did not return a token"))
                 return None
             self.jwt = result['token']
             return self.jwt
 
     def dash_url(self):
         return self.base_url
+
+    def redact(self, text: str) -> str:
+        """
+        Replace every secret of this client in the text, also where it is escaped for JSON or a URL.
+        no_log hides only the exact values of the module arguments, and not the login token.
+        """
+        url_password = re.search(r'//[^/@]*?:([^/]*)@', self.base_url)
+        secrets = [self.auth_token, self.api_token, self.password, self.jwt, *self.secrets]
+        if url_password:
+            secrets += [url_password.group(1), urllib.parse.unquote(url_password.group(1))]
+        variants = set()
+        for secret in filter(None, secrets):
+            for value in (secret, secret.strip()):
+                variants.update((value, repr(value)[1:-1],
+                                 urllib.parse.quote(value), urllib.parse.quote_plus(value)))
+                for ensure_ascii in (True, False):
+                    in_json = json.dumps(value, ensure_ascii=ensure_ascii)[1:-1]
+                    # some servers also escape these characters in JSON
+                    variants.update((in_json, in_json.replace('&', '\\u0026').replace(
+                        '<', '\\u003c').replace('>', '\\u003e')))
+        # longest first, so that no part of an escaped value is left over
+        for variant in sorted(filter(None, variants), key=len, reverse=True):
+            text = text.replace(variant, '********')
+        return text
+
+    def credential_source(self) -> str:
+        """
+        Name the credential that a request uses: the login itself uses only the username and password,
+        later requests follow the order of precedence of do_request
+        """
+        has_login = self.username and self.password
+        if self.api_token and (self.jwt or not has_login):
+            return 'api_token (AXONOPS_API_TOKEN)'
+        if has_login:
+            return 'username and password (AXONOPS_USERNAME and AXONOPS_PASSWORD)'
+        if self.auth_token:
+            return 'auth_token (AXONOPS_TOKEN)'
+        return ''
+
+    def request_error(self, method: str, url: str, reason: str, status: int = 0, body: bytes = b'') -> str:
+        """
+        Describe a failed request without its headers and data, which hold credentials
+        """
+        message = f'{method.upper()} {url} failed: {reason}'
+        if body:
+            message += f'. Response: {body.decode("utf-8", "replace")}'
+        if status in (401, 403):
+            source = self.credential_source()
+            if source:
+                message += f'. The server did not accept the credential from {source}, ' \
+                           'or it does not allow this request'
+            else:
+                message += '. No credential was set. Use auth_token (AXONOPS_TOKEN) for AxonOps Cloud, or ' \
+                           'api_token (AXONOPS_API_TOKEN) for a self-hosted server'
+        return self.redact(message)
 
     def do_request(self, rel_url: str, method: str = 'GET', ok_codes: List[int] = [200, 201, 204],
                    data: any = None,
@@ -144,12 +203,13 @@ class AxonOps:
                     validate_certs=self.validate_certs
             ) as res:
                 if res.status not in ok_codes:
-                    return None, f'{method.upper()}: {full_url} return code is {res.status} headers: {res.headers} \n body: {res.read()}'
+                    return None, self.request_error(
+                        method, full_url, f'unexpected status {res.status}', res.status, res.read())
                 content = res.read()
         except HTTPError as e:
-            return None, str(e) + f" HTTPError {method.upper()} {full_url} headers: {headers} data: {data} body: {e.fp.read()}"
+            return None, self.request_error(method, full_url, str(e), e.code, e.read())
         except Exception as e:
-            return None, str(e) + f" Exception {method.upper()} {full_url} headers: {headers} data: {data}"
+            return None, self.request_error(method, full_url, str(e))
         finally:
             if res is not None:
                 res.close()

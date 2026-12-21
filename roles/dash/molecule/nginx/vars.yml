@@ -1,0 +1,24 @@
+---
+# The keys that exist since the first version of the role.
+verify_old_keys:
+  enabled: true
+  hostname: axonops.example.com
+  listen: "127.0.0.1:443"
+  ssl_cert: /etc/nginx/tls/axonops/dash.crt
+  ssl_key: /etc/nginx/tls/axonops/dash.key
+  ssl_csr: /etc/nginx/tls/axonops/dash.csr
+  ssl_create: true
+  upstream: http://127.0.0.1:3000
+
+verify_new_keys:
+  ssl_protocols: TLSv1.3
+  ssl_ecdh_curve: secp384r1
+  redirect: true
+  hsts: max-age=31536000
+
+# ssl_conf_command needs nginx 1.19.4. Ubuntu 22.04 has 1.18.
+verify_ssl_conf_command: "{{ ansible_distribution_version is version('22.04', '!=') }}"
+
+verify_all_keys: >-
+  {{ verify_old_keys | combine(verify_new_keys)
+     | combine({'ssl_conf_command': ['Ciphersuites TLS_AES_256_GCM_SHA384']} if verify_ssl_conf_command | bool else {}) }}
