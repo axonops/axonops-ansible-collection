@@ -37,6 +37,13 @@ All notable changes to this collection are documented here. The format is based 
 
 ### Fixed
 
+- **`cassandra` and `kafka` roles restarted `axon-agent` on every run** (#208): the check for
+  the group membership of the `axonops` user compared a user ID with user names and never
+  matched. The agent is now restarted only when the role has to change the user's group or
+  home folder. Both roles also removed `axonops` from every other extra group. On a host with
+  both roles, each run removed the group that the other role had added. Extra groups are now
+  kept.
+
 - **Modules and the `configurations` role no longer print secrets** (#211): a failed API
   request put the request headers and data in the error message, which exposed the API token,
   the login password and integration secrets. Errors now show the method and URL with the
