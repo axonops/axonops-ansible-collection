@@ -32,8 +32,17 @@ The `server` role installs and configures the AxonOps Server, which is the core 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `axon_server_listen_address` | `0.0.0.0` | IP address the server listens on |
+| `axon_server_api_listen_address` | not set | IP address for the API port. If it is not set, the role writes no `api_host` |
 | `axon_server_listen_port` | `8080` | API port (used by axon-dash to connect to axon-server) |
 | `axon_server_agents_port` | `1888` | Agent port (used by axon-agent to connect to axon-server) |
+
+With AxonOps Server and the dashboard on one host, the API does not have to be reachable from other hosts:
+
+```yaml
+axon_server_api_listen_address: 127.0.0.1
+```
+
+Agents still connect to `axon_server_listen_address` on port 1888. Do not use a loopback address when the dashboard runs on another host. Anything else that calls the API port from another host, such as the modules of the `configurations` role or the CLI, also stops working.
 
 ### Search Backend Configuration
 
