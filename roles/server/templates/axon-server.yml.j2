@@ -1,5 +1,8 @@
 host: {{ axon_server_listen_address | default('0.0.0.0') }}  # axon-server listening address (used by axon-agent for connections)
 agents_port: {{ axon_server_agents_port | default('1888') }}  # axon-server listening port for agent connections
+{% if axon_server_api_listen_address | default('', true) != '' %}
+api_host: {{ axon_server_api_listen_address }}  # axon-server listening address for API (axon-dash) connections
+{% endif %}
 api_port: {{ axon_server_listen_port | default('8080') }}  # axon-server listening port for API (axon-dash) connections
 
 {% if axon_server_version == 'latest' or (axon_server_version is defined and axon_server_version is version('2.0.4', '>=')) %}
