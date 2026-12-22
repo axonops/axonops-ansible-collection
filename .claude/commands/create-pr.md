@@ -1,6 +1,6 @@
 ---
 name: create-pr
-description: Create a pull request for the current branch. Runs all mandatory agent gates (secrets-auditor, ansible-specialist, docs-quality-reviewer) before opening the PR. Ensures CHANGELOG is updated, molecule tests exist, and CI covers all six distros.
+description: Create a pull request for the current branch. Runs all mandatory agent gates (secrets-auditor, ansible-specialist, docs-quality-reviewer) before opening the PR. Ensures molecule tests exist and CI covers all six distros.
 model: sonnet
 ---
 
@@ -20,11 +20,9 @@ Before creating the PR, run these mandatory gates in order. Stop if any gate fai
 
 5. **Run the docs-quality-reviewer agent** on any changed README or documentation files. Verify branding matches (axonops-* = AxonOps, otherwise Digitalis.io).
 
-6. **Verify CHANGELOG.md** has an entry under `[Unreleased]` covering all changes in this branch.
+6. **Verify molecule tests** exist for any new or modified role behaviour.
 
-7. **Verify molecule tests** exist for any new or modified role behaviour.
-
-8. **Verify CI pipeline** covers all six required platforms: `rockylinux9`, `rockylinux10`, `ubuntu2204`, `ubuntu2404`, `debian12`, `debian13`.
+7. **Verify CI pipeline** covers all six required platforms: `rockylinux9`, `rockylinux10`, `ubuntu2204`, `ubuntu2404`, `debian12`, `debian13`.
 
 ## Create the PR
 
@@ -44,7 +42,6 @@ Once all gates pass:
      - [ ] `pre-commit run --all-files` passes
      - [ ] `ansible-lint` passes (production profile)
      - [ ] Molecule tests pass on all six platforms
-     - [ ] CHANGELOG.md updated
      - [ ] README updated (if applicable)
      - [ ] secrets-auditor: SAFE TO COMMIT
 

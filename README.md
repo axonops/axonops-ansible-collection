@@ -121,6 +121,7 @@ ansible-galaxy collection install -r requirements.yml
 
 Download the latest release from [GitHub](https://github.com/axonops/axonops-ansible-collection/releases/). Then use `ansible-galaxy`
 to install the tarball into a directory configured in [COLLECTIONS_PATHS](https://docs.ansible.com/ansible/latest/reference_appendices/config.html#collections-paths).
+Release notes for each version are on the [GitHub Releases](https://github.com/axonops/axonops-ansible-collection/releases) page.
 
 ```sh
 ansible-galaxy collection install <downloaded_tar>
