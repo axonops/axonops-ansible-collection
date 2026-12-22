@@ -46,14 +46,30 @@
     - Restart axon-agent
   when: axon_agent_hostid is defined and axon_agent_hostid != ''
 
-- name: Set up sudoers if enabled
-  ansible.builtin.copy:
-    dest: /etc/sudoers.d/axonops
-    content: "{{ axon_agent_sudoers }}"
-    mode: "0600"
-    owner: root
-    group: root
+- name: Set up the sudoers file
   when: axon_agent_sudoers is defined and axon_agent_sudoers != ""
+  block:
+    - name: Check that visudo is installed
+      ansible.builtin.stat:
+        path: /usr/sbin/visudo
+      register: _axon_agent_visudo
+
+    # Without sudo the file has no effect, so it is skipped, not failed.
+    - name: Report that sudo is not installed
+      ansible.builtin.debug:
+        msg: "/usr/sbin/visudo not found: sudo is not installed, so /etc/sudoers.d/axonops is not written."
+      when: not _axon_agent_visudo.stat.exists
+
+    # visudo checks the temporary file; on failure the existing file is kept.
+    - name: Set up sudoers if enabled
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/axonops
+        content: "{{ axon_agent_sudoers }}"
+        mode: "0600"
+        owner: root
+        group: root
+        validate: /usr/sbin/visudo -cf %s
+      when: _axon_agent_visudo.stat.exists
 
 - name: Add AxonOps agent config to cassandra-env.sh
   when: axon_agent_cassandra_config_directory is defined and axon_agent_cassandra_config_directory != ""
