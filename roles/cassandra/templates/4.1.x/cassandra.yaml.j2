@@ -274,7 +274,7 @@ permissions_update_interval: {{ cassandra_permissions_update_interval_in_ms }}ms
 # For a long-running cache using credentials_cache_active_update, consider
 # setting to something longer such as a daily validation: 86400000
 # Min unit: ms
-credentials_validity: {{ cassandra_credentials_validity | default(2000) }}ms
+credentials_validity: {{ cassandra_credentials_validity_in_ms }}ms
 
 # Refresh interval for credentials cache (if enabled).
 # After this interval, cache entries become eligible for refresh. Upon next
@@ -287,7 +287,7 @@ credentials_validity: {{ cassandra_credentials_validity | default(2000) }}ms
 # For a longer-running permissions cache, consider setting to update hourly (60000)
 # Min unit: ms
 {% if cassandra_credentials_update_interval is defined %}
-credentials_update_interval: {{ cassandra_credentials_update_interval }}ms
+credentials_update_interval: {{ cassandra_credentials_update_interval_in_ms }}ms
 {% endif %}
 
 # If true, cache contents are actively updated by a background task at the
@@ -502,7 +502,7 @@ key_cache_save_period: {{ cassandra_key_cache_save_period }}s
 # Default value is empty to make it "auto" (min(2.5% of Heap (in MiB), 50MiB)). Set to 0 to disable counter cache.
 # NOTE: if you perform counter deletes and rely on low gcgs, you should disable the counter cache.
 # Min unit: MiB
-counter_cache_size: {{ cassandra_counter_cache_size_in_mb }}MiB
+counter_cache_size:{% if cassandra_counter_cache_size_in_mb | string != '' %} {{ cassandra_counter_cache_size_in_mb }}MiB{% endif %}
 
 # Duration in seconds after which Cassandra should
 # save the counter cache (keys only). Caches are saved to saved_caches_directory as
@@ -510,7 +510,7 @@ counter_cache_size: {{ cassandra_counter_cache_size_in_mb }}MiB
 #
 # Default is 7200 or 2 hours.
 # Min unit: s
-counter_cache_save_period: {{ cassandra_counter_cache_save_period | default(7200) }}s
+counter_cache_save_period: {{ cassandra_counter_cache_save_period_in_secs }}s
 
 # Number of keys from the counter cache to save
 # Disabled by default, meaning all keys are going to be saved
@@ -969,7 +969,7 @@ native_transport_allow_older_protocols: {{ cassandra_native_transport_allow_olde
 #
 # Idle connection timeouts are disabled by default.
 # Min unit: ms
-native_transport_idle_timeout: {{ cassandra_native_transport_idle_timeout | default(60000) }}ms
+native_transport_idle_timeout: {{ cassandra_native_transport_idle_timeout_in_ms }}ms
 
 # When enabled, limits the number of native transport requests dispatched for processing per second.
 # Behavior once the limit has been breached depends on the value of THROW_ON_OVERLOAD specified in
@@ -1167,14 +1167,14 @@ stream_entire_sstables: {{ cassandra_stream_entire_sstables }}
 # Setting this value to 0 it disables throttling.
 # When unset, the default is 200 Mbps or 24 MiB/s.
 {% if cassandra_entire_sstable_stream_throughput_outbound is defined %}
-entire_sstable_stream_throughput_outbound: {{ cassandra_entire_sstable_stream_throughput_outbound }}MiB/s
+entire_sstable_stream_throughput_outbound: {{ cassandra_entire_sstable_stream_throughput_outbound_mb_per_sec }}MiB/s
 {% endif %}
 
 # Throttles entire SSTable file streaming between datacenters.
 # Setting this value to 0 disables throttling for entire SSTable inter-DC file streaming.
 # When unset, the default is 200 Mbps or 24 MiB/s.
 {% if cassandra_entire_sstable_inter_dc_stream_throughput_outbound is defined %}
-entire_sstable_inter_dc_stream_throughput_outbound: {{ cassandra_entire_sstable_inter_dc_stream_throughput_outbound }}MiB/s
+entire_sstable_inter_dc_stream_throughput_outbound: {{ cassandra_entire_sstable_inter_dc_stream_throughput_outbound_mb_per_sec }}MiB/s
 {% endif %}
 
 # Throttles all outbound streaming file transfers on this node to the
