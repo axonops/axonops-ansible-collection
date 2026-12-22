@@ -230,6 +230,8 @@ Set `axon_dash_logrotate_enabled` back to `false` to remove the file. The logs a
     - role: axonops.axonops.dash
 ```
 
+To upgrade an installed dashboard, use the `upgrade_dash` playbook described in [Upgrading Existing Deployments](../upgrading.md#axonops-dashboard).
+
 ## Recommended Configuration
 
 ### Production Setup with Nginx
