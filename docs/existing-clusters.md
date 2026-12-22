@@ -252,8 +252,10 @@ For each node, the playbook:
    node in the cluster is not up and normal.
 4. Runs `nodetool drain`, which writes memory to disk and stops accepting requests.
 5. Restarts the Cassandra service.
-6. Waits until the node accepts client connections (`nodetool statusbinary`) and every node is
-   up and normal again. A node that did not accept client connections before the restart
+6. Waits until the node accepts client connections (`nodetool statusbinary`), then until a
+   socket listens on its client port (`native_transport_port` in the `cassandra.yaml` that
+   Cassandra reads, or 9042 when it is not set), then until every node is up and normal again.
+   A node that did not accept client connections before the restart
    (`start_native_transport: false`) is only waited for until every node is up.
 7. When `axon_agent_cassandra_config_directory` is set, as in the inventory from Step 2, checks
    the restarted process: it must run the AxonOps Java agent exactly when the
@@ -274,7 +276,8 @@ the login to a temporary file in `/tmp` that only root can read, passes it to `n
 example with Ctrl-C or a lost connection, the file stays until it is deleted by hand. The
 password does not appear in the output.
 
-Each of the two waits, for client connections and then for every node up, gets 600 seconds.
+Each of the three waits, for client connections, for the client port and then for every node
+up, gets 600 seconds.
 A node that replays a large commit log may need longer: set `cassandra_restart_timeout` in
 seconds. When the time runs out the run stops, and the node keeps starting on its own.
 
@@ -298,6 +301,13 @@ with the other nodes.
 
 After the restart the nodes appear in AxonOps. Running `inspect_cluster` again shows
 `NOTE: an AxonOps Java agent is already loaded.` for each server.
+
+## Upgrading the agents
+
+The playbook `axonops.axonops.upgrade_agents` upgrades the Go agent and the Java agent with the
+same inventory, one node at a time, and only where a newer version is the target. It restarts
+Cassandra for a new Java agent only with `upgrade_restart_cassandra: true`. See
+[AxonOps agents](upgrading.md#axonops-agents).
 
 ## Removing AxonOps
 
