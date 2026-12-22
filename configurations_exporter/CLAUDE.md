@@ -62,5 +62,6 @@ use `acme`.
 ## Docs
 
 `README.md` is user-facing: no internal API paths, no implementation detail, examples
-run from this directory. Internals belong in its Development section or here. Every
-behaviour change also updates the root `CHANGELOG.md` under `[Unreleased]`.
+run from this directory. Internals belong in its Development section or here. Describe
+user-visible behaviour changes in the PR description. The release notes are built
+from merged PRs.

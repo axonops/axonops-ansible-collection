@@ -21,7 +21,7 @@ An issue is **complete** when it passes all of the following checks:
 - [ ] Requirements are numbered and unambiguous — each maps to exactly one deliverable
 - [ ] Acceptance criteria are numbered and testable ("Given / When / Then" or "The task must…")
 - [ ] Testing requirements name specific molecule scenarios, platforms, or commands — never "add tests"
-- [ ] Documentation requirements specify which files to update (role README, example playbook, CHANGELOG)
+- [ ] Documentation requirements specify which files to update (role README, example playbook, docs/roles/<role>.md)
 - [ ] Dependencies list any roles, collections, or issues that must be resolved first
 - [ ] Labels/components are assigned
 
@@ -49,7 +49,6 @@ An issue is **complete** when it passes all of the following checks:
 
 ## Documentation Requirements
 - [ ] `roles/<name>/README.md` updated with new variables and usage examples
-- [ ] `CHANGELOG.md` entry added under `[Unreleased]`
 - [ ] <any other specific file>
 
 ## Dependencies
