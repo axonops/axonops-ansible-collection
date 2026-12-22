@@ -54,3 +54,12 @@
         - {server: "2.0.40", dash: "2.0.39"}
         - {server: "2.1.0", dash: ""}
         - {server: "latest", dash: "2.0.40"}
+
+    - name: Look for the logrotate file
+      ansible.builtin.stat:
+        path: /etc/logrotate.d/axonops-ansible-axon-dash
+      register: verify_logrotate
+
+    - name: Log rotation is off by default
+      ansible.builtin.assert:
+        that: not verify_logrotate.stat.exists
