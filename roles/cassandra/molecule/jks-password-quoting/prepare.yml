@@ -1,0 +1,24 @@
+---
+# Empty placeholder stores, so that the paths in cassandra.yaml exist. On 5.0 the verify
+# step replaces them with real stores before it starts Cassandra.
+- name: Stage placeholder JKS keystore and truststore files
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Ensure conf directory exists for placeholder JKS files
+      ansible.builtin.file:
+        path: /etc/cassandra
+        state: directory
+        mode: '0755'
+
+    - name: Create placeholder stores
+      ansible.builtin.copy:
+        content: ""
+        dest: "/etc/cassandra/{{ item }}"
+        mode: '0644'
+        force: false
+      loop:
+        - keystore.jks
+        - truststore.jks
+        - client-keystore.jks
+        - client-truststore.jks
