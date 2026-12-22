@@ -186,6 +186,47 @@
         _server: "{{ _yaml.server_encryption_options }}"
         _client: "{{ _yaml.client_encryption_options }}"
 
+    # 0 and false are written as text, as on the lines that have no default.
+    - name: A password given as 0 is written as "0"
+      ansible.builtin.assert:
+        that:
+          - _values | map('type_debug') | unique | list == ['str']
+          - _values | unique | list == ['0']
+        fail_msg: "Read back {{ _values | to_json }} for 0."
+      vars:
+        cassandra_ssl_internode_keystore_pass: 0
+        cassandra_ssl_keystore_pass: 0
+        cassandra_ssl_truststore_pass: 0
+        cassandra_ssl_client_keystore_pass: 0
+        cassandra_ssl_client_truststore_pass: 0
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options }}"
+        _client: "{{ _yaml.client_encryption_options }}"
+        # The 4.1 template writes no client truststore password.
+        _values: >-
+          {{ [_server.keystore_password, _server.truststore_password, _client.keystore_password]
+          + ([_client.truststore_password] if 'truststore_password' in _client else []) }}
+
+    - name: A password given as false is written as "False"
+      ansible.builtin.assert:
+        that:
+          - _values | map('type_debug') | unique | list == ['str']
+          - _values | unique | list == ['False']
+        fail_msg: "Read back {{ _values | to_json }} for false."
+      vars:
+        cassandra_ssl_internode_keystore_pass: false
+        cassandra_ssl_keystore_pass: false
+        cassandra_ssl_truststore_pass: false
+        cassandra_ssl_client_keystore_pass: false
+        cassandra_ssl_client_truststore_pass: false
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options }}"
+        _client: "{{ _yaml.client_encryption_options }}"
+        # The 4.1 template writes no client truststore password.
+        _values: >-
+          {{ [_server.keystore_password, _server.truststore_password, _client.keystore_password]
+          + ([_client.truststore_password] if 'truststore_password' in _client else []) }}
+
     # A password left blank in the inventory is null. It is written as before: no value,
     # or "" for the 5.0 client truststore, and never as the text None.
     - name: A password left blank is written as before
