@@ -73,6 +73,18 @@ The playbook stops before it changes a server when a check fails. Fix the cause 
 | `Timeout when waiting for agents.axonops.cloud:443` | The server cannot reach AxonOps Cloud. See the [last lesson](../cloud-account/#check-the-connection) |
 | `'vault_axonops_agent_key' is undefined` | The encrypted file is missing a value, or is not in `inventory/group_vars/all/` |
 
+The playbook can finish without errors while AxonOps Cloud still refuses the agent. To see whether the agent is connected, read its log on a Cassandra server:
+
+```bash
+sudo tail -n 20 /var/log/axonops/axon-agent.log
+```
+
+| Message in the log | Cause |
+|---|---|
+| `websocket: bad handshake` | AxonOps Cloud does not accept the agent key. Check that the key comes from **Agent setup**, then **Agent keys**, and is not an API token. Put the right key in the encrypted file and run the playbook again |
+| `agent waiting for connection...` | Normal until Cassandra restarts with the Java agent in the next lesson |
+| `agent bootstrapped successfully` | The agent and the Java agent are connected. This line appears after the restart in the next lesson |
+
 ### Behind a proxy
 
 The connection check fails when the servers reach the internet only through a proxy. Add `axon_agent_check_connection: false` to the settings and run the playbook. Then, on each Cassandra server, give `axon-agent` the proxy, as described in [Proxy](https://axonops.com/docs/get_started/proxy/) in the AxonOps documentation:

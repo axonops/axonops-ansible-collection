@@ -25,6 +25,8 @@ Log in to the AxonOps Cloud console at <https://console.axonops.cloud>.
 | Organization name | Next to the logo at the top of the console |
 | Agent key | **Agent setup**, then **Agent keys** |
 
+An agent key is not an API token. AxonOps Cloud refuses an API token from the agent, so copy the key from **Agent keys**.
+
 Treat the agent key like a password. The organization name goes in the same file, so that the two values that belong together stay together.
 
 ## Put them in the encrypted file
@@ -61,7 +63,13 @@ On one of the Cassandra servers:
 curl https://agents.axonops.cloud/test.html
 ```
 
-The answer is a short page with the title `AxonOps Agent Test Page`. Firewalls that filter by address can use the lists at <https://agents.axonops.cloud/ips-v4> and <https://agents.axonops.cloud/ips-v6>.
+The answer is one line of text:
+
+```text
+AxonOps Agent Test Page
+```
+
+Firewalls that filter by address can use the lists at <https://agents.axonops.cloud/ips-v4> and <https://agents.axonops.cloud/ips-v6>.
 
 Servers that reach the internet only through a proxy need an extra setting for the agent. The next lesson shows where it goes. The playbooks in this collection do not set up a proxy.
 
