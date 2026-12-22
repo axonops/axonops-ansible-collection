@@ -1813,6 +1813,7 @@ server_encryption_options:
 {% if cassandra_ssl_internode_ssl_context_factory | default('') == 'pem' %}
   ssl_context_factory:
     class_name: org.apache.cassandra.security.PEMBasedSslContextFactory
+{% if cassandra_ssl_internode_pem_private_key | default('', true) != '' %}
     parameters:
       private_key: |
 {{ cassandra_ssl_internode_pem_private_key | indent(8, first=True) }}
@@ -1829,6 +1830,15 @@ server_encryption_options:
 {% if cassandra_ssl_internode_pem_outbound_private_key_password | default('') != '' %}
       outbound_private_key_password: {{ cassandra_ssl_internode_pem_outbound_private_key_password }}
 {% endif %}
+{% endif %}
+{% else %}
+  # PEM files. Cassandra takes a key for encrypted when it has a password, so the password
+  # is only written when it is set.
+  keystore: {{ cassandra_ssl_internode_keystore_file }}
+{% if cassandra_ssl_internode_pem_private_key_password | default('', true) != '' %}
+  keystore_password: {{ cassandra_ssl_internode_pem_private_key_password | to_json }}
+{% endif %}
+  truststore: {{ cassandra_ssl_truststore_file }}
 {% endif %}
 {% else %}
   # Set to a valid keystore if internode_encryption is dc, rack or all
@@ -1851,9 +1861,20 @@ server_encryption_options:
 {% else %}
   truststore_password: {{ cassandra_ssl_truststore_pass | default("") }}
 {% endif %}
+{% if cassandra_ssl_internode_store_type is defined %}
+  store_type: {{ cassandra_ssl_internode_store_type }}
+{% endif %}
+{% endif %}
+{% if cassandra_ssl_internode_protocol | default('TLS', true) != 'TLS' %}
+  protocol: {{ cassandra_ssl_internode_protocol }}
+{% endif %}
+{% if cassandra_cipher_suites_server_encryption | default([], true) | length > 0 %}
+  cipher_suites:
+  {{ cassandra_cipher_suites_server_encryption | to_nice_yaml(indent=4) | trim | indent(2) }}
 {% endif %}
   # Verify peer server certificates
-  require_client_auth: {{ cassandra_ssl_client_require_client_auth }}
+{% set _internode_client_auth = cassandra_ssl_internode_require_client_auth | default('') %}
+  require_client_auth: {{ cassandra_ssl_client_require_client_auth if _internode_client_auth | string in ['', 'None'] else _internode_client_auth }}
   # Verify that the host name in the certificate matches the connected host
   require_endpoint_verification: {{ cassandra_require_endpoint_verification }}
   # More advanced defaults:
@@ -1890,6 +1911,7 @@ client_encryption_options:
 {% if cassandra_ssl_client_ssl_context_factory | default('') == 'pem' %}
   ssl_context_factory:
     class_name: org.apache.cassandra.security.PEMBasedSslContextFactory
+{% if cassandra_ssl_client_pem_private_key | default('', true) != '' %}
     parameters:
       private_key: |
 {{ cassandra_ssl_client_pem_private_key | indent(8, first=True) }}
@@ -1897,6 +1919,15 @@ client_encryption_options:
 {{ cassandra_ssl_client_pem_trusted_certificates | indent(8, first=True) }}
 {% if cassandra_ssl_client_pem_private_key_password | default('') != '' %}
       private_key_password: {{ cassandra_ssl_client_pem_private_key_password }}
+{% endif %}
+{% else %}
+  keystore: {{ cassandra_ssl_client_keystore_file }}
+{% if cassandra_ssl_client_pem_private_key_password | default('', true) != '' %}
+  keystore_password: {{ cassandra_ssl_client_pem_private_key_password | to_json }}
+{% endif %}
+{% if cassandra_ssl_client_truststore_file | default('', true) != '' %}
+  truststore: {{ cassandra_ssl_client_truststore_file }}
+{% endif %}
 {% endif %}
 {% else %}
   # Set keystore and keystore_password to valid keystores if enabled is true
@@ -1919,11 +1950,14 @@ client_encryption_options:
   # protocol: TLS
   # store_type: JKS
   protocol: {{ cassandra_ssl_client_encryption_protocol }}
-  store_type: JKS
-{% if cassandra_cipher_suites_client_encryption is defined %}
+  store_type: {{ cassandra_ssl_client_store_type }}
+{% endif %}
+{% if cassandra_ssl_client_ssl_context_factory | default('') == 'pem' and cassandra_ssl_client_encryption_protocol | default('TLS', true) != 'TLS' %}
+  protocol: {{ cassandra_ssl_client_encryption_protocol }}
+{% endif %}
+{% if cassandra_cipher_suites_client_encryption | default([], true) | length > 0 %}
   cipher_suites:
   {{ cassandra_cipher_suites_client_encryption | to_nice_yaml(indent=4) | trim | indent(2) }}
-{% endif %}
 {% endif %}
   # Verify client certificates
   require_client_auth: {{ cassandra_ssl_client_require_client_auth | default("false") }}

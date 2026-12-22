@@ -2,7 +2,7 @@
 # Publishes openldap_axon_server_ldap_setting, a ready-made value for the
 # server role's axon_server_ldap_setting. Keys are camelCase because
 # axon-server reads them verbatim. bindPassword is left out on purpose so the
-# admin password never lands in a fact cache; the consumer adds it from vault.
+# password never lands in a fact cache; the consumer adds it from vault.
 
 - name: Build axon-server rolesMapping from openldap_groups
   ansible.builtin.set_fact:
@@ -26,7 +26,8 @@
            'startTLS': (not openldap_listen_ldaps | bool) and openldap_tls_mode != 'disabled',
            'insecureSkipVerify': openldap_axon_server_insecure_skip_verify | bool,
            'base': openldap_base_dn,
-           'bindDN': openldap_admin_dn,
+           'bindDN': ('cn=' ~ openldap_bind_user ~ ',' ~ openldap_services_ou ~ ',' ~ openldap_base_dn)
+                     if openldap_bind_user | default('', true) | length > 0 else openldap_admin_dn,
            'userFilter': '(uid=%s)',
            'rolesAttribute': 'memberOf',
            'callAttempts': 3,

@@ -31,6 +31,14 @@ axon_reporting_start_at_boot: true
 # Offline install: path on the control node to the axon-reporting .rpm to copy and install.
 #axon_reporting_download_path: ""
 
+# Log rotation with logrotate. Off by default. See "Log Rotation" in docs/roles/dash.md.
+axon_dash_logrotate_enabled: false
+axon_dash_logrotate_log_path: "/var/log/axonops/axon-dash*.log"
+axon_dash_logrotate_frequency: daily  # daily, weekly or monthly
+axon_dash_logrotate_keep: 14
+axon_dash_logrotate_compress: true
+axon_dash_logrotate_maxsize: ""  # for example 100M
+
 axon_dash_nginx:
   enabled: false
   hostname: "{{ ansible_fqdn }}"

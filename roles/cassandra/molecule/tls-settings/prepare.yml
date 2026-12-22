@@ -1,0 +1,37 @@
+---
+# The role copies the keystores from the control node. Create throwaway PKCS12 stores there,
+# in the scenario's temporary folder, so that no keystore is kept in the repository.
+- name: Create test keystores on the control node
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Create the folder for the keystores
+      ansible.builtin.file:
+        path: "{{ tls_settings_keystores }}"
+        state: directory
+        mode: "0700"
+
+    - name: Create a key and a self-signed certificate valid for one day
+      ansible.builtin.command: >-
+        openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=tls-settings-test
+        -keyout {{ tls_settings_keystores }}/node.key -out {{ tls_settings_keystores }}/node.crt
+      args:
+        creates: "{{ tls_settings_keystores }}/node.crt"
+
+    - name: Put the key and the certificate in node.p12
+      ansible.builtin.command: >-
+        openssl pkcs12 -export -inkey {{ tls_settings_keystores }}/node.key
+        -in {{ tls_settings_keystores }}/node.crt -out {{ tls_settings_keystores }}/node.p12
+        -passout pass:molecule-test-only
+      args:
+        creates: "{{ tls_settings_keystores }}/node.p12"
+
+    - name: Put only the certificate in trust.p12
+      ansible.builtin.command: >-
+        openssl pkcs12 -export -nokeys -in {{ tls_settings_keystores }}/node.crt
+        -out {{ tls_settings_keystores }}/trust.p12 -passout pass:molecule-test-only
+      args:
+        creates: "{{ tls_settings_keystores }}/trust.p12"

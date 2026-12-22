@@ -97,3 +97,6 @@
 - name: Nginx tasks
   ansible.builtin.import_tasks: nginx.yml
   when: axon_dash_nginx is defined and axon_dash_nginx.enabled
+
+- name: Log rotation tasks
+  ansible.builtin.import_tasks: logrotate.yml

@@ -1,0 +1,54 @@
+---
+# Certbot keeps the current files behind links. The installed file is such a link here.
+- name: Replace the installed key with a link
+  ansible.builtin.file:
+    src: /root/ldap-tls/ldap.key
+    dest: "{{ verify_tls_dir }}/server.key"
+    state: link
+    force: true
+
+- name: A source that is an installed link is rejected
+  block:
+    - name: Run the role with the installed files as the source
+      ansible.builtin.include_role:
+        name: openldap
+      vars:
+        openldap_tls_cert: "{{ verify_tls_dir }}/server.crt"
+        openldap_tls_key: "{{ verify_tls_dir }}/server.key"
+
+    - name: Fail if the link was accepted
+      ansible.builtin.fail:
+        msg: The role accepted an installed link as the source.
+  rescue:
+    - name: The error names the variable and the target of the link
+      ansible.builtin.assert:
+        that:
+          - _errors is search('openldap_tls_key')
+          - _errors is search('/root/ldap-tls/ldap.key')
+      vars:
+        _errors: "{{ ansible_failed_result.results | default([]) | selectattr('msg', 'defined') | map(attribute='msg') | join(' ') }}"
+
+- name: Read the link
+  ansible.builtin.stat:
+    path: "{{ verify_tls_dir }}/server.key"
+  register: verify_link
+
+- name: The link is unchanged
+  ansible.builtin.assert:
+    that: verify_link.stat.islnk
+
+- name: Run the role with the target of the link as the source
+  ansible.builtin.include_role:
+    name: openldap
+  vars:
+    openldap_tls_cert: /root/ldap-tls/ldap.crt
+    openldap_tls_key: /root/ldap-tls/ldap.key
+    openldap_tls_ca: /root/ldap-tls/ldap.crt
+
+- name: Run the handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: The certificate is served
+  ansible.builtin.include_tasks: served.yml
+  vars:
+    verify_cert: /root/ldap-tls/ldap.crt

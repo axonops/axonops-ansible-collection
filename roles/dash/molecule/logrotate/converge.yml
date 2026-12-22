@@ -1,0 +1,9 @@
+---
+- name: Converge
+  hosts: all
+  vars:
+    axon_dash_reporting_enabled: false
+    axon_dash_logrotate_enabled: true
+    axon_dash_logrotate_keep: 2
+  roles:
+    - role: dash

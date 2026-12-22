@@ -1,0 +1,92 @@
+---
+- name: Verify that cassandra_jmx_password protects JMX
+  hosts: all
+  gather_facts: false
+  vars:
+    verify_home: "/opt/apache-cassandra-{{ cassandra_version }}"
+    verify_password_file: "{{ verify_home }}/conf/jmxremote.password"
+  tasks:
+    - name: Check the syntax of cassandra-env.sh
+      ansible.builtin.command: "sh -n {{ verify_home }}/conf/cassandra-env.sh"
+      changed_when: false
+
+    # Load the file as bin/cassandra does, to see the options that Cassandra gets.
+    - name: Read the JVM options set by cassandra-env.sh
+      ansible.builtin.shell: |
+        . {{ verify_home }}/bin/cassandra.in.sh
+        . {{ verify_home }}/conf/cassandra-env.sh
+        printf '%s\n' $JVM_OPTS
+      environment:
+        CASSANDRA_HOME: "{{ verify_home }}"
+        CASSANDRA_CONF: "{{ verify_home }}/conf"
+      register: verify_jvm_opts
+      changed_when: false
+
+    - name: The last value of each option turns authentication on
+      ansible.builtin.assert:
+        that:
+          - _options | select('match', _jmx ~ 'authenticate=') | last == _jmx ~ 'authenticate=true'
+          - _options | select('match', _jmx ~ 'password.file=') | last == _jmx ~ 'password.file=' ~ verify_password_file
+      vars:
+        _jmx: "-Dcom.sun.management.jmxremote."
+        _options: "{{ verify_jvm_opts.stdout_lines }}"
+
+    - name: The access file of the operator is used (3.11)
+      ansible.builtin.assert:
+        that: "'-Dcom.sun.management.jmxremote.access.file=' ~ cassandra_jmx_access_file in verify_jvm_opts.stdout_lines"
+      when: cassandra_version.startswith('3.11')
+
+    - name: A missing access file is rejected (3.11)
+      when: cassandra_version.startswith('3.11')
+      block:
+        - name: Include the role with a missing access file
+          ansible.builtin.include_role:
+            name: cassandra
+          vars:
+            cassandra_dc: dc1
+            cassandra_jmx_password: molecule-jmx-password
+            cassandra_jmx_access_file: /etc/missing.access
+
+        - name: Fail if the missing file was accepted
+          ansible.builtin.fail:
+            msg: The role accepted a missing access file.
+      rescue:
+        - name: The error names the variable
+          ansible.builtin.assert:
+            that: "'cassandra_jmx_access' in ansible_failed_result.msg"
+
+    - name: Read the permissions of the password file
+      ansible.builtin.stat:
+        path: "{{ verify_password_file }}"
+      register: verify_password_stat
+
+    - name: The password file belongs to Cassandra and is closed to other users
+      ansible.builtin.assert:
+        that:
+          - verify_password_stat.stat.pw_name == 'cassandra'
+          - verify_password_stat.stat.gr_name == 'cassandra'
+          - verify_password_stat.stat.mode == '0640'
+
+    - name: Check JMX on the running node
+      # New 4.1 nodes do not start yet, see #200.
+      when: not cassandra_version.startswith('4.1')
+      block:
+        - name: Nodetool works with the password
+          ansible.builtin.command: "{{ verify_home }}/bin/nodetool -u cassandra -pwf {{ verify_password_file }} status"
+          register: verify_with_password
+          changed_when: false
+          until: verify_with_password.rc == 0 and 'UN ' in verify_with_password.stdout
+          retries: 30
+          delay: 5
+
+        - name: Run nodetool without the password
+          ansible.builtin.command: "{{ verify_home }}/bin/nodetool status"
+          register: verify_without_password
+          changed_when: false
+          failed_when: false
+
+        - name: Nodetool is refused without the password
+          ansible.builtin.assert:
+            that:
+              - verify_without_password.rc != 0
+              - "'Credentials required' in verify_without_password.stdout ~ verify_without_password.stderr"

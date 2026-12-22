@@ -235,13 +235,38 @@ The `keystore_password_file` / `truststore_password_file` keys were added in Apa
 Cassandra 4.1 introduced `PEMBasedSslContextFactory`, which accepts PEM-encoded certificates and keys directly — no Java keystore required. The role supports two modes:
 
 - **Inline mode**: PEM content is passed as variable values (stored in Ansible Vault). The role renders a `parameters:` block in `cassandra.yaml`.
-- **File mode**: Leave `pem_private_key` empty and point the existing `keystore_file` / `truststore_file` variables at PEM files on the target node. No `parameters:` block is rendered.
+- **File mode**: Leave `pem_private_key` empty and point the existing `keystore_file` / `truststore_file` variables at PEM files on the target node. No `parameters:` block is rendered. The `cassandra` user must be able to read the files.
+
+| File mode variable | Content |
+|---|---|
+| `cassandra_ssl_internode_keystore_file` | Key and certificates between nodes |
+| `cassandra_ssl_truststore_file` | Trusted certificates between nodes |
+| `cassandra_ssl_client_keystore_file` | Key and certificates for client connections |
+| `cassandra_ssl_client_truststore_file` | Trusted client certificates, needed only with `cassandra_ssl_client_require_client_auth: true` |
+
+`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. Do not use `--diff` when the role copies a PEM key, because the diff shows the key.
+
+Cassandra also reads the files when TLS is off: if the key file exists, it accepts both encrypted and unencrypted connections.
+
+Each block, between nodes and for clients, uses one mode for both the key and the trusted certificates. When TLS is on for a block, or its key file is set, the role stops if:
+
+- there is no inline key and the keystore path is still the default
+- an inline certificate is set without an inline key
+- there are no trusted certificates for the chosen mode. For clients this applies only with `cassandra_ssl_client_require_client_auth: true`
 
 **Key format requirement.** Cassandra's `PEMBasedSslContextFactory` requires **PKCS#8** private keys (`-----BEGIN PRIVATE KEY-----`). PKCS#1 keys (`-----BEGIN RSA PRIVATE KEY-----`) cause a `GeneralSecurityException: Invalid certificate format` at startup. Convert with:
 
 ```bash
 openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key
 ```
+
+**Encrypted keys.** Set `cassandra_ssl_internode_pem_private_key_password` or `cassandra_ssl_client_pem_private_key_password` only when the key is encrypted. Cassandra treats every key with a password as encrypted. Keys that OpenSSL encrypts with its default settings stopped Cassandra 5.0.9 on Java 17 with `PBES2 SecretKeyFactory not available`. This older format works:
+
+```bash
+openssl pkcs8 -topk8 -v1 PBE-SHA1-3DES -in server.key -out server-encrypted.key
+```
+
+The format is weak by current standards, and the password is in `cassandra.yaml` on the same host. An unencrypted key with strict file permissions gives nearly the same protection and is simpler.
 
 **`private_key` concatenation.** The `private_key` parameter must contain the private key **and** the certificate chain concatenated in a single value. Cassandra calls both `extractPrivateKey()` and `extractCertificates()` on the same field.
 
@@ -276,6 +301,26 @@ Store the resulting PEM content in Ansible Vault.
 | `cassandra_ssl_client_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
 | `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key |
 | `cassandra_ssl_client_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
+
+#### Protocol, cipher suites and client certificates
+
+The settings between nodes and for clients are separate. The last column shows the versions that use each variable.
+
+| Variable | Default | Description | Versions |
+|----------|---------|-------------|----------|
+| `cassandra_ssl_internode_protocol` | `TLS` | TLS protocol between nodes. On 5.0, `TLSv1.3` allows only TLS 1.3. On 3.11, do not rely on it to turn off TLS 1.2 | 3.11, 5.0 |
+| `cassandra_ssl_client_encryption_protocol` | `TLS` | TLS protocol for clients | all |
+| `cassandra_cipher_suites_server_encryption` | not set | List of cipher suites between nodes | 5.0 |
+| `cassandra_cipher_suites_client_encryption` | not set | List of cipher suites for clients | 4.1, 5.0 |
+| `cassandra_ssl_internode_require_client_auth` | not set | Nodes must show a valid certificate when they connect to each other. If it is not set, 5.0 uses the value of `cassandra_ssl_client_require_client_auth`, and 3.11 uses `false` | 3.11, 5.0 |
+| `cassandra_ssl_client_require_client_auth` | `false` | Clients must show a valid certificate. On 4.1 this also applies between nodes | all |
+| `cassandra_ssl_internode_store_type` | not set | Type of the keystore and truststore between nodes: `JKS` or `PKCS12` | 5.0 |
+| `cassandra_ssl_client_store_type` | `JKS` | Type of the keystore and truststore for clients: `JKS` or `PKCS12` | 5.0 |
+| `cassandra_ssl_files` | not set | Files on the control node that the role copies to `cassandra_ssl_path` (`/opt/ssl`) when TLS is on between nodes or for clients | all |
+
+On 3.11 the role uses its own fixed list of cipher suites and ignores both cipher suite variables when they are set in an inventory or playbook.
+
+See [TLS 1.3 only](#cassandra-50-with-tls-13-only) for an example.
 
 ## Dependencies
 
@@ -404,6 +449,71 @@ Store the resulting PEM content in Ansible Vault.
     - role: axonops.axonops.cassandra
 ```
 
+### Cassandra 5.0 with TLS 1.3 only
+
+Every node, client and tool must support TLS 1.3. The example uses PKCS12 files with the key and certificate of each node. The same protocol and cipher settings work with PEM.
+
+```yaml
+- name: Deploy Cassandra 5.0 with TLS 1.3 only
+  hosts: cassandra
+  become: true
+  vars:
+    cassandra_version: 5.0.9
+    cassandra_cluster_name: secure-cluster
+    cassandra_dc: DC1
+    cassandra_seeds: 10.0.1.10,10.0.1.11
+
+    # One keystore for each node, and one truststore with the CA. Both are in the
+    # directory files next to the playbook.
+    cassandra_ssl_files:
+      - "{{ inventory_hostname }}.p12"
+      - truststore.p12
+
+    # Between nodes
+    cassandra_ssl_internode_encryption: all
+    cassandra_ssl_internode_protocol: TLSv1.3
+    cassandra_cipher_suites_server_encryption: [TLS_AES_256_GCM_SHA384]
+    cassandra_ssl_internode_require_client_auth: true
+    cassandra_require_endpoint_verification: true
+    cassandra_ssl_internode_store_type: PKCS12
+    cassandra_ssl_internode_keystore_file: "/opt/ssl/{{ inventory_hostname }}.p12"
+    cassandra_ssl_keystore_pass: "{{ vault_keystore_password }}"
+    cassandra_ssl_truststore_file: /opt/ssl/truststore.p12
+    cassandra_ssl_truststore_pass: "{{ vault_truststore_password }}"
+
+    # For clients
+    cassandra_ssl_client_encryption_enabled: true
+    cassandra_ssl_client_encryption_optional: false
+    cassandra_ssl_client_encryption_protocol: TLSv1.3
+    cassandra_cipher_suites_client_encryption: [TLS_AES_256_GCM_SHA384]
+    cassandra_ssl_client_store_type: PKCS12
+    cassandra_ssl_client_keystore_file: "/opt/ssl/{{ inventory_hostname }}.p12"
+    cassandra_ssl_client_keystore_pass: "{{ vault_keystore_password }}"
+
+    # Optional: allow only the secp384r1 key exchange. With Java 11, use
+    # cassandra_jvm11_server_settings.
+    cassandra_jvm17_server_settings:
+      - -Djdk.tls.namedGroups=secp384r1
+  roles:
+    - role: axonops.axonops.java
+    - role: axonops.axonops.cassandra
+```
+
+Node certificates need the IP address or name of the node as a subject alternative name, and both the server and the client extended key usage, because each node also connects to the others.
+
+Create the truststore with `keytool`. Java finds no certificates in a PKCS12 truststore that was made with `openssl pkcs12 -export -nokeys`.
+
+```bash
+keytool -importcert -noprompt -alias ca -file ca.crt -keystore truststore.p12 -storetype PKCS12
+```
+
+Check the result from another host. The first command connects and the second is refused:
+
+```bash
+openssl s_client -connect <node>:9042 -tls1_3 -CAfile ca.crt </dev/null
+openssl s_client -connect <node>:9042 -tls1_2 -CAfile ca.crt </dev/null
+```
+
 ### Production Configuration Example
 
 ```yaml
@@ -492,11 +602,38 @@ cassandra_transparent_data_encryption_options:
 
 ### JMX Authentication
 
+JMX listens only on localhost by default and needs no password, so every local user can run `nodetool`. To require a
+password on 3.11, 4.1 and 5.0, set `cassandra_jmx_password`:
+
 ```yaml
-cassandra_jmx_user: "cassandra"
 cassandra_jmx_password: "{{ vault_jmx_password }}"
-cassandra_jmx_password_file: "/opt/cassandra/conf/jmxremote.password"
+```
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `cassandra_jmx_password` | - | JMX password. Turns on JMX authentication |
+| `cassandra_jmx_user` | `cassandra` | JMX user |
+| `cassandra_jmx_password_file` | `jmxremote.password` in the Cassandra `conf` directory | File that holds the user and password |
+| `cassandra_jmx_access_file` | - | File that limits what each user can do. On 4.1 and 5.0, used only together with `cassandra_jmx_access` |
+| `cassandra_jmx_access` | - | Content of the access file. If not set on 3.11, the file must already exist |
+
+Turning on JMX authentication restarts Cassandra. After that, `nodetool` and every other tool that connects to JMX need
+the user and password:
+
+```bash
+nodetool -u cassandra -pwf /opt/cassandra/conf/jmxremote.password status
+```
+
+Only `root` and the `cassandra` user and group can read the password file.
+
+Keep `cassandra_jmx_password` in Ansible Vault. The role does not show the password in `--diff` or verbose output.
+
+To limit what a user can do, set both access variables:
+
+```yaml
 cassandra_jmx_access_file: "/opt/cassandra/conf/jmxremote.access"
+cassandra_jmx_access: |
+  cassandra readwrite
 ```
 
 ## Tags
