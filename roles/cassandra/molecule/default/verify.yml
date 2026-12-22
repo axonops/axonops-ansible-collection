@@ -425,7 +425,7 @@
         fail_msg: "{{ verify_jemalloc_lib }} is missing or not owned by root"
 
     - name: WHEN — /opt/jemalloc is searched for world-writable files
-      ansible.builtin.command: find /opt/jemalloc -perm -0002
+      ansible.builtin.command: find /opt/jemalloc ! -type l -perm -0002
       register: verify_jemalloc_writable
       changed_when: false
 

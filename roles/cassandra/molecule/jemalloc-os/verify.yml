@@ -25,7 +25,7 @@
       ansible.builtin.set_fact:
         verify_os_lib: >-
           {{ (verify_os_env.content | b64decode)
-             | regex_search('CASSANDRA_LIBJEMALLOC="([^"]*)"', '\\1') | default([''], true) | first }}
+             | regex_findall('CASSANDRA_LIBJEMALLOC="([^"]*)"') | first | default('') }}
 
     - name: WHEN — the library and /opt/jemalloc are checked
       ansible.builtin.stat:
