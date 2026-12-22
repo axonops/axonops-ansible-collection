@@ -85,13 +85,18 @@ jobs:
           MOLECULE_INSTANCE_NAME: cassandra-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule converge
-        run: molecule -v converge -s ${{ matrix.scenario }}
+        shell: bash
+        run: molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
           MOLECULE_INSTANCE_NAME: cassandra-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Check that converge did not print the JMX password
+        if: startsWith(matrix.scenario, 'jmx-')
+        run: "! grep -F molecule-jmx-password converge.log"
 
       - name: Run Molecule verify
         if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'shenandoah' || matrix.scenario == 'g1' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || startsWith(matrix.scenario, 'jmx-')

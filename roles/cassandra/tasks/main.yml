@@ -331,6 +331,9 @@
         owner: cassandra
         group: cassandra
         mode: "0640"
+      # The file holds the password: keep it out of --diff and verbose output.
+      no_log: true
+      diff: false
 
     - name: JMX Access config
       when:

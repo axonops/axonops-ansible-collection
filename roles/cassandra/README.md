@@ -58,6 +58,13 @@ cassandra_max_heap_size: 1G
 Audit logging is off by default, and two variables turn it on. See
 [Audit logging](../../docs/roles/cassandra.md#audit-logging).
 
+### JMX authentication
+
+Set `cassandra_jmx_password` to require a user and password for JMX on 3.11, 4.1 and 5.0. The other settings are
+`cassandra_jmx_user`, `cassandra_jmx_password_file`, `cassandra_jmx_access_file` and `cassandra_jmx_access`. Keep the
+password in Ansible Vault. The role does not show it in `--diff` or verbose output. See
+[JMX Authentication](../../docs/roles/cassandra.md#jmx-authentication).
+
 ## cqlsh on modern Python (3.12+)
 
 The `cqlsh` shipped with Apache Cassandra relies on a Python driver that imports

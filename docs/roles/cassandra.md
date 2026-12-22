@@ -516,6 +516,8 @@ nodetool -u cassandra -pwf /opt/cassandra/conf/jmxremote.password status
 
 Only `root` and the `cassandra` user and group can read the password file.
 
+Keep `cassandra_jmx_password` in Ansible Vault. The role does not show the password in `--diff` or verbose output.
+
 To limit what a user can do, set both access variables:
 
 ```yaml
