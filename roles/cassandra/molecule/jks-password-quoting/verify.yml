@@ -92,6 +92,8 @@
               - verify_client_tls.stdout is search('subject=\s*CN\s*=\s*jks-password-quoting-client')
               - verify_internode_tls.stdout is search('subject=\s*CN\s*=\s*jks-password-quoting-node')
 
+# The expected values come from vars/main.yml. Written here as literals, the " #" in them
+# would start a YAML comment.
 - name: Verify the passwords in cassandra.yaml
   hosts: all
   gather_facts: false
@@ -110,19 +112,19 @@
     - name: The server passwords are written exactly
       ansible.builtin.assert:
         that:
-          - verify_config.server_encryption_options.keystore_password == 'ks #ss "q": 1'
-          - verify_config.server_encryption_options.truststore_password == 'ts #ss "q": 2'
+          - verify_config.server_encryption_options.keystore_password == jks_password_quoting_passwords.server_keystore
+          - verify_config.server_encryption_options.truststore_password == jks_password_quoting_passwords.server_truststore
 
     - name: The client keystore password is written exactly
       ansible.builtin.assert:
         that:
-          - verify_config.client_encryption_options.keystore_password == 'cks #ss "q": 3'
+          - verify_config.client_encryption_options.keystore_password == jks_password_quoting_passwords.client_keystore
 
     - name: The client truststore password is written exactly (5.0)
       when: cassandra_version is version('5.0', '>=')
       ansible.builtin.assert:
         that:
-          - verify_config.client_encryption_options.truststore_password == 'cts #ss "q": 4'
+          - verify_config.client_encryption_options.truststore_password == jks_password_quoting_passwords.client_truststore
 
     - name: The 4.1 template writes no client truststore password
       when: cassandra_version is version('4.1', '>=') and cassandra_version is version('5.0', '<')
@@ -134,7 +136,7 @@
       when: cassandra_version is version('4.0', '<')
       ansible.builtin.assert:
         that:
-          - verify_config.client_encryption_options.truststore_password == 'ts #ss "q": 2'
+          - verify_config.client_encryption_options.truststore_password == jks_password_quoting_passwords.server_truststore
 
 # The template with the role defaults and a few variables. Nothing is installed.
 - name: Verify the rendered template with other password values
