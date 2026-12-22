@@ -144,10 +144,10 @@
   gather_facts: true
   vars_files:
     - ../../defaults/main.yml
-    - "../../vars/cassandra-{{ cassandra_version.split('.')[:2] | join('.') }}.yml"
+    - "../../vars/cassandra-{{ jks_password_quoting_version.split('.')[:2] | join('.') }}.yml"
     - vars/main.yml
   vars:
-    verify_template: "../../templates/{{ cassandra_version.split('.')[:2] | join('.') }}.x/cassandra.yaml.j2"
+    verify_template: "../../templates/{{ jks_password_quoting_version.split('.')[:2] | join('.') }}.x/cassandra.yaml.j2"
   tasks:
     # Each template has a key that the others do not have. This shows that the play renders
     # the template of the version that the scenario sets.

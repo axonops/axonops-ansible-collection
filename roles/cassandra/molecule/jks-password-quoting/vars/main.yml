@@ -1,4 +1,8 @@
 ---
+# molecule.yml sets jks_password_quoting_version. The verify play loads the role defaults,
+# which set cassandra_version too, so the version must be set here, after them.
+cassandra_version: "{{ jks_password_quoting_version }}"
+
 # Keystore and truststore passwords with characters that YAML reads in a special way:
 # " #" starts a comment, ": " starts a mapping and a double quote starts a quoted string.
 # These are test values only.
