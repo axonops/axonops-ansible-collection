@@ -1,0 +1,13 @@
+---
+# A first run that stopped after the download leaves only the archive.
+- name: Prepare
+  hosts: all
+  vars_files:
+    - ../../defaults/main.yml
+    - vars/main.yml
+  tasks:
+    - name: Download the archive
+      ansible.builtin.get_url:
+        url: "{{ opensearch_download_url }}/{{ opensearch_version }}/{{ verify_archive | basename }}"
+        dest: "{{ verify_archive }}"
+        mode: "0644"

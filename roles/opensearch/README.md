@@ -82,6 +82,7 @@ In `generate` mode, the role downloads and runs the `searchguard-tlstool` on the
 | `opensearch_tlstool_url` | Maven Central `search-guard-tlstool-1.5.tar.gz` | Where the control node downloads `searchguard-tlstool`. Point at an internal mirror for air-gapped control nodes |
 | `opensearch_tlstool_checksum` | `sha256:97efc3cb…` (tlstool 1.5) | Checksum of the archive as `<algorithm>:<hex digest>`; the download is retried and fails on mismatch (e.g. a truncated download). Update it if you change the URL to a different version |
 | `opensearch_tlstool_local_archive` | `""` | Absolute path on the control node to a pre-downloaded tlstool archive (e.g. `~/Downloads/search-guard-tlstool-1.5.tar.gz`). When set, the role uses it instead of downloading; it must still match `opensearch_tlstool_checksum` |
+| `opensearch_tlstool_java_home` | `""` | Java 11+ on the control node for the tlstool, e.g. the `jdk` directory of the OpenSearch archive; empty uses `java` from `PATH` |
 
 #### TLS: `custom` mode
 
@@ -230,6 +231,12 @@ Setting `opensearch_snapshot_enabled: false` later does not remove the plugin, t
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `opensearch_iac_enable` | `false` | Enable Infrastructure-as-Code mode. When `true`, the role checks whether certificates exist on each node and regenerates them if any are missing. Also forces security index reinitialisation. Use this for pipelines that run the role repeatedly against existing clusters |
+
+### Interrupted First Install
+
+If the first run stops after the download, run the role again. It continues with the archive in `/tmp`.
+
+If it stops while the archive is extracted, files can be missing, and the role does not always notice this. On a host without data, remove `opensearch_install_root` (`/usr/share/opensearch` by default) and `/tmp/opensearch-<version>-linux-<arch>.tar.gz`, and run the role again. The data is in `opensearch_install_root`, so do not remove it on a host that has been in use.
 
 ### Upgrading
 

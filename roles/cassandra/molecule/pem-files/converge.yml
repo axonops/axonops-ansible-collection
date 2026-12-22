@@ -1,0 +1,19 @@
+---
+- name: Converge with PEM files
+  hosts: all
+  vars_files:
+    - vars/main.yml
+  pre_tasks:
+    - name: Workaround missing man1 dir in test containers
+      ansible.builtin.file:
+        path: /usr/share/man/man1
+        state: directory
+        mode: "0755"
+
+    - name: Refresh apt cache (Debian family)
+      when: ansible_os_family == "Debian"
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+  roles:
+    - role: axonops.axonops.cassandra

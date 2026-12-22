@@ -25,7 +25,72 @@
           - "'axon_agent_customer_name' in org_name_msg"
           - "'starting with a letter' in org_name_msg"
 
-- name: Converge
+- name: Check which TLS modes need a client certificate
+  hosts: all
+  gather_facts: false
+  vars:
+    axon_agent_customer_name: molecule
+    # Run only the checks at the start of the role.
+    axon_agent_install: false
+    axon_agent_configure: false
+  tasks:
+    - name: TLS without a client certificate is accepted
+      ansible.builtin.include_role:
+        name: agent
+      vars:
+        axon_agent_tls_mode: TLS
+
+    - name: TLS with a client certificate is accepted
+      ansible.builtin.include_role:
+        name: agent
+      vars:
+        axon_agent_tls_mode: TLS
+        axon_agent_tls_certfile: /etc/axonops/certs/agent.crt
+        axon_agent_tls_keyfile: /etc/axonops/certs/agent.key
+
+    - name: mTLS without a client certificate is rejected
+      block:
+        - name: Include the role with mTLS and no client certificate
+          ansible.builtin.include_role:
+            name: agent
+          vars:
+            axon_agent_tls_mode: mTLS
+        - name: Fail if the role accepted mTLS
+          ansible.builtin.fail:
+            msg: "Role accepted mTLS without a client certificate"
+      rescue:
+        - name: Assert the message names the missing variables
+          ansible.builtin.assert:
+            that:
+              - "'axon_agent_tls_keyfile' in ansible_failed_result.msg"
+              - "'axon_agent_tls_certfile' in ansible_failed_result.msg"
+
+- name: Converge with only axon_agent_version set
+  hosts: all
+  vars:
+    axon_agent_customer_name: molecule
+  roles:
+    - role: agent
+      vars:
+        axon_java_agent: "axon-cassandra5.0-agent-jdk17"
+        axon_agent_version: "2.0.21"
+  post_tasks:
+    - name: Gather installed packages
+      ansible.builtin.package_facts:
+
+    - name: Assert axon-agent is pinned and the Java agent is not
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages['axon-agent'][0].version == '2.0.21'
+          - axon_java_agent_pkg == 'axon-cassandra5.0-agent-jdk17'
+          - ansible_facts.packages['axon-cassandra5.0-agent-jdk17'][0].version != '1.0.10'
+
+    - name: Remove the Java agent so the next play can pin it
+      ansible.builtin.package:
+        name: axon-cassandra5.0-agent-jdk17
+        state: absent
+
+- name: Converge with only axon_java_agent_version set
   hosts: all
   vars:
     axon_agent_customer_name: molecule
@@ -50,7 +115,7 @@
           fi
 
           JVM_OPTS="$JVM_OPTS $JVM_EXTRA_OPTS"
-          # Pre-existing OLD-method AxonOps line (ASB-4712): switching to the
+          # Pre-existing OLD-method AxonOps line: switching to the
           # options-file method must replace this, not append a second line.
           JVM_OPTS="$JVM_OPTS -javaagent:/usr/share/axonops/axon-cassandra5.0-agent-jdk17.jar=/etc/axonops/axon-agent.yml"
   roles:
@@ -68,7 +133,7 @@
       register: _cass_env_out
       changed_when: false
 
-    - name: Assert exactly one AxonOps agent line and it is the options file (ASB-4712)
+    - name: Assert exactly one AxonOps agent line and it is the options file
       ansible.builtin.assert:
         that:
           - _cass_env_out.stdout_lines | select('search', 'axonops') | list | length == 1
@@ -93,10 +158,10 @@
     - name: Gather installed packages
       ansible.builtin.package_facts:
 
-    - name: Assert the Java agent pin applied without axon_agent_version
+    - name: Assert the Java agent is pinned and axon-agent is not
       ansible.builtin.assert:
         that:
-          - "'axon-agent' in ansible_facts.packages"
+          - axon_agent_pkg == 'axon-agent'
           - ansible_facts.packages['axon-cassandra5.0-agent-jdk17'][0].version == '1.0.10'
 
 # code: language=ansible

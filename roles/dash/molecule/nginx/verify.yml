@@ -1,0 +1,250 @@
+---
+- name: Verify nginx with every key set
+  hosts: all
+  vars_files:
+    - vars.yml
+  tasks:
+    - name: Open the dashboard through nginx
+      ansible.builtin.command: >-
+        curl -sS -i --cacert /etc/nginx/tls/axonops/dash.crt --resolve axonops.example.com:443:127.0.0.1
+        https://axonops.example.com/
+      register: verify_page
+      changed_when: false
+
+    - name: The page comes from the upstream with the proxy headers and HSTS
+      ansible.builtin.assert:
+        that:
+          - _body.page == 'axon-dash stub'
+          - _body.headers['Host'] == 'axonops.example.com'
+          - _body.headers['X-Real-IP'] == '127.0.0.1'
+          - _body.headers['X-Forwarded-For'] == '127.0.0.1'
+          - _body.headers['X-Forwarded-Proto'] == 'https'
+          - "_hsts == ['strict-transport-security: max-age=31536000']"
+      vars:
+        _body: "{{ verify_page.stdout_lines | last | from_json }}"
+        _hsts: "{{ verify_page.stdout_lines | map('lower') | select('match', 'strict-transport-security') | list }}"
+
+    - name: Open the dashboard with HTTP
+      ansible.builtin.command: >-
+        curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --resolve axonops.example.com:80:127.0.0.1
+        http://axonops.example.com/alerts?page=2
+      register: verify_redirect
+      changed_when: false
+
+    - name: HTTP redirects to HTTPS
+      ansible.builtin.assert:
+        that: verify_redirect.stdout == '301 https://axonops.example.com/alerts?page=2'
+
+    - name: Check the TLS versions with ssl_protocols TLSv1.3
+      ansible.builtin.include_tasks: tls.yml
+      loop:
+        - {version: tls1_3, accepted: true, args: ''}
+        - {version: tls1_2, accepted: false, args: '', alert: protocol version}
+        - {version: tls1_3, accepted: false, args: '-groups X25519', alert: handshake failure}
+      loop_control:
+        loop_var: tls_case
+      vars:
+        tls_version: "{{ tls_case.version }}"
+        tls_accepted: "{{ tls_case.accepted }}"
+        tls_args: "{{ tls_case.args }}"
+        tls_alert: "{{ tls_case.alert }}"
+
+    - name: Check that ssl_conf_command limits the TLS 1.3 cipher suites
+      ansible.builtin.include_tasks: tls.yml
+      vars:
+        tls_version: tls1_3
+        tls_accepted: false
+        tls_args: "-ciphersuites TLS_AES_128_GCM_SHA256"
+        tls_alert: handshake failure
+      when: verify_ssl_conf_command | bool
+
+    - name: Read the state of nginx
+      ansible.builtin.command: systemctl is-enabled nginx
+      register: verify_enabled
+      changed_when: false
+      failed_when: verify_enabled.stdout != 'enabled'
+
+- name: Verify that permissions of other files stay
+  hosts: all
+  vars_files:
+    - vars.yml
+  tasks:
+    - name: Create the configuration file of another site
+      ansible.builtin.copy:
+        dest: "{{ '/etc/nginx/sites-enabled' if ansible_os_family == 'Debian' else '/etc/nginx/conf.d' }}/other.conf"
+        content: "# another site\n"
+        mode: "0600"
+      register: verify_other
+
+    - name: Read the process id of nginx
+      ansible.builtin.command: systemctl show -p MainPID --value nginx
+      register: verify_pid_before
+      changed_when: false
+
+    - name: Apply a dictionary with only the old keys
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: nginx.yml
+      vars:
+        axon_dash_nginx: "{{ verify_old_keys }}"
+
+    - name: Run the handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: Read the permissions of the other file
+      ansible.builtin.stat:
+        path: "{{ verify_other.dest }}"
+      register: verify_other_stat
+
+    - name: Read the process id of nginx again
+      ansible.builtin.command: systemctl show -p MainPID --value nginx
+      register: verify_pid_after
+      changed_when: false
+
+    - name: The other file is unchanged and nginx was not restarted
+      ansible.builtin.assert:
+        that:
+          - verify_other_stat.stat.mode == '0600'
+          - verify_pid_before.stdout == verify_pid_after.stdout
+
+    - name: Check the TLS versions with the defaults
+      ansible.builtin.include_tasks: tls.yml
+      loop:
+        - {version: tls1_3, accepted: true}
+        - {version: tls1_2, accepted: true}
+        - {version: tls1_1, accepted: false, alert: protocol version}
+      loop_control:
+        loop_var: tls_case
+      vars:
+        tls_version: "{{ tls_case.version }}"
+        tls_accepted: "{{ tls_case.accepted }}"
+        tls_alert: "{{ tls_case.alert }}"
+
+- name: Verify that an invalid configuration is not loaded
+  hosts: all
+  vars_files:
+    - vars.yml
+  vars:
+    _other_site: "{{ '/etc/nginx/sites-enabled' if ansible_os_family == 'Debian' else '/etc/nginx/conf.d' }}/other.conf"
+  tasks:
+    - name: Apply an invalid cipher list
+      block:
+        - name: Include the role with the invalid value
+          ansible.builtin.include_role:
+            name: dash
+            tasks_from: nginx.yml
+          vars:
+            axon_dash_nginx: "{{ verify_old_keys | combine({'ssl_ciphers': 'NOT-A-CIPHER'}) }}"
+
+        - name: Fail if the role accepted it
+          ansible.builtin.fail:
+            msg: The role accepted an invalid ssl_ciphers value
+      rescue:
+        - name: The error comes from the check of the configuration
+          ansible.builtin.assert:
+            that: "'NOT-A-CIPHER' in ansible_failed_result.msg"
+
+    - name: Test the configuration on disk
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Open the dashboard again
+      ansible.builtin.command: curl -sS -k https://127.0.0.1/
+      register: verify_still_up
+      changed_when: false
+
+    - name: The proxy still answers
+      ansible.builtin.assert:
+        that: "'axon-dash stub' in verify_still_up.stdout"
+
+    - name: Break the configuration of another site
+      ansible.builtin.copy:
+        dest: "{{ _other_site }}"
+        content: "not-a-directive;\n"
+        mode: "0600"
+
+    - name: Apply a valid change while the other site is broken
+      block:
+        - name: Include the role with the new keys
+          ansible.builtin.include_role:
+            name: dash
+            tasks_from: nginx.yml
+          vars:
+            axon_dash_nginx: "{{ verify_all_keys }}"
+
+        - name: Fail if the role did not stop
+          ansible.builtin.fail:
+            msg: The role did not report the broken configuration
+      rescue:
+        - name: The error names the cause
+          ansible.builtin.assert:
+            that: "'not-a-directive' in ansible_failed_result.msg"
+
+    - name: Repair the other site
+      ansible.builtin.copy:
+        dest: "{{ _other_site }}"
+        content: "# another site\n"
+        mode: "0600"
+
+    - name: Apply the same change again
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: nginx.yml
+      vars:
+        axon_dash_nginx: "{{ verify_all_keys }}"
+
+    - name: Run the handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: The change is active
+      ansible.builtin.include_tasks: tls.yml
+      vars:
+        tls_version: tls1_2
+        tls_accepted: false
+        tls_alert: protocol version
+
+- name: Verify that a new listen address is active
+  hosts: all
+  vars_files:
+    - vars.yml
+  tasks:
+    # The old and the new address overlap. A reload alone keeps the old one.
+    - name: Listen on all addresses
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: nginx.yml
+      vars:
+        axon_dash_nginx: "{{ verify_all_keys | combine({'listen': '0.0.0.0:443'}) }}"
+
+    - name: Run the handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: Open the dashboard on the address of the host
+      ansible.builtin.command: "curl -sS -k https://{{ ansible_default_ipv4.address }}/"
+      register: verify_new_address
+      changed_when: false
+      failed_when: "'axon-dash stub' not in verify_new_address.stdout"
+
+    - name: A listen value that the redirect cannot use is rejected
+      block:
+        - name: Include the role with extra listen options
+          ansible.builtin.include_role:
+            name: dash
+            tasks_from: nginx.yml
+          vars:
+            axon_dash_nginx: "{{ verify_all_keys | combine({'listen': '443 default_server'}) }}"
+
+        - name: Fail if the role accepted it
+          ansible.builtin.fail:
+            msg: The role accepted the value
+      rescue:
+        - name: The error names the key
+          ansible.builtin.assert:
+            that: "'axon_dash_nginx.listen' in ansible_failed_result.msg"
+
+    - name: Restore the configuration of the converge step
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: nginx.yml
+      vars:
+        axon_dash_nginx: "{{ verify_all_keys }}"

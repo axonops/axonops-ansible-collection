@@ -1196,7 +1196,7 @@ server_encryption_options:
     cipher_suites:
     {{ cassandra_cipher_suites_server_encryption | to_nice_yaml(indent=4) | trim | indent(4) }}
 {% endif %}
-    require_client_auth: {{ cassandra_ssl_internode_require_client_auth }}
+    require_client_auth: {{ cassandra_ssl_internode_require_client_auth | default(false) }}
     require_endpoint_verification: {{ cassandra_require_endpoint_verification }}
 
 

@@ -71,7 +71,7 @@ This collection provides the following Ansible roles. Click on each role for det
 ### Security
 
 - **[pki_agent](docs/roles/pki_agent.md)** - Automated PKI certificate management using OpenBao Agent
-- **[openldap](docs/roles/openldap.md)** - Local OpenLDAP directory for AxonOps Server LDAP authentication and role mapping
+- **[openldap](docs/roles/openldap.md)** - Optional OpenLDAP directory, for people who have no LDAP server or Active Directory to connect AxonOps Server to
 
 ### Utilities
 

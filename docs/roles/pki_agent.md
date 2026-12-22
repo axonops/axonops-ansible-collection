@@ -310,6 +310,8 @@ The agent writes the files as `pki_agent_user`, and `cert_owner`/`cert_group` ar
     - role: axonops.axonops.cassandra
 ```
 
+`cassandra_ssl_internode_require_client_auth: true` makes each node check the certificates of the others. The PKI role `internode` must therefore issue certificates for both server and client authentication. Cassandra 4.1 ignores this variable. There, set `cassandra_ssl_client_require_client_auth: true`, which also applies to clients.
+
 The Cassandra `cassandra.yaml` template MUST reference `PEMBasedSslContextFactory` and point to the PEM paths. Add the following to your Cassandra configuration when using this integration:
 
 ```yaml

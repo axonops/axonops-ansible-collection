@@ -1,0 +1,12 @@
+---
+- name: Converge
+  hosts: all
+  vars:
+    # Test-only credentials for a throwaway container.
+    openldap_admin_password: "molecule-admin-pass"
+    openldap_listen_ldaps: true
+    openldap_tls_mode: custom
+    openldap_tls_cert: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/ldap.crt"
+    openldap_tls_key: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/ldap.key"
+  roles:
+    - role: openldap

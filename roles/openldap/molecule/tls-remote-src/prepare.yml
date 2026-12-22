@@ -1,0 +1,27 @@
+---
+# The containers boot systemd. On newer images a daemon-reload during package
+# installs activates tmp.mount, which hides /tmp (and Ansible's module
+# payloads) under a fresh tmpfs. Mask it before converge.
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Mask tmp.mount
+      ansible.builtin.systemd_service:
+        name: tmp.mount
+        masked: true
+
+    - name: Install openssl
+      ansible.builtin.package:
+        name: openssl
+        state: present
+        update_cache: true
+
+    - name: Create a folder for the files
+      ansible.builtin.file:
+        path: /root/ldap-tls
+        state: directory
+        mode: "0700"
+
+    - name: Create the files
+      ansible.builtin.include_tasks: tasks/certificate.yml
