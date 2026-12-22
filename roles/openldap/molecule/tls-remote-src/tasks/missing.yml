@@ -1,0 +1,22 @@
+---
+- name: "A missing file is rejected: {{ verify_missing }}"
+  block:
+    - name: Run the role
+      ansible.builtin.include_role:
+        name: openldap
+      vars:
+        openldap_tls_cert: "{{ '/root/missing.pem' if verify_missing == 'openldap_tls_cert' else '/root/ldap-tls/ldap.crt' }}"
+        openldap_tls_key: "{{ '/root/missing.pem' if verify_missing == 'openldap_tls_key' else '/root/ldap-tls/ldap.key' }}"
+        openldap_tls_ca: "{{ '/root/missing.pem' if verify_missing == 'openldap_tls_ca' else '/root/ldap-tls/ldap.crt' }}"
+
+    - name: Fail if the file was accepted
+      ansible.builtin.fail:
+        msg: The role accepted a missing file.
+  rescue:
+    - name: The error names the variable and the path
+      ansible.builtin.assert:
+        that:
+          - _errors is search(verify_missing)
+          - _errors is search('/root/missing.pem')
+      vars:
+        _errors: "{{ ansible_failed_result.results | default([]) | selectattr('msg', 'defined') | map(attribute='msg') | join(' ') }}"

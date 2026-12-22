@@ -132,6 +132,8 @@ cassandra_ssl_truststore_pass: "{{ vault_truststore_password }}"
 
 For this reason `cassandra_use_password_files` defaults to `false` and the role **force-disables it with a warning** if you set it `true`, falling back to inline `keystore_password:` / `truststore_password:`. The variable is retained only so the path can be re-enabled once Cassandra 6.0+ becomes a supported target. Keep JKS passwords out of source control with Ansible Vault instead.
 
+The protocol, cipher suites, keystore type and client certificates can also be set. See [Protocol, cipher suites and client certificates](../../docs/roles/cassandra.md#protocol-cipher-suites-and-client-certificates).
+
 ### PEM-based TLS (Cassandra 4.1+)
 
 Set `cassandra_ssl_internode_ssl_context_factory: pem` (and/or `cassandra_ssl_client_ssl_context_factory: pem`) to use `PEMBasedSslContextFactory`.
@@ -155,6 +157,10 @@ cassandra_ssl_internode_ssl_context_factory: pem
 cassandra_ssl_internode_keystore_file: /etc/cassandra/tls/node-combined.pem
 cassandra_ssl_truststore_file: /etc/cassandra/tls/ca.pem
 ```
+
+For client connections, use `cassandra_ssl_client_ssl_context_factory`, `cassandra_ssl_client_keystore_file` and, with client certificates, `cassandra_ssl_client_truststore_file`.
+
+The keystore password variables are not used in file mode. For an encrypted key, set `cassandra_ssl_internode_pem_private_key_password` or `cassandra_ssl_client_pem_private_key_password`, and see [PEM-based TLS](../../docs/roles/cassandra.md#pem-based-tls-cassandra-41) for the formats that work.
 
 **Key requirements:**
 - Private keys must be **PKCS#8** format (`-----BEGIN PRIVATE KEY-----`). Convert PKCS#1 keys with `openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key`.

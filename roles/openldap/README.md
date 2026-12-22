@@ -44,13 +44,16 @@ Full documentation: [docs/roles/openldap.md](../../docs/roles/openldap.md).
 | `openldap_groups_ou` | `ou=Groups` | Groups OU. |
 | `openldap_groups` | `axonops_super`, `axonops_admin`, `axonops_readonly`, `axonops_backup` | List of `{name, description, axon_role}`. `axon_role` is the axon-server `rolesMapping` key: `superUserRole`, `adminRole`, `readOnlyRole` or `backupAdminRole`. See [full docs](../../docs/roles/openldap.md#directory). |
 | `openldap_users` | `[]` | Users: `{uid, password, cn, sn, mail, groups}`. |
+| `openldap_bind_user`, `openldap_bind_password` | unset | Account that axon-server uses to look up people. It can only search. Set both. |
+| `openldap_services_ou` | `ou=Services` | OU of the bind account. |
 | `openldap_enable_memberof` | `true` | Load the `memberof` and `refint` overlays. |
 | `openldap_listen_ldap` | `true` | Listen on `openldap_ldap_port` (389). |
 | `openldap_listen_ldaps` | `false` | Listen on `openldap_ldaps_port` (636). Needs TLS. |
 | `openldap_tls_mode` | `disabled` | `disabled`, `generate` or `custom`. |
-| `openldap_tls_cert` | `""` | Control-node path to the PEM certificate (`custom` only). |
-| `openldap_tls_key` | `""` | Control-node path to the PEM private key (`custom` only). |
-| `openldap_tls_ca` | `""` | Control-node path to the PEM CA bundle (`custom`, optional). |
+| `openldap_tls_remote_src` | `false` | Read the three files below from the directory server instead of the control node (`custom` only). |
+| `openldap_tls_cert` | `""` | Path to the PEM certificate (`custom` only). |
+| `openldap_tls_key` | `""` | Path to the PEM private key (`custom` only). |
+| `openldap_tls_ca` | `""` | Path to the PEM CA bundle (`custom`, optional). |
 | `openldap_tls_generate_days` | `825` | Validity of the `generate` certificate, in days. |
 | `openldap_tls_common_name` | host FQDN | Certificate CN for `generate`. |
 | `openldap_tls_extra_sans` | `[]` | Extra subjectAltNames for `generate`. |

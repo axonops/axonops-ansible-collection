@@ -1,0 +1,14 @@
+---
+# Creates a certificate and key in /root/ldap-tls on the directory server.
+- name: Create the certificate and key on the server
+  ansible.builtin.command:
+    argv: [openssl, req, -x509, -newkey, "rsa:2048", -nodes, -days, "30", -subj, "/CN=localhost",
+           -addext, "subjectAltName=DNS:localhost", -keyout, /root/ldap-tls/ldap.key, -out, /root/ldap-tls/ldap.crt]
+  changed_when: true
+
+- name: Limit access to the key
+  ansible.builtin.file:
+    path: /root/ldap-tls/ldap.key
+    owner: root
+    group: root
+    mode: "0600"

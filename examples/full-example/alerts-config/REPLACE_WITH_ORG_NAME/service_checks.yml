@@ -155,36 +155,32 @@ axonops_shell_check:
   interval: 12h
   timeout: 1m
   script: |-
-    set -euo pipefail
+    # Checks only when the certificate expires, not whether it is trusted.
+    # Use it only on clusters with client TLS: without TLS it warns on every node.
     EXIT_OK=0
     EXIT_WARNING=1
     EXIT_CRITICAL=2
-    if output=$(echo | openssl s_client -connect {{.comp_listen_address}}:{{.comp_native_transport_port}} 2>/dev/null); then
-      # Check OCSP validity
-      if echo "$output" | openssl x509 -noout -ocspid > /dev/null 2>&1; then
-        echo "OCSP stapling is OK."
-      else
-        echo "OCSP stapling is NOT available or the OCSP response is INVALID."
-        exit $EXIT_CRITICAL
-      fi
-      # Check certificate expiration
-      if echo "$output" | openssl x509 -noout -checkend 432000; then
-        if echo "$output" | openssl x509 -noout -checkend 864000; then
-          echo "The certificate on {{.comp_listen_address}}:{{.comp_native_transport_port}} will NOT expire in the next 10 days!"
-        else
-          echo "Certificate will expire within 10 days!"
-          echo "(or is invalid)"
-          exit $EXIT_WARNING
-        fi
-      else
-        echo "Certificate has expired or will do so within 5 days!"
-        echo "(or is invalid)"
-        exit $EXIT_CRITICAL
-      fi
-    else
-      echo "Unable to connect to {{.comp_listen_address}}:{{.comp_native_transport_port}}. Endpoint is unreachable."
-      exit $EXIT_OK
+    endpoint="{{.comp_listen_address}}:{{.comp_native_transport_port}}"
+
+    # An endpoint that requires a client certificate refuses this connection, but it sends its
+    # own certificate first. So look at the certificate and not at the exit code of s_client.
+    cert=$(echo | openssl s_client -connect "$endpoint" 2>/dev/null | openssl x509 2>/dev/null) || true
+    if [ -z "$cert" ]; then
+      echo "No certificate received from $endpoint. It is unreachable or does not use TLS."
+      exit $EXIT_WARNING
     fi
+
+    expires=$(echo "$cert" | openssl x509 -noout -enddate | cut -d= -f2)
+    if ! echo "$cert" | openssl x509 -noout -checkend 432000 >/dev/null; then
+      echo "The certificate on $endpoint has expired or expires within 5 days: $expires"
+      exit $EXIT_CRITICAL
+    fi
+    if ! echo "$cert" | openssl x509 -noout -checkend 864000 >/dev/null; then
+      echo "The certificate on $endpoint expires within 10 days: $expires"
+      exit $EXIT_WARNING
+    fi
+    echo "The certificate on $endpoint is valid until $expires"
+    exit $EXIT_OK
 
 - name: Debian / Ubuntu - Check host needs reboot
   interval: 12h

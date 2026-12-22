@@ -1,0 +1,16 @@
+---
+- name: Read the process ID of slapd
+  ansible.builtin.command:
+    argv: [systemctl, show, slapd, --property, MainPID]
+  register: verify_pid
+  changed_when: false
+
+- name: Read the state of the installed files
+  ansible.builtin.stat:
+    path: "{{ verify_tls_dir }}/{{ item }}"
+  register: verify_stat
+  loop: [server.crt, server.key, ca.crt]
+
+- name: Keep the state
+  ansible.builtin.set_fact:
+    verify_state: "{{ [verify_pid.stdout] + (verify_stat.results | map(attribute='stat.ctime') | list) }}"

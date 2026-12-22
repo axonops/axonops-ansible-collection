@@ -1,0 +1,29 @@
+---
+- name: Verify
+  hosts: all
+  vars:
+    verify_source: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+    verify_tls_dir: "{{ '/etc/openldap' if ansible_facts['os_family'] == 'RedHat' else '/etc/ldap' }}/tls"
+  tasks:
+    - name: Copy the certificate of the control node for the comparison
+      ansible.builtin.copy:
+        src: "{{ verify_source }}/ldap.crt"
+        dest: /root/expected.crt
+        mode: "0644"
+
+    - name: Test the served certificate
+      ansible.builtin.include_tasks: ../tls-remote-src/tasks/served.yml
+      vars:
+        verify_cert: /root/expected.crt
+
+    - name: Read the installed key
+      ansible.builtin.stat:
+        path: "{{ verify_tls_dir }}/server.key"
+      register: verify_key
+
+    - name: The key is limited to slapd
+      ansible.builtin.assert:
+        that:
+          - verify_key.stat.pw_name == 'root'
+          - verify_key.stat.gr_name == ('ldap' if ansible_facts['os_family'] == 'RedHat' else 'openldap')
+          - verify_key.stat.mode == '0640'

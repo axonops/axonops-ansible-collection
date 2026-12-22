@@ -73,6 +73,9 @@ ldapsearch -x -H ldap://ldap-host -D "uid=alice,ou=People,dc=axonops,dc=local" -
 | `openldap_groups_ou` | string | `ou=Groups` | `ou=Roles` | OU for groups, relative to the base DN. |
 | `openldap_groups` | list | four AxonOps groups (below) | see below | Groups to create. |
 | `openldap_users` | list | `[]` | see below | Users to create. |
+| `openldap_bind_user` | string | unset | `axonops-bind` | Account that axon-server uses to look up people. Set it together with `openldap_bind_password`. See [Bind account](#bind-account). |
+| `openldap_bind_password` | string | unset | `"{{ vault_ldap_bind_password }}"` | Password of the bind account. |
+| `openldap_services_ou` | string | `ou=Services` | `ou=Accounts` | OU of the bind account, relative to the base DN. |
 | `openldap_enable_memberof` | bool | `true` | `false` | Load the `memberof` and `refint` overlays. Required for `rolesAttribute: memberOf`. |
 
 Default `openldap_groups`:
@@ -99,6 +102,27 @@ Each `openldap_users` entry takes:
 
 The role manages group membership, `cn`, `sn`, `mail` and `description` exactly. A user removed from a group's list is removed from that group on the next run. The role does not delete users that you remove from `openldap_users`.
 
+### Bind account
+
+axon-server needs an account to look up people. With `openldap_bind_user` and `openldap_bind_password`, the role creates `cn=<user>,<services_ou>,<base_dn>` and uses it as `bindDN` in the published setting:
+
+```yaml
+openldap_bind_user: axonops-bind
+openldap_bind_password: "{{ vault_ldap_bind_password }}"
+```
+
+The account can search, but it cannot write or read password hashes. It has no `uid` and no groups, so nobody can log in to AxonOps with it with the default `userFilter`.
+
+To change the password, change the variable and run the role again, then run the `server` role with the new password. Until then, logins fail.
+
+The role does not delete an account. If the variables are removed, or the name or `openldap_services_ou` changes, the old account stays, can still search, and can then read and change its own password. Delete it on the directory server:
+
+```bash
+ldapdelete -x -H ldapi:/// -D "cn=admin,dc=axonops,dc=local" -W "cn=axonops-bind,ou=Services,dc=axonops,dc=local"
+```
+
+Without the variables, the published setting uses the directory administrator again.
+
 ### Listeners and TLS
 
 | Variable | Type | Default | Example | Description |
@@ -108,13 +132,29 @@ The role manages group membership, `cn`, `sn`, `mail` and `description` exactly.
 | `openldap_listen_ldaps` | bool | `false` | `true` | Listen for LDAPS. Needs `openldap_tls_mode` other than `disabled`. |
 | `openldap_ldaps_port` | int | `636` | `6636` | LDAPS port. |
 | `openldap_tls_mode` | string | `disabled` | `generate` | `disabled`, `generate` (self-signed) or `custom`. |
-| `openldap_tls_cert` | string | `""` | `files/ldap.crt` | Control-node path to the certificate (PEM). `custom` only. |
-| `openldap_tls_key` | string | `""` | `files/ldap.key` | Control-node path to the private key (PEM). `custom` only. |
-| `openldap_tls_ca` | string | `""` | `files/ca.crt` | Control-node path to the CA bundle (PEM). Optional. |
+| `openldap_tls_remote_src` | bool | `false` | `true` | Read the files below from the directory server instead of the control node. `custom` only. |
+| `openldap_tls_cert` | string | `""` | `files/ldap.crt` | Path to the certificate (PEM). `custom` only. |
+| `openldap_tls_key` | string | `""` | `files/ldap.key` | Path to the private key (PEM). `custom` only. |
+| `openldap_tls_ca` | string | `""` | `files/ca.crt` | Path to the CA bundle (PEM). Optional. |
 | `openldap_tls_common_name` | string | host FQDN | `ldap.example.com` | Certificate CN for `generate`. |
 | `openldap_tls_extra_sans` | list | `[]` | `["IP:10.0.0.5"]` | Extra subjectAltNames for `generate`. The CN, `inventory_hostname`, `localhost` and `127.0.0.1` are always added. |
 | `openldap_tls_generate_days` | int | `825` | `365` | Validity of the generated certificate. |
 | `openldap_tls_protocol_min` | string | `"3.3"` | `"3.4"` | Minimum TLS version: `3.3` = TLS 1.2, `3.4` = TLS 1.3. |
+
+With `openldap_tls_remote_src: true`, a private key that was created on the directory server does not have to leave it:
+
+```yaml
+openldap_tls_mode: custom
+openldap_tls_remote_src: true
+openldap_tls_cert: /etc/pki/ldap/ldap.crt
+openldap_tls_key: /etc/pki/ldap/ldap.key
+openldap_tls_ca: /etc/pki/ldap/ca.crt
+openldap_listen_ldaps: true
+```
+
+The paths must be absolute, and the files must stay there, because the role checks them in every run. It copies them to the `tls` folder of the slapd configuration and keeps the originals. After a renewal, run the role again. It copies the new files and restarts `slapd`.
+
+The paths can also be the installed files themselves, `server.crt`, `server.key` and `ca.crt` in that folder. Then the role only sets their owner and mode. It cannot see that such a file was replaced, so restart `slapd` by hand after a renewal. If an installed file is a link, use the file that it points to.
 
 The `ldapi:///` socket is always enabled. The role uses it (as root, SASL EXTERNAL) to change `cn=config`.
 
@@ -157,7 +197,7 @@ rolesMapping:
     backupAdminRole: cn=axonops_backup,ou=Groups,dc=axonops,dc=local
 ```
 
-Keys are camelCase because axon-server reads them verbatim. The fact has no `bindPassword`, so the admin password never reaches a fact cache. Add it with `combine` from your vault, as in the examples.
+Keys are camelCase because axon-server reads them verbatim. The fact has no `bindPassword`, so no password reaches a fact cache. Add it with `combine` from your vault, as in the examples.
 
 ## Examples
 
@@ -229,12 +269,12 @@ Two playbooks do this, one after the other:
 1. [openldap.yml](../../examples/openldap.yml) installs the directory and prints the values for the second playbook.
 2. [axon-server-ldap.yml](../../examples/axon-server-ldap.yml) connects AxonOps Server. It works the same with any other directory.
 
-When both roles run in one playbook, the published fact can be used instead of writing the setting by hand. It uses the directory administrator as `bindDN`:
+When both roles run in one playbook, the published fact can be used instead of writing the setting by hand. With a [bind account](#bind-account):
 
 ```yaml
 axon_server_ldap_setting: >-
   {{ hostvars[groups['ldap'][0]]['openldap_axon_server_ldap_setting']
-     | combine({'bindPassword': vault_openldap_admin_password}) }}
+     | combine({'bindPassword': vault_ldap_bind_password}) }}
 ```
 
 **License requirement:** axon-server only enables LDAP with a valid license key (`axon_server_license_key`). Without one, the `server` role prints a warning and LDAP login does not work.
@@ -256,7 +296,7 @@ Run these steps once against a real axon-server:
 - **Cleartext by default.** With `openldap_tls_mode: disabled`, bind passwords cross the network unencrypted. The role prints a warning. Use `generate` or `custom` TLS, and LDAPS or StartTLS, for anything beyond local testing.
 - **Anonymous access.** Anonymous clients can read only the root DSE and the schema. Only authenticated binds can read directory entries. `userPassword` is readable by nobody except the entry itself (write) and is only used for authentication.
 - **Passwords.** `openldap_admin_password` and user passwords have no defaults. Store them with ansible-vault or a secrets manager. The role hashes them with `slappasswd` (`{SSHA}`) before it stores them, and hides them from task output (`no_log`).
-- **Bind account for axon-server.** The published setting uses the admin DN as `bindDN`. For a shared environment, create a dedicated user and set `bindDN`/`bindPassword` to that user instead. Any seeded user can search the directory.
+- **Bind account for axon-server.** Without `openldap_bind_user`, the published setting uses the directory administrator as `bindDN`, and `axon-server.yml` then holds the administrator password. Set a [bind account](#bind-account) instead. Any other user can also search the directory.
 - **`insecureSkipVerify`.** With a self-signed certificate (`generate`), axon-server cannot verify the certificate, so the published setting sets `insecureSkipVerify: true` and the role prints a warning. Install the CA on the axon-server host and set `openldap_axon_server_insecure_skip_verify: false`, or use `custom` with a certificate from a trusted CA.
 
 ## How it works
@@ -285,6 +325,8 @@ Molecule scenarios in `roles/openldap/molecule/` run on Rocky Linux 9/10, Ubuntu
 |----------|----------------|
 | `default` | Install, seeding, `memberOf`, correct and wrong password binds, anonymous access limits, hashed passwords, idempotence |
 | `tls` | `generate` mode, LDAPS on 636, StartTLS on 389, certificate SANs, idempotence |
+| `tls-remote-src` | `custom` mode with files on the server, missing files, renewal, installed files as the source |
+| `tls-custom` | `custom` mode with files on the control node |
 | `no-password` | The role stops at the preflight assert when `openldap_admin_password` is unset |
 
 ```sh

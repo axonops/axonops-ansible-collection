@@ -5,7 +5,7 @@
   tasks:
     - name: Read rendered cassandra.yaml
       ansible.builtin.slurp:
-        src: /etc/cassandra/cassandra.yaml
+        src: /opt/apache-cassandra-4.1.7/conf/cassandra.yaml
       register: cassandra_yaml_raw
 
     - name: Set cassandra_yaml fact
@@ -33,7 +33,7 @@
     - name: "Verify store_type: JKS absent in PEM mode"
       ansible.builtin.assert:
         that:
-          - "'store_type: JKS' not in cassandra_yaml"
+          - cassandra_yaml is not search('(?m)^  store_type:')
         fail_msg: "store_type: JKS found in cassandra.yaml — should be absent in PEM mode"
 
     - name: Verify keystore_password absent in PEM mode

@@ -34,6 +34,7 @@ jobs:
         scenario:
           - default
           - nginx
+          - logrotate
 
     steps:
       - name: Check out the codebase.
@@ -67,7 +68,7 @@ jobs:
           MOLECULE_INSTANCE_NAME: dash-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule idempotence
-        if: matrix.scenario == 'nginx'
+        if: matrix.scenario != 'default'
         run: molecule -v idempotence -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'

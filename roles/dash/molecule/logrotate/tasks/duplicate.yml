@@ -1,0 +1,41 @@
+---
+- name: "Add another file for the same log, named {{ verify_file }}"
+  ansible.builtin.copy:
+    dest: "/etc/logrotate.d/{{ verify_file }}"
+    content: |
+      /var/log/axonops/*.log {
+          su axonops axonops
+          weekly
+      }
+    mode: "0644"
+
+- name: A wildcard entry for the same log is rejected
+  block:
+    - name: Set up log rotation again
+      ansible.builtin.include_role:
+        name: dash
+        tasks_from: logrotate.yml
+      vars:
+        axon_dash_logrotate_enabled: true
+
+    - name: Fail if the second entry was accepted
+      ansible.builtin.fail:
+        msg: The role accepted a second entry.
+  rescue:
+    - name: The error names the log
+      ansible.builtin.assert:
+        that: "'/var/log/axonops/axon-dash_2020-01-01.log' in ansible_failed_result.msg"
+
+- name: Remove the other file
+  ansible.builtin.file:
+    path: "/etc/logrotate.d/{{ verify_file }}"
+    state: absent
+
+- name: Look for the file of the role
+  ansible.builtin.stat:
+    path: /etc/logrotate.d/axonops-ansible-axon-dash
+  register: verify_left
+
+- name: The file of the role was not left behind
+  ansible.builtin.assert:
+    that: not verify_left.stat.exists
