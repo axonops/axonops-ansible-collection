@@ -60,7 +60,8 @@ Optional. Installs an OpenLDAP directory for people who have none. Skip it if th
 
 **Key Variables:**
 - `openldap_tls_common_name`: Name that AxonOps Server uses to reach the directory
-- `openldap_users`: People, and the account that AxonOps Server uses to look them up
+- `openldap_bind_user`, `openldap_bind_password`: Account that AxonOps Server uses to look up people (password in the vault)
+- `openldap_users`: People and their groups
 - `openldap_admin_password`: Password of the directory administrator (vault)
 
 #### [opensearch.yml](opensearch.yml)

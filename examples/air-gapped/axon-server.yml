@@ -100,7 +100,7 @@
       startTLS: false
       insecureSkipVerify: false
       base: dc=example,dc=com
-      bindDN: uid=axonops-bind,ou=People,dc=example,dc=com
+      bindDN: cn=axonops-bind,ou=Services,dc=example,dc=com
       bindPassword: "{{ lookup('ansible.builtin.env', 'LDAP_BIND_PASSWORD') }}"
       userFilter: (uid=%s)    # Active Directory (not tested): (sAMAccountName=%s)
       rolesAttribute: memberOf
@@ -112,7 +112,7 @@
           readOnlyRole: cn=axonops_readonly,ou=Groups,dc=example,dc=com
           backupAdminRole: cn=axonops_backup,ou=Groups,dc=example,dc=com
     axon_server_ldap_setting: >-
-      {{ (openldap_axon_server_ldap_setting | combine({'bindPassword': openldap_admin_password}))
+      {{ (openldap_axon_server_ldap_setting | combine({'bindPassword': openldap_bind_password}))
          if install_openldap | bool else ldap_directory }}
 
     # --- OpenLDAP (used when install_openldap: true) ---
@@ -120,6 +120,9 @@
     openldap_install_epel: false
     openldap_admin_password: "{{ lookup('ansible.builtin.env', 'OPENLDAP_ADMIN_PASSWORD') }}"
     openldap_axon_server_host: localhost
+    # axon-server looks up people with this account. It can only search.
+    openldap_bind_user: axonops-bind
+    openldap_bind_password: "{{ lookup('ansible.builtin.env', 'LDAP_BIND_PASSWORD') }}"
     openldap_users:
       - uid: superuser
         cn: Super User
@@ -173,7 +176,7 @@
         {{ ['OPENSEARCH_ADMIN_PASSWORD']
            + (['OPENLDAP_ADMIN_PASSWORD', 'LDAP_SUPERUSER_PASSWORD', 'LDAP_ADMIN_USER_PASSWORD',
                'LDAP_READONLY_PASSWORD', 'LDAP_BACKUP_PASSWORD'] if install_openldap | bool else [])
-           + (['LDAP_BIND_PASSWORD'] if axon_server_ldap_enabled | bool and not install_openldap | bool else []) }}
+           + (['LDAP_BIND_PASSWORD'] if axon_server_ldap_enabled | bool or install_openldap | bool else []) }}
 
     - name: Check the directory is set
       ansible.builtin.assert:

@@ -46,11 +46,11 @@
     openldap_listen_ldaps: true
     # axon-server checks the certificate, see the steps that are printed at the end.
     openldap_axon_server_insecure_skip_verify: false
+    # axon-server uses this account to look up people. It can only search, and nobody can
+    # log in to AxonOps with it.
+    openldap_bind_user: axonops-bind
+    openldap_bind_password: "{{ vault_ldap_bind_password }}"
     openldap_users:
-      # axon-server uses this account to look up people. It is in no group, so it
-      # has no AxonOps role.
-      - uid: axonops-bind
-        password: "{{ vault_ldap_bind_password }}"
       - uid: alice
         cn: Alice Smith
         sn: Smith
@@ -74,7 +74,7 @@
           ldap_host: "{{ openldap_tls_common_name }}"
           ldap_port: "{{ openldap_axon_server_ldap_setting.port }}"
           ldap_base: "{{ openldap_base_dn }}"
-          ldap_bind_dn: "uid=axonops-bind,{{ openldap_users_ou }},{{ openldap_base_dn }}"
+          ldap_bind_dn: "{{ openldap_axon_server_ldap_setting.bindDN }}"
           ldap_user_filter: "{{ openldap_axon_server_ldap_setting.userFilter }}"
           ldap_super_user_group: "{{ _roles.superUserRole }}"
           ldap_admin_group: "{{ _roles.adminRole }}"

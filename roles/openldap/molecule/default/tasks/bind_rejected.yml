@@ -1,0 +1,21 @@
+---
+- name: A wrong setting is rejected
+  block:
+    - name: Check the settings
+      ansible.builtin.include_role:
+        name: openldap
+        tasks_from: preflight.yml
+      vars:
+        openldap_admin_password: molecule-admin-pass
+        openldap_bind_user: "{{ verify_settings.openldap_bind_user | default('') }}"
+        openldap_bind_password: "{{ verify_settings.openldap_bind_password | default('') }}"
+
+    - name: Fail if the settings were accepted
+      ansible.builtin.fail:
+        msg: The role accepted wrong settings.
+  rescue:
+    - name: The error names the variables and does not print the password
+      ansible.builtin.assert:
+        that:
+          - "'openldap_bind_user and openldap_bind_password' in ansible_failed_result.msg"
+          - "'some-password' not in (ansible_failed_result | string)"
