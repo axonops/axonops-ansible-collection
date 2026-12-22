@@ -52,6 +52,7 @@ jobs:
           - pem-tls
           - pem-files
           - pem-files-4.1
+          - jemalloc-os
         exclude:
           # cassandra-3.11-pkg exercises the RedHat yum pkg-install path only —
           # Debian/Ubuntu don't have a 3.11 apt repo (tar install only, see README).
@@ -103,7 +104,7 @@ jobs:
         run: "! grep -F molecule-jmx-password converge.log"
 
       - name: Run Molecule verify
-        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'shenandoah' || matrix.scenario == 'g1' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-')
+        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'shenandoah' || matrix.scenario == 'g1' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-') || matrix.scenario == 'jemalloc-os'
         run: molecule -v verify -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
@@ -113,7 +114,7 @@ jobs:
           MOLECULE_INSTANCE_NAME: cassandra-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule idempotence
-        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-')
+        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-') || matrix.scenario == 'jemalloc-os'
         run: molecule -v idempotence -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'

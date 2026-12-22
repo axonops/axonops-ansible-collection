@@ -1,0 +1,243 @@
+---
+# BDD verification — jemalloc source selection (issue #271)
+#
+# Behaviour under test: with cassandra_jemalloc_source: os the role MUST
+# install jemalloc from the OS repositories exactly as before. An invalid
+# source MUST fail before any package or download task. A wrong checksum MUST
+# fail without leaving a build or package changes behind. A host that already
+# runs Cassandra MUST keep the OS package when the source is not set, and MUST
+# switch to the GitHub build when it is set to github, keeping a gcc that was
+# installed before.
+
+- name: Verify jemalloc from the OS package
+  hosts: all
+  gather_facts: true
+  vars:
+    cassandra_env_path: /opt/apache-cassandra-5.0.9/conf/cassandra-env.sh
+  tasks:
+
+    - name: GIVEN — the role converged with cassandra_jemalloc_source os
+      ansible.builtin.slurp:
+        src: "{{ cassandra_env_path }}"
+      register: verify_os_env
+
+    - name: GIVEN — the library path from cassandra-env.sh
+      ansible.builtin.set_fact:
+        verify_os_lib: >-
+          {{ (verify_os_env.content | b64decode)
+             | regex_search('CASSANDRA_LIBJEMALLOC="([^"]*)"', '\\1') | default([''], true) | first }}
+
+    - name: WHEN — the library and /opt/jemalloc are checked
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ verify_os_lib | default('/nonexistent', true) }}"
+        - /opt/jemalloc
+      register: verify_os_stat
+
+    - name: WHEN — the installed packages are gathered
+      ansible.builtin.package_facts:
+
+    - name: THEN — CASSANDRA_LIBJEMALLOC points to an OS library and nothing was built
+      ansible.builtin.assert:
+        that:
+          - verify_os_lib is match('^/usr/lib(64)?/')
+          - verify_os_stat.results[0].stat.exists
+          - not verify_os_stat.results[1].stat.exists
+        fail_msg: >-
+          CASSANDRA_LIBJEMALLOC is '{{ verify_os_lib }}' (exists:
+          {{ verify_os_stat.results[0].stat.exists }}), /opt/jemalloc exists:
+          {{ verify_os_stat.results[1].stat.exists }}
+
+    - name: THEN — the OS jemalloc package is installed (Debian)
+      when: ansible_os_family == 'Debian'
+      ansible.builtin.assert:
+        that:
+          - "'libjemalloc2' in ansible_facts.packages"
+
+    - name: THEN — the OS jemalloc package and EPEL are installed (RedHat)
+      when: ansible_os_family == 'RedHat'
+      ansible.builtin.assert:
+        that:
+          - "'jemalloc' in ansible_facts.packages"
+          - ansible_distribution == 'Amazon' or 'epel-release' in ansible_facts.packages
+
+- name: Verify jemalloc source validation and failure handling
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - ../../defaults/main.yml
+  tasks:
+
+    - name: WHEN — the jemalloc tasks run with an invalid source
+      block:
+        - name: Include the jemalloc tasks with cassandra_jemalloc_source foo
+          ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
+          vars:
+            cassandra_jemalloc_source: foo
+      rescue:
+        - name: Record the failure
+          ansible.builtin.set_fact:
+            verify_invalid_failed: true
+            verify_invalid_msg: "{{ ansible_failed_result.msg | default('') }}"
+            verify_invalid_action: "{{ ansible_failed_task.action | default('') }}"
+
+    - name: THEN — it fails in the assert, naming the value and the allowed values
+      ansible.builtin.assert:
+        that:
+          - verify_invalid_failed | default(false) | bool
+          - verify_invalid_action in ['ansible.builtin.assert', 'assert']
+          - "'foo' in verify_invalid_msg"
+          - "'github' in verify_invalid_msg"
+          - "'os' in verify_invalid_msg"
+        fail_msg: >-
+          an invalid cassandra_jemalloc_source did not fail in the assert
+          (action={{ verify_invalid_action | default('none') }}, msg={{ verify_invalid_msg | default('') }})
+
+    - name: GIVEN — the installed packages before a download with a wrong checksum
+      ansible.builtin.package_facts:
+
+    - name: GIVEN — remember the package names
+      ansible.builtin.set_fact:
+        verify_packages_before: "{{ ansible_facts.packages.keys() | sort }}"
+
+    - name: WHEN — the GitHub build runs with a wrong checksum
+      block:
+        - name: Include the jemalloc tasks with a checksum of zeros
+          ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
+          vars:
+            cassandra_jemalloc_source: github
+            cassandra_jemalloc_checksum: "sha256:{{ '0' * 64 }}"
+      rescue:
+        - name: Record the failure
+          ansible.builtin.set_fact:
+            verify_checksum_failed: true
+            verify_checksum_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: THEN — gather the installed packages again
+      ansible.builtin.package_facts:
+
+    - name: THEN — check that nothing was built
+      ansible.builtin.stat:
+        path: /opt/jemalloc
+      register: verify_checksum_opt
+
+    - name: THEN — it fails naming the variables to check, and leaves no build or package change
+      ansible.builtin.assert:
+        that:
+          - verify_checksum_failed | default(false) | bool
+          - "'cassandra_jemalloc_version' in verify_checksum_msg"
+          - "'cassandra_jemalloc_checksum' in verify_checksum_msg"
+          - "'cassandra_jemalloc_url' in verify_checksum_msg"
+          - not verify_checksum_opt.stat.exists
+          - (ansible_facts.packages.keys() | sort) == verify_packages_before
+        fail_msg: >-
+          a wrong checksum did not fail cleanly (msg={{ verify_checksum_msg | default('') }},
+          /opt/jemalloc exists: {{ verify_checksum_opt.stat.exists }}, packages added:
+          {{ (ansible_facts.packages.keys() | sort) | difference(verify_packages_before) }},
+          removed: {{ verify_packages_before | difference(ansible_facts.packages.keys() | sort) }})
+
+# The role runs again with the converge variables but without
+# cassandra_jemalloc_source, as after an upgrade of the collection.
+- name: Verify an existing host keeps the OS package
+  hosts: all
+  vars:
+    cassandra_cluster_name: default
+    cassandra_dc: default
+    cassandra_rack: rack1
+    cassandra_max_heap_size: 512M
+    cassandra_version: "5.0.9"
+    cassandra_start_on_boot: false
+    cassandra_install_format: tar
+    axon_java_agent: "axon-cassandra5.0-agent-jdk17"
+    cassandra_java_tmp_dir: /var/lib/cassandra/tmp
+    cassandra_jna_tmp_dir: /var/lib/cassandra/jna-tmp
+    cassandra_env_path: /opt/apache-cassandra-5.0.9/conf/cassandra-env.sh
+  pre_tasks:
+    - name: GIVEN — cassandra-env.sh from the converge in os mode
+      ansible.builtin.stat:
+        path: "{{ cassandra_env_path }}"
+      register: verify_existing_env_before
+  roles:
+    - role: cassandra
+  handlers:
+    - name: Record a notified restart
+      listen: Restart Cassandra
+      ansible.builtin.set_fact:
+        verify_existing_restart: true
+  post_tasks:
+    - name: THEN — read cassandra-env.sh again
+      ansible.builtin.stat:
+        path: "{{ cassandra_env_path }}"
+      register: verify_existing_env_after
+
+    - name: THEN — check that nothing was built
+      ansible.builtin.stat:
+        path: /opt/jemalloc
+      register: verify_existing_opt
+
+    - name: THEN — the OS package is kept, nothing changes and Cassandra is not restarted
+      ansible.builtin.assert:
+        that:
+          - verify_existing_env_after.stat.checksum == verify_existing_env_before.stat.checksum
+          - not (verify_existing_restart | default(false) | bool)
+          - not verify_existing_opt.stat.exists
+          - not (_cassandra_jemalloc_pkg_debian.changed | default(false))
+          - not (_cassandra_jemalloc_epel.changed | default(false))
+          - not (_cassandra_jemalloc_pkg_redhat.changed | default(false))
+          - "'using the OS package because Cassandra is already installed on this host' in _cassandra_jemalloc_source_msg.msg"
+          - "'cassandra_jemalloc_source: github' in _cassandra_jemalloc_source_msg.msg"
+        fail_msg: >-
+          an existing host did not keep the OS package
+          (message={{ _cassandra_jemalloc_source_msg.msg | default('none') }},
+          restart notified={{ verify_existing_restart | default(false) }})
+
+- name: Verify switching an existing host to the GitHub build
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - ../../defaults/main.yml
+  vars:
+    verify_jemalloc_lib: /opt/jemalloc/5.4.0/lib/libjemalloc.so.2
+  tasks:
+
+    - name: GIVEN — gcc is installed before the build
+      ansible.builtin.package:
+        name: gcc
+        state: present
+
+    - name: WHEN — the source check runs with cassandra_jemalloc_source github
+      ansible.builtin.include_tasks: ../../tasks/jemalloc-source.yml
+      vars:
+        cassandra_jemalloc_source: github
+
+    - name: WHEN — the jemalloc tasks run with cassandra_jemalloc_source github
+      ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
+      vars:
+        cassandra_jemalloc_source: github
+
+    - name: THEN — gcc is looked up on the PATH
+      ansible.builtin.shell: command -v gcc
+      register: verify_switch_gcc
+      changed_when: false
+      failed_when: false
+
+    - name: THEN — gather the installed packages
+      ansible.builtin.package_facts:
+
+    - name: THEN — check the library from the GitHub build
+      ansible.builtin.stat:
+        path: "{{ verify_jemalloc_lib }}"
+      register: verify_switch_lib
+
+    - name: THEN — the GitHub build is used and the gcc installed before is kept
+      ansible.builtin.assert:
+        that:
+          - verify_switch_lib.stat.exists
+          - cassandra_libjemalloc_path == verify_jemalloc_lib
+          - "'cassandra_jemalloc_source is set' in _cassandra_jemalloc_source_msg.msg"
+          - verify_switch_gcc.rc == 0
+          - "'gcc' in ansible_facts.packages"
+        fail_msg: >-
+          switching to github did not build {{ verify_jemalloc_lib }} or removed gcc
+          (path={{ cassandra_libjemalloc_path | default('unset') }}, gcc rc={{ verify_switch_gcc.rc }})

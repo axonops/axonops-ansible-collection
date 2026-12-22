@@ -392,3 +392,144 @@
         that: "'\nJVM_OPTS=\"$JVM_OPTS -Dcom.sun.management.jmxremote.authenticate=true' not in _env"
       vars:
         _env: "{{ verify_jmx_env.content | b64decode }}"
+
+# BDD verification — jemalloc built from the pinned GitHub release (issue #271)
+#
+# Behaviour under test: on a fresh host with the defaults, the role MUST build
+# jemalloc from the GitHub release into /opt/jemalloc/<version>, point
+# CASSANDRA_LIBJEMALLOC at it, leave nothing world-writable, and remove the
+# build packages it added (prepare.yml removed gcc first). A user-set
+# cassandra_libjemalloc_path MUST be kept, with nothing downloaded or built.
+- name: Verify jemalloc built from GitHub
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - ../../defaults/main.yml
+  vars:
+    verify_jemalloc_lib: /opt/jemalloc/5.4.0/lib/libjemalloc.so.2
+    cassandra_env_path: /opt/apache-cassandra-5.0.9/conf/cassandra-env.sh
+  tasks:
+
+    - name: GIVEN — the role converged on a fresh host with the defaults
+      ansible.builtin.stat:
+        path: "{{ verify_jemalloc_lib }}"
+      register: verify_jemalloc_stat
+
+    - name: THEN — the library from the GitHub build exists and is root-owned
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_stat.stat.exists
+          - verify_jemalloc_stat.stat.isreg
+          - verify_jemalloc_stat.stat.pw_name == 'root'
+          - verify_jemalloc_stat.stat.gr_name == 'root'
+        fail_msg: "{{ verify_jemalloc_lib }} is missing or not owned by root"
+
+    - name: WHEN — /opt/jemalloc is searched for world-writable files
+      ansible.builtin.command: find /opt/jemalloc -perm -0002
+      register: verify_jemalloc_writable
+      changed_when: false
+
+    - name: THEN — nothing under /opt/jemalloc is world-writable
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_writable.stdout == ''
+        fail_msg: "world-writable files under /opt/jemalloc: {{ verify_jemalloc_writable.stdout_lines }}"
+
+    - name: WHEN — the rendered cassandra-env.sh is read
+      ansible.builtin.slurp:
+        src: "{{ cassandra_env_path }}"
+      register: verify_jemalloc_env
+
+    - name: THEN — Cassandra loads the library from the GitHub build
+      ansible.builtin.assert:
+        that:
+          - "'CASSANDRA_LIBJEMALLOC=\"' ~ verify_jemalloc_lib ~ '\"' in (verify_jemalloc_env.content | b64decode)"
+        fail_msg: cassandra-env.sh does not set CASSANDRA_LIBJEMALLOC to {{ verify_jemalloc_lib }}
+
+    - name: WHEN — gcc is looked up on the PATH
+      ansible.builtin.shell: command -v gcc
+      register: verify_jemalloc_gcc
+      changed_when: false
+      failed_when: false
+
+    - name: WHEN — the installed packages are gathered
+      ansible.builtin.package_facts:
+
+    - name: THEN — the build removed the gcc it added
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_gcc.rc != 0
+          - "'gcc' not in ansible_facts.packages"
+        fail_msg: gcc is still installed after the jemalloc build ({{ verify_jemalloc_gcc.stdout }})
+
+    - name: WHEN — the temp folder is searched for jemalloc leftovers
+      ansible.builtin.find:
+        paths: /tmp
+        patterns: "*jemalloc*"
+        file_type: any
+      register: verify_jemalloc_tmp
+
+    - name: THEN — no jemalloc temp folder is left
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_tmp.matched == 0
+        fail_msg: "jemalloc temp files left: {{ verify_jemalloc_tmp.files | map(attribute='path') | list }}"
+
+    - name: WHEN — a process starts with the library preloaded
+      ansible.builtin.command: env LD_PRELOAD={{ verify_jemalloc_lib }} cat /proc/self/maps
+      register: verify_jemalloc_preload
+      changed_when: false
+
+    - name: THEN — the library is mapped and the loader does not reject it
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_lib in verify_jemalloc_preload.stdout
+          - "'cannot be preloaded' not in verify_jemalloc_preload.stderr"
+        fail_msg: "LD_PRELOAD of {{ verify_jemalloc_lib }} failed: {{ verify_jemalloc_preload.stderr }}"
+
+    - name: WHEN — a running Cassandra is looked for
+      # The bracket stops the pattern matching this shell's own command line.
+      ansible.builtin.shell: |
+        for p in /proc/[0-9]*; do
+          if tr '\0' ' ' < "$p/cmdline" 2>/dev/null | grep -q 'CassandraDaemo[n]'; then
+            basename "$p"
+          fi
+        done
+      register: verify_jemalloc_pids
+      changed_when: false
+
+    - name: WHEN — the maps of the running Cassandra are read
+      when: verify_jemalloc_pids.stdout_lines | length > 0
+      ansible.builtin.command: "grep -c {{ verify_jemalloc_lib }} /proc/{{ verify_jemalloc_pids.stdout_lines | first }}/maps"
+      register: verify_jemalloc_cassandra_maps
+      changed_when: false
+      failed_when: false
+
+    - name: THEN — a running Cassandra has the library loaded
+      when: verify_jemalloc_pids.stdout_lines | length > 0
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_cassandra_maps.rc == 0
+        fail_msg: the running Cassandra does not map {{ verify_jemalloc_lib }}
+
+    - name: GIVEN — a user-set library path
+      ansible.builtin.set_fact:
+        cassandra_libjemalloc_path: /opt/custom/libjemalloc.so.2
+
+    - name: WHEN — the jemalloc tasks run for another version with that path set
+      ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
+      vars:
+        cassandra_jemalloc_source: github
+        cassandra_jemalloc_version: "5.3.0"
+
+    - name: THEN — check for a 5.3.0 build
+      ansible.builtin.stat:
+        path: /opt/jemalloc/5.3.0
+      register: verify_jemalloc_530
+
+    - name: THEN — the user-set path is kept and nothing is built
+      ansible.builtin.assert:
+        that:
+          - cassandra_libjemalloc_path == '/opt/custom/libjemalloc.so.2'
+          - not verify_jemalloc_530.stat.exists
+        fail_msg: a user-set cassandra_libjemalloc_path was replaced, or jemalloc 5.3.0 was built
