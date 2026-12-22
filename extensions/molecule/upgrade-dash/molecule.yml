@@ -1,0 +1,38 @@
+---
+# Tests the upgrade_dash playbook: prepare installs the second newest axon-dash with the dash
+# role, converge upgrades it to the newest, and verify checks the result and the refusal of a
+# downgrade.
+dependency:
+  name: galaxy
+  options:
+    ignore-errors: true
+driver:
+  name: docker
+platforms:
+  - name: ${MOLECULE_INSTANCE_NAME:-upgrade-dash}
+    image: "geerlingguy/docker-${MOLECULE_DISTRO:-debian12}-ansible:latest"
+    command: ${MOLECULE_DOCKER_COMMAND:-""}
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+    groups:
+      - axonops_server
+provisioner:
+  name: ansible
+  inventory:
+    group_vars:
+      axonops_server:
+        # axon-reporting is not published to the public repositories yet, so CI does not
+        # cover it. Turn this on once the package ships.
+        axon_dash_reporting_enabled: false
+scenario:
+  test_sequence:
+    - destroy
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - verify
+    - destroy

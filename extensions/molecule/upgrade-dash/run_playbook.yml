@@ -1,0 +1,27 @@
+---
+# Runs upgrade_dash in its own ansible-playbook process and checks its result. Variables:
+# case.extra (settings for -e), case.messages (text the output must contain) and case.ok (the
+# run must succeed; without it the run must fail).
+- name: "Run upgrade_dash with {{ case.extra | to_json }}"
+  ansible.builtin.command:
+    argv:
+      - ansible-playbook
+      - -i
+      - "{{ inventory_dir }}"
+      - "{{ playbook_dir }}/../../../playbooks/upgrade_dash.yml"
+      - -e
+      - "{{ case.extra | to_json }}"
+  environment:
+    # Plain output, with each message on one line.
+    ANSIBLE_STDOUT_CALLBACK: ansible.builtin.json
+    ANSIBLE_NOCOLOR: "1"
+    ANSIBLE_FORCE_COLOR: "0"
+  delegate_to: localhost
+  become: false
+  register: run
+  changed_when: false
+  # The output is read here and not through a task var: in a looped include,
+  # ansible-core 2.17 gives such a var an empty value in failed_when.
+  failed_when: >-
+    (run.rc == 0) != (case.ok | default(false))
+    or case.messages | reject('in', run.stdout ~ run.stderr) | list | length > 0

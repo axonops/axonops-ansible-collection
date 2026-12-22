@@ -1,0 +1,37 @@
+---
+# Installs the second newest axon-dash with the dash role, so converge has a version to
+# upgrade from.
+- name: Install an older axon-dash
+  hosts: axonops_server
+  become: true
+  tasks:
+    - name: Add the AxonOps package source
+      ansible.builtin.include_role:
+        name: axonops.axonops.dash
+        tasks_from: "repo/{{ ansible_os_family }}.yml"
+
+    - name: Find the second newest axon-dash in the repository
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          {{ list_versions[ansible_os_family] }} | grep -v '^$' | sort -uV | tail -n 2 | head -n 1
+        executable: /bin/bash
+      vars:
+        list_versions:
+          Debian: apt-cache madison axon-dash | awk -F'|' '{gsub(/ /, "", $2); print $2}'
+          RedHat: dnf repoquery --quiet --showduplicates --queryformat $'%{version}\n' axon-dash
+      register: older
+      changed_when: false
+      failed_when: older.rc != 0 or older.stdout | trim | length == 0
+
+    - name: Write down the older version
+      ansible.builtin.copy:
+        dest: /root/upgrade-versions.json
+        mode: "0644"
+        content: "{{ {'axon-dash': older.stdout | trim} | to_json }}\n"
+
+    - name: Install the older axon-dash with the dash role
+      ansible.builtin.include_role:
+        name: axonops.axonops.dash
+      vars:
+        axon_dash_version: "{{ older.stdout | trim }}"

@@ -1,0 +1,85 @@
+---
+- name: Check the upgrade
+  hosts: axonops_server
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the version that prepare installed
+      ansible.builtin.slurp:
+        src: /root/upgrade-versions.json
+      register: prepared
+
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Remember the versions
+      ansible.builtin.set_fact:
+        older: "{{ (prepared.content | b64decode | from_json)['axon-dash'] }}"
+        installed: "{{ ansible_facts.packages['axon-dash'][0].version | default('none') }}"
+
+    # Case "upgraded"
+    - name: Check that axon-dash is newer than the version from prepare
+      ansible.builtin.assert:
+        that:
+          - installed != 'none'
+          - installed | split('-') | first is version(older | split('-') | first, '>')
+        fail_msg: "axon-dash is {{ installed }}, which is not newer than {{ older }} from prepare."
+
+    - name: Read the state of axon-dash
+      ansible.builtin.command:
+        argv: [systemctl, is-active, axon-dash]
+      register: state
+      changed_when: false
+      failed_when: state.stdout != 'active'
+
+    - name: Check that axon-dash listens on port 3000
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 3000
+        timeout: 60
+
+    - name: Read the process of axon-dash
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=MainPID, --value, axon-dash]
+      register: pid_before
+      changed_when: false
+
+    # Case "at the target": a second run prints the versions and changes nothing.
+    - name: Run upgrade_dash again
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          extra: {}
+          ok: true
+          messages:
+            - "axon-dash {{ installed }} -> latest"
+            - "axon-dash {{ installed }} -> {{ installed }}"
+            - '"changed": 0'
+
+    # Case "downgrade refused"
+    - name: Run upgrade_dash with the version from prepare
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          extra: {axon_dash_version: "{{ older }}"}
+          messages:
+            - "Refusing to downgrade axon-dash on {{ inventory_hostname }} from {{ installed }} to {{ older }}. Nothing was changed."
+
+    - name: Read the installed packages again
+      ansible.builtin.package_facts:
+
+    - name: Read the process of axon-dash again
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=MainPID, --value, axon-dash]
+      register: pid_after
+      changed_when: false
+
+    - name: Check that the version and the process of axon-dash are unchanged
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages['axon-dash'][0].version == installed
+          - pid_after.stdout == pid_before.stdout
+          - pid_after.stdout | int > 0
+        fail_msg: >-
+          axon-dash changed: version {{ installed }} -> {{ ansible_facts.packages['axon-dash'][0].version }},
+          process {{ pid_before.stdout }} -> {{ pid_after.stdout }}.
