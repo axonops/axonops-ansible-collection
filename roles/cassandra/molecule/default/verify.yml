@@ -398,7 +398,7 @@
 # Behaviour under test: on a fresh host with the defaults, the role MUST build
 # jemalloc from the GitHub release into /opt/jemalloc/<version>, point
 # CASSANDRA_LIBJEMALLOC at it, leave nothing world-writable, and remove the
-# build packages it added (prepare.yml removed gcc first). A user-set
+# build packages it added (checked on a rebuild without gcc). A user-set
 # cassandra_libjemalloc_path MUST be kept, with nothing downloaded or built.
 - name: Verify jemalloc built from GitHub
   hosts: all
@@ -446,35 +446,6 @@
           - "'CASSANDRA_LIBJEMALLOC=\"' ~ verify_jemalloc_lib ~ '\"' in (verify_jemalloc_env.content | b64decode)"
         fail_msg: cassandra-env.sh does not set CASSANDRA_LIBJEMALLOC to {{ verify_jemalloc_lib }}
 
-    - name: WHEN — gcc is looked up on the PATH
-      ansible.builtin.shell: command -v gcc
-      register: verify_jemalloc_gcc
-      changed_when: false
-      failed_when: false
-
-    - name: WHEN — the installed packages are gathered
-      ansible.builtin.package_facts:
-
-    - name: THEN — the build removed the gcc it added
-      ansible.builtin.assert:
-        that:
-          - verify_jemalloc_gcc.rc != 0
-          - "'gcc' not in ansible_facts.packages"
-        fail_msg: gcc is still installed after the jemalloc build ({{ verify_jemalloc_gcc.stdout }})
-
-    - name: WHEN — the temp folder is searched for jemalloc leftovers
-      ansible.builtin.find:
-        paths: /tmp
-        patterns: "*jemalloc*"
-        file_type: any
-      register: verify_jemalloc_tmp
-
-    - name: THEN — no jemalloc temp folder is left
-      ansible.builtin.assert:
-        that:
-          - verify_jemalloc_tmp.matched == 0
-        fail_msg: "jemalloc temp files left: {{ verify_jemalloc_tmp.files | map(attribute='path') | list }}"
-
     - name: WHEN — a process starts with the library preloaded
       ansible.builtin.command: env LD_PRELOAD={{ verify_jemalloc_lib }} cat /proc/self/maps
       register: verify_jemalloc_preload
@@ -511,6 +482,65 @@
         that:
           - verify_jemalloc_cassandra_maps.rc == 0
         fail_msg: the running Cassandra does not map {{ verify_jemalloc_lib }}
+
+    # Later tasks of the role can install gcc again: on Debian and Ubuntu the
+    # cqlsh venv installs python3-pip, which recommends build-essential. So the
+    # removal of the build packages is checked on a rebuild of jemalloc alone.
+    - name: GIVEN — gcc is not installed
+      ansible.builtin.package:
+        name: gcc
+        state: absent
+
+    - name: GIVEN — the GitHub build is removed so the next run builds it again
+      ansible.builtin.file:
+        path: /opt/jemalloc/5.4.0
+        state: absent
+
+    - name: GIVEN — the facts the build tasks need
+      ansible.builtin.setup:
+
+    - name: WHEN — the jemalloc tasks build the pinned release again
+      ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
+      vars:
+        cassandra_jemalloc_source: github
+
+    - name: THEN — gcc is looked up on the PATH
+      ansible.builtin.shell: command -v gcc
+      register: verify_jemalloc_gcc
+      changed_when: false
+      failed_when: false
+
+    - name: THEN — the installed packages are gathered
+      ansible.builtin.package_facts:
+
+    - name: THEN — check the rebuilt library
+      ansible.builtin.stat:
+        path: "{{ verify_jemalloc_lib }}"
+      register: verify_jemalloc_rebuilt
+
+    - name: THEN — the library is back and the gcc the build added is gone
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_rebuilt.stat.exists
+          - cassandra_libjemalloc_path == verify_jemalloc_lib
+          - verify_jemalloc_gcc.rc != 0
+          - "'gcc' not in ansible_facts.packages"
+        fail_msg: >-
+          the rebuild did not restore {{ verify_jemalloc_lib }}, or gcc is still
+          installed ({{ verify_jemalloc_gcc.stdout }})
+
+    - name: WHEN — the temp folder is searched for jemalloc leftovers
+      ansible.builtin.find:
+        paths: /tmp
+        patterns: "*jemalloc*"
+        file_type: any
+      register: verify_jemalloc_tmp
+
+    - name: THEN — no jemalloc temp folder is left
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_tmp.matched == 0
+        fail_msg: "jemalloc temp files left: {{ verify_jemalloc_tmp.files | map(attribute='path') | list }}"
 
     - name: GIVEN — a user-set library path
       ansible.builtin.set_fact:
