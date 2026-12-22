@@ -1,0 +1,66 @@
+---
+# One request per run for each URL and check host. The result is kept in the
+# facts of the check host, so later batches (serial) and later plays reuse it.
+# One request covers both Cassandra and Kafka. The fetching host is chosen as
+# in fetch_axonops.yml.
+- name: Fetch the latest Apache releases once per run
+  block:
+    - name: Mark the hosts that reached the Apache version check
+      ansible.builtin.set_fact:
+        _version_check_here: true
+
+    - name: Choose the host that runs the Apache fetch
+      ansible.builtin.set_fact:
+        _version_check_apache_fetcher: >-
+          {%- set chosen = namespace(host='') -%}
+          {%- for host in ansible_play_batch -%}
+          {%- if not chosen.host and hostvars[host]._version_check_here | default(false) -%}
+          {%- set chosen.host = host -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ chosen.host or inventory_hostname }}
+
+    - name: Fetch the latest Apache releases
+      axonops.axonops.apache_releases:
+        url: "{{ apache_version_check_url }}"
+      delegate_to: "{{ apache_version_check_host }}"
+      become: false
+      register: _version_check_apache_fetch
+      # The check must never stop a play: a check host that cannot run the
+      # request counts as "could not check".
+      failed_when: false
+      ignore_unreachable: true
+      when:
+        - inventory_hostname == _version_check_apache_fetcher
+        - _version_check_apache_host_known | bool
+        - _version_check_apache_known[_version_check_apache_url_text] is not defined
+
+    - name: Keep the Apache result for the rest of the run
+      ansible.builtin.set_fact:
+        _version_check_apache_cache: >-
+          {{ _version_check_apache_known | combine({_version_check_apache_url_text: {
+               'checked': _version_check_apache_fetch.checked | default(false) | bool,
+               'reason': _version_check_apache_fetch.reason
+                         | default('the request did not run on ' ~ apache_version_check_host ~ ': '
+                                   ~ (_version_check_apache_fetch.msg | default('no result') | string).splitlines()[:1] | join
+                                   | truncate(200, true)),
+               'releases': _version_check_apache_fetch.releases | default({})}}) }}
+      delegate_to: "{{ apache_version_check_host }}"
+      delegate_facts: true
+      when:
+        - inventory_hostname == _version_check_apache_fetcher
+        - _version_check_apache_fetch is not skipped
+
+    - name: Say that the latest Apache releases could not be checked
+      ansible.builtin.debug:
+        msg: >-
+          Could not check the latest Apache releases at {{ _version_check_apache_url_text }}:
+          {{ _version_check_apache_result.reason }}. No Apache version hints are shown.
+      when:
+        - inventory_hostname == _version_check_apache_fetcher
+        - (_version_check_apache_fetch is not skipped) or not (_version_check_apache_host_known | bool)
+        - not _version_check_apache_result.checked
+
+    - name: Clear the mark for the next include
+      ansible.builtin.set_fact:
+        _version_check_here: false
