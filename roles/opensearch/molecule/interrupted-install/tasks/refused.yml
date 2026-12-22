@@ -1,0 +1,19 @@
+---
+# Set verify_case: name, conf_dir, root, version and message.
+- name: "Refused: {{ verify_case.name }}"
+  block:
+    - name: Run the role
+      ansible.builtin.include_role:
+        name: opensearch
+      vars:
+        opensearch_conf_dir: "{{ verify_case.conf_dir }}"
+        opensearch_install_root: "{{ verify_case.root }}"
+        opensearch_version: "{{ verify_case.version }}"
+
+    - name: Fail if the role continued
+      ansible.builtin.fail:
+        msg: The role continued.
+  rescue:
+    - name: The message explains the reason
+      ansible.builtin.assert:
+        that: ansible_failed_result.msg is search(verify_case.message)

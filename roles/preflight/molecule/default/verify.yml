@@ -1,0 +1,82 @@
+---
+- name: Verify
+  hosts: all
+  vars:
+    preflight_check_ntp: false
+    preflight_check_swap: false
+  tasks:
+    - name: Set the minimum above the memory of any host
+      ansible.builtin.include_role:
+        name: preflight
+      vars:
+        preflight_min_memory_mb: 99999999
+
+    - name: Warns below the minimum
+      ansible.builtin.assert:
+        that:
+          - preflight_memory_warning is not skipped
+          - "'99999999 MB' in preflight_memory_warning.msg"
+          - (memory_check.stdout_lines[1].split()[1] ~ ' MB') in preflight_memory_warning.msg
+
+    - name: Set the minimum below the memory of any host
+      ansible.builtin.include_role:
+        name: preflight
+      vars:
+        preflight_min_memory_mb: 1
+
+    - name: Silent above the minimum
+      ansible.builtin.assert:
+        that: preflight_memory_warning is skipped
+
+    - name: Turn the memory check off
+      ansible.builtin.include_role:
+        name: preflight
+      vars:
+        preflight_check_memory: false
+        preflight_min_memory_mb: 99999999
+
+    - name: The check can be turned off
+      ansible.builtin.assert:
+        that:
+          - memory_check is skipped
+          - preflight_memory_warning is skipped
+
+    - name: Test with the memory of other hosts
+      block:
+        - name: Add a free command that reports 7800 MB
+          ansible.builtin.copy:
+            dest: /usr/local/bin/free
+            content: |
+              #!/bin/sh
+              echo "               total        used        free"
+              echo "Mem:            7800        1000        6800"
+            mode: "0755"
+
+        - name: Run the role with the defaults
+          ansible.builtin.include_role:
+            name: preflight
+
+        - name: Nominal 8 GB server passes
+          ansible.builtin.assert:
+            that:
+              - memory_check.stdout_lines[1].split()[1] == '7800'
+              - preflight_memory_warning is skipped
+
+        - name: Change the free command to 4096 MB
+          ansible.builtin.replace:
+            path: /usr/local/bin/free
+            regexp: "7800"
+            replace: "4096"
+
+        - name: Run the role with the defaults again
+          ansible.builtin.include_role:
+            name: preflight
+
+        - name: A 4 GB server gets the warning by default
+          ansible.builtin.assert:
+            that: preflight_memory_warning is not skipped
+      always:
+        - name: Remove the test command
+          ansible.builtin.file:
+            path: /usr/local/bin/free
+            state: absent

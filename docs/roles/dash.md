@@ -64,8 +64,47 @@ packages manually once Reports v2 is confirmed working.
 | `axon_dash_nginx.ssl_csr` | `/etc/nginx/axon_dash.csr` | Path to SSL certificate signing request |
 | `axon_dash_nginx.ssl_create` | `true` | Automatically create self-signed certificates |
 | `axon_dash_nginx.upstream` | `http://localhost:3000` | Upstream backend URL |
+| `axon_dash_nginx.ssl_protocols` | `TLSv1.2 TLSv1.3` | Allowed TLS versions |
+| `axon_dash_nginx.ssl_ciphers` | - | Cipher list for TLS 1.2 and older |
+| `axon_dash_nginx.ssl_ecdh_curve` | - | Curves for the key exchange |
+| `axon_dash_nginx.ssl_conf_command` | - | List of OpenSSL settings, for example the TLS 1.3 cipher suites. Needs nginx 1.19.4 or later. Ubuntu 22.04 has 1.18.0 |
+| `axon_dash_nginx.redirect` | `false` | Redirect HTTP to HTTPS. nginx then listens on port 80 of the address in `listen`, which must be a port or `address:port` |
+| `axon_dash_nginx.hsts` | - | Value of the `Strict-Transport-Security` header. Replaces the header that axon-dash sends |
+| `axon_dash_nginx.proxy_headers` | `true` | Send `Host`, `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` to the dashboard |
 
 `axon_dash_nginx` is a single dictionary variable: setting it in your inventory or play replaces the whole default, it is not merged. Always set every key you need (`ssl_csr` is required when `ssl_create` is `true`, and `ssl_cert`, `ssl_key`, `listen` and `upstream` are always required). The role installs nginx itself.
+
+The role tests the configuration of all sites and then reloads nginx. If the test fails, the role puts its old file back
+and stops, and the running nginx does not change. A new `listen` value restarts nginx. On hosts with SELinux enabled, the role sets `httpd_can_network_connect`, so that nginx can
+connect to the dashboard.
+
+### Log Rotation
+
+The dashboard writes its log to `/var/log/axonops`. Version 2.1.0 names the file after the day of the last start, for example `axon-dash_2026-12-20.log`. The role can rotate this log with `logrotate`. This is off by default.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `axon_dash_logrotate_enabled` | `false` | Install `logrotate` and rotate the dashboard log |
+| `axon_dash_logrotate_log_path` | `/var/log/axonops/axon-dash*.log` | Log files to rotate. Wildcards are allowed |
+| `axon_dash_logrotate_frequency` | `daily` | `daily`, `weekly` or `monthly` |
+| `axon_dash_logrotate_keep` | `14` | Number of rotated files to keep for each log file |
+| `axon_dash_logrotate_compress` | `true` | Compress rotated files |
+| `axon_dash_logrotate_maxsize` | - | Also rotate earlier when the log is larger than this, for example `100M`. `logrotate` checks the size only when it runs, normally once a day |
+
+```yaml
+axon_dash_logrotate_enabled: true
+axon_dash_logrotate_keep: 30
+```
+
+The role writes `/etc/logrotate.d/axonops-ansible-axon-dash`. The log is copied and then emptied (`copytruncate`), so the dashboard does not restart. Lines written between these two steps can be lost.
+
+If another `logrotate` file already covers the dashboard log, the role stops and names the log. `logrotate` reports this only for log files that exist, so on a new host the next run can be the first to find it.
+
+The number of files to keep applies to each log file. After a restart on a later day the dashboard writes to a new file, and the log of the earlier start and its last rotated copies stay until they are deleted by hand.
+
+With another `axon_dash_logrotate_log_path`, `logrotate` uses the owner and group of that folder.
+
+Set `axon_dash_logrotate_enabled` back to `false` to remove the file. The logs and the `logrotate` package stay.
 
 ### Repository Configuration
 
@@ -73,6 +112,8 @@ packages manually once Reports v2 is confirmed working.
 |----------|---------|-------------|
 | `axon_agent_public_repository` | `present` | Enable public repository |
 | `axon_agent_beta_repository` | `absent` | Enable beta repository |
+| `axonops_debian_repository` | `deb https://packages.axonops.com/apt axonops-apt main` | Debian repository as `deb URI SUITE COMPONENT`, without options (e.g. an internal mirror) |
+| `axonops_debian_repository_key_url` | `https://packages.axonops.com/apt/repo-signing-key.gpg` | URL of the Debian repository signing key. Hosts that already have the key keep it: if the mirror signs with another key, delete `/tmp/axonops-repo-signing-key.gpg` and `/usr/share/keyrings/axonops-archive-keyring.gpg` on them |
 | `has_internet_access` | `true` | Whether the system has internet access |
 
 ## Dependencies
@@ -214,15 +255,33 @@ For production deployments, it's recommended to use a reverse proxy like Nginx i
       ssl_create: false  # Use real certificates
       upstream: http://localhost:3000
 
-  pre_tasks:
-    # Install Nginx using your preferred method
-    - name: Install Nginx
-      ansible.builtin.package:
-        name: nginx
-        state: present
-
   roles:
     - role: axonops.axonops.dash
+```
+
+To allow only TLS 1.3 with a small set of algorithms, add these keys to `axon_dash_nginx`. Browsers and tools without
+TLS 1.3 can no longer connect. If another site in the same nginx uses the same address and port, set its TLS versions
+too, because nginx can use the settings of the default site. With `redirect`, other sites that listen on port 80 of all
+addresses no longer get HTTP requests for the address in `listen`.
+
+```yaml
+      ssl_protocols: TLSv1.3
+      ssl_ecdh_curve: secp384r1
+      ssl_conf_command:
+        - Ciphersuites TLS_AES_256_GCM_SHA384
+      redirect: true
+      hsts: max-age=31536000
+```
+
+Use `hsts` only with a certificate that browsers trust. After a browser has received the header, it refuses the
+dashboard when the certificate is not valid.
+
+### Renew the Certificate
+
+nginx reads the certificate only when it starts or reloads. After a certificate is renewed outside Ansible, reload nginx:
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
 ## Access the Dashboard

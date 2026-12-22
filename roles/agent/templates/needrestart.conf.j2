@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# Listed by needrestart but not restarted automatically: restart them one node at a time.
+{% for svc in axon_agent_needrestart_exclude %}
+$nrconf{override_rc}->{qr'^{{ svc | regex_escape }}(\.service)?$'} = 0;
+{% endfor %}

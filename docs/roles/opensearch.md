@@ -109,6 +109,7 @@ the distribution defaults. No directory is created in that case.
 | `opensearch_tlstool_url` | Maven Central `search-guard-tlstool-1.5.tar.gz` | Download URL for `searchguard-tlstool` (override for an internal mirror) |
 | `opensearch_tlstool_checksum` | `sha256:97efc3cb…` | Checksum of the tlstool archive; truncated downloads fail and are retried |
 | `opensearch_tlstool_local_archive` | `""` | Pre-downloaded tlstool archive on the control node; skips the download, still checksum-verified |
+| `opensearch_tlstool_java_home` | `""` | Java 11+ on the control node for the tlstool (`JAVA_HOME`); empty uses `java` from `PATH` |
 
 ### TLS Custom Mode (`opensearch_tls_mode: custom`)
 
@@ -179,6 +180,12 @@ Setting `opensearch_snapshot_enabled: false` later does not remove the plugin, t
 | `opensearch_start_on_install` | `true` | Start service after installation |
 | `opensearch_populate_etc_hosts` | `true` | Populate /etc/hosts with cluster nodes |
 | `opensearch_iac_enable` | `false` | IaC mode for idempotent re-runs |
+
+### Interrupted First Install
+
+If the first run stops after the download, run the role again. It continues with the archive in `/tmp`.
+
+If it stops while the archive is extracted, files can be missing, and the role does not always notice this. On a host without data, remove `opensearch_install_root` (`/usr/share/opensearch` by default) and `/tmp/opensearch-<version>-linux-<arch>.tar.gz`, and run the role again. The data is in `opensearch_install_root`, so do not remove it on a host that has been in use.
 
 ### Upgrading
 

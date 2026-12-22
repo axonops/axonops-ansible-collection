@@ -7,7 +7,7 @@
     url: "{{ opensearch_download_url }}/{{ opensearch_version }}/opensearch-{{ opensearch_version }}-linux-{{ opensearch_arch }}.tar.gz"
     dest: "/tmp/opensearch-{{ opensearch_version }}-linux-{{ opensearch_arch }}.tar.gz"
     mode: "0644"
-  register: _opensearch_download
+  when: _opensearch_installed_version != opensearch_version
 
 - name: Upgrade existing install when the version changed
   ansible.builtin.import_tasks: upgrade.yml
@@ -19,7 +19,7 @@
     shell: /bin/false
     create_home: true
     home: "{{ opensearch_install_root }}"
-  when: _opensearch_download.changed or opensearch_iac_enable
+  when: _opensearch_install_needed or opensearch_iac_enable
 
 - name: Create OpenSearch home directory
   ansible.builtin.file:
@@ -28,7 +28,7 @@
     owner: "{{ opensearch_user }}"
     group: "{{ opensearch_group }}"
     mode: "0755"
-  when: _opensearch_download.changed or opensearch_iac_enable
+  when: _opensearch_install_needed or opensearch_iac_enable
 
 - name: Extract OpenSearch archive
   ansible.builtin.unarchive:
@@ -39,7 +39,7 @@
     owner: "{{ opensearch_user }}"
     group: "{{ opensearch_group }}"
     creates: "{{ opensearch_conf_dir }}"
-  when: _opensearch_download.changed or opensearch_iac_enable
+  when: _opensearch_install_needed
 
 - name: Deploy OpenSearch configuration
   ansible.builtin.template:

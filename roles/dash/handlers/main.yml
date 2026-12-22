@@ -10,9 +10,9 @@
   when: docker is not defined
 
 - name: reload nginx
-  service:
+  ansible.builtin.service:
     name: nginx
-    state: restarted
+    state: reloaded
 
 - name: reload systemd
   systemd:

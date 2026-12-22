@@ -16,7 +16,7 @@ Deploys AxonOps Agent alongside Apache Cassandra on target hosts.
 - Connects to AxonOps Server or SaaS
 
 **Key Variables:**
-- `axon_agent_version`: AxonOps Agent version (role default is empty, which installs the latest)
+- `axon_agent_version` / `axon_java_agent_version`: AxonOps Agent and Java agent versions (role defaults are empty, which installs the latest)
 - `axon_java_agent`: Java agent package (e.g., `axon-cassandra4.1-agent`)
 - `axon_agent_server_host`: AxonOps Server endpoint
 - `axon_agent_customer_name`: Organization identifier. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash.
@@ -40,21 +40,29 @@ Deploys a complete AxonOps Server stack including Cassandra, a search backend, a
 - `axon_server_searchdb_hosts`: Search backend endpoints (OpenSearch or Elasticsearch, server >= 2.0.4)
 - `axon_server_searchdb_username` / `axon_server_searchdb_password`: Credentials (required for OpenSearch with Security plugin)
 - `axon_server_searchdb_tls_skip_verify`: Set to `true` when using auto-generated OpenSearch TLS certificates
-- `install_openldap`: Set to `true` to also install a local OpenLDAP directory (via the `openldap` role) seeded with four sample users — `superuser`/`admin`/`readonly`/`backup` — mapped to the `axonops_super`/`axonops_admin`/`axonops_readonly`/`axonops_backup` groups. Requires `axon_server_license_key`; axon-server ignores LDAP settings without a license.
 
-#### [openldap-axon-server.yml](openldap-axon-server.yml)
-Deploys a local OpenLDAP directory on its own host, then configures AxonOps Server to authenticate against it.
+Login is off in this example, so everyone who can reach the dashboard can use it. Limit access to port 3000, and see [axon-server-ldap.yml](axon-server-ldap.yml) to set up login.
 
-**Features:**
-- OpenLDAP with TLS (`openldap_tls_mode: generate`), two seeded users each in a different group
-- AxonOps Server LDAP login wired from the `openldap` role's published `openldap_axon_server_ldap_setting` fact, with `bindPassword` added from vault (the fact never carries it)
-- Separate `ldap` and `axon-server` inventory groups
+#### [axon-server-ldap.yml](axon-server-ldap.yml)
+Connects AxonOps Server to an LDAP directory, so that people log in with their own accounts. It does not install a directory.
 
 **Key Variables:**
-- `openldap_admin_password`: LDAP admin bind password (vault)
-- `openldap_users` / `openldap_groups`: Seeded directory content
-- `axon_server_license_key`: Required — axon-server only enables LDAP with a valid license key
-- `axon_server_ldap_setting`: Built from `openldap_axon_server_ldap_setting` combined with the vaulted `bindPassword`
+- `ldap_host`, `ldap_base`: Address and base DN of the directory
+- `ldap_bind_dn`, `vault_ldap_bind_password`: Account that looks up people. It needs search access only
+- `ldap_user_filter`: `(uid=%s)` for most LDAP servers, `(sAMAccountName=%s)` for Active Directory (not tested)
+- `ldap_*_group`: Directory group for each AxonOps role
+- `axon_server_license_key`: Required. AxonOps Server ignores LDAP without a license
+
+The playbook writes the whole `axon-server.yml`. Run it with all the values of the original installation, or the server can lose its organization name, its license or its Cassandra connection. The top of the playbook lists them.
+
+#### [openldap.yml](openldap.yml)
+Optional. Installs an OpenLDAP directory for people who have none. Skip it if there is already an LDAP server or Active Directory. At the end it prints the values for [axon-server-ldap.yml](axon-server-ldap.yml).
+
+**Key Variables:**
+- `openldap_tls_common_name`: Name that AxonOps Server uses to reach the directory
+- `openldap_bind_user`, `openldap_bind_password`: Account that AxonOps Server uses to look up people (password in the vault)
+- `openldap_users`: People and their groups
+- `openldap_admin_password`: Password of the directory administrator (vault)
 
 #### [opensearch.yml](opensearch.yml)
 Deploys an OpenSearch cluster for use as the AxonOps Server search backend. OpenSearch is the preferred
@@ -160,7 +168,7 @@ ansible-playbook -i inventory cassandra-rolling-start.yml -e "state=restarted"
 3. **Inventory file** defining your host groups:
    - `cassandra`: Hosts for Cassandra nodes
    - `axon-server`: Hosts for AxonOps Server
-   - `ldap`: Host for the local OpenLDAP directory (only for [openldap-axon-server.yml](openldap-axon-server.yml))
+   - `ldap`: Host for an OpenLDAP directory (only for [openldap.yml](openldap.yml))
 4. **Network connectivity** between nodes for Cassandra cluster formation
 5. **`community.general` collection** — required by the `openldap` role's LDAP modules (`ansible-galaxy collection install -r ../requirements.yml`). The role installs `python3-ldap` on the managed host itself.
 
@@ -286,6 +294,7 @@ The examples disable `firewalld` for demonstration purposes. In production:
    - Cassandra: 7000 (storage), 7001 (SSL), 9042 (CQL), 7199 (JMX)
    - AxonOps Server: 1888 (agent connections), 8080 (API)
    - AxonOps Dashboard: 3000 (web UI)
+   - OpenLDAP, if installed: 636 (LDAPS)
    - OpenSearch / Elasticsearch: 9200 (HTTP), 9300 (transport, multi-node only)
 
 ### TLS Configuration

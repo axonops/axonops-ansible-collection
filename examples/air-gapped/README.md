@@ -18,7 +18,7 @@ All AxonOps packages and third-party downloads are gathered into a **bundle** on
 | cqlai | 0.4.4 | bundle |
 | Apache Cassandra (metrics store) | 5.0.9 | bundle (tarball) |
 | OpenSearch (search backend) | 3.8.0 | bundle (tarball) |
-| OpenLDAP (sample login directory) | distro | internal mirror (EPEL on RHEL) |
+| OpenLDAP (optional, off by default) | distro | internal mirror (EPEL on RHEL) |
 | Java 17 | Zulu 17 or distro OpenJDK 17 | bundle on EL10, Debian 13+ and Ubuntu; internal mirror on EL8/9 and Debian 12 |
 
 Tested on Rocky Linux 10, CentOS Stream 10 and Debian 13 with outbound traffic blocked.
@@ -36,12 +36,26 @@ Tested on Rocky Linux 10, CentOS Stream 10 and Debian 13 with outbound traffic b
 
 # 3. Set the host in ./inventory, then deploy
 export AXON_SERVER_LICENSE_KEY='<your license key>'
-export OPENSEARCH_ADMIN_PASSWORD OPENLDAP_ADMIN_PASSWORD \
-  LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD LDAP_READONLY_PASSWORD LDAP_BACKUP_PASSWORD
+export OPENSEARCH_ADMIN_PASSWORD
 ansible-playbook -i inventory axon-server.yml
 ```
 
-The dashboard listens on `http://<host>:3000`. Log in as one of the sample LDAP users (`superuser`, `admin`, `readonly` or `backup`) with the password you exported for it.
+The dashboard listens on `http://<host>:3000`. It has no login yet, so everyone who can reach this port can use it. Limit access to the port until login is set up.
+
+### Login
+
+To log in with an existing LDAP server or Active Directory:
+
+1. In `axon-server.yml`, set `axon_server_ldap_enabled: true` and change the values in `ldap_directory`.
+2. Make the target host trust the certificate authority of the directory. On RHEL, copy it to `/etc/pki/ca-trust/source/anchors/` and run `update-ca-trust`. On Debian and Ubuntu, copy it to `/usr/local/share/ca-certificates/` with the extension `.crt` and run `update-ca-certificates`. If axon-server is already running, restart it.
+3. Export `LDAP_BIND_PASSWORD`, the password of the account in `bindDN`, and run the playbook again.
+
+If there is no directory yet, set both `axon_server_ldap_enabled: true` and `install_openldap: true`. The playbook then installs OpenLDAP with four sample users (`superuser`, `admin`, `readonly` and `backup`) and connects AxonOps Server to it. Export these passwords first:
+
+```bash
+export OPENLDAP_ADMIN_PASSWORD LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD \
+  LDAP_READONLY_PASSWORD LDAP_BACKUP_PASSWORD LDAP_BIND_PASSWORD
+```
 
 ## Files
 
@@ -157,7 +171,7 @@ Each role gets its packages in a different way. This is how the playbook keeps e
 | Role | RHEL family ([`vars/RedHat.yml`](vars/RedHat.yml)) | Debian/Ubuntu ([`vars/Debian.yml`](vars/Debian.yml)) |
 |------|----------------------------------------------------|------------------------------------------------------|
 | `server` | The role has no option to install from a file. `bundle/repo` holds the real yum metadata and only the packages needed. It is used as a `file://` repository through `axonops_redhat_repository` | `bundle/apt` holds the real apt metadata, still signed by AxonOps, and only the packages needed. It is used as a `file:` repository through `axonops_debian_repository` |
-| `agent` | Offline path: `has_internet_access: false` plus `axon_java_agent_force_offline_install: true`. The agent installs only when both are set | The offline path only handles `.rpm` files. The role installs with apt from the local repository. `axon_agent_public_repository: absent` stops it adding `packages.axonops.com` |
+| `agent` | Offline path: `has_internet_access: false` plus `axon_java_agent_force_offline_install: true`. The agent installs only when both are set | The offline path only handles `.rpm` files. The role installs with apt from the local repository, set through `axonops_debian_repository` |
 | `dash` | Offline path: `axon_dash_download_path` and `axon_reporting_download_path` | apt from the local repository. The role would install `axon-dash-<version>`, which apt cannot resolve, so `axon_dash_version` is empty and an apt pin selects `offline_dash_version` |
 
 Each OS family needs one more workaround:
@@ -195,7 +209,7 @@ bundle/
 
 ## Variables
 
-These variables are specific to this example. The usual role variables (`opensearch_admin_password`, `openldap_users` and so on) work as in [`../axon-server.yml`](../axon-server.yml).
+These variables are specific to this example. The usual role variables, such as `opensearch_admin_password` and `openldap_users`, work as described in the documentation of each role.
 
 | Variable | Type | Default | Example |
 |----------|------|---------|---------|
@@ -214,6 +228,8 @@ These variables are specific to this example. The usual role variables (`opensea
 | `axon_agent_ntp_server` | string | unset (`pool.ntp.org`) | `ntp.example.internal` |
 | `AXON_SERVER_LICENSE_KEY` | environment variable | none, required | `export AXON_SERVER_LICENSE_KEY=...` |
 | `OPENSEARCH_ADMIN_PASSWORD` | environment variable | none, required | `export OPENSEARCH_ADMIN_PASSWORD=...` |
+| `ldap_directory` | dict | sample values | see [Login](#login) |
+| `LDAP_BIND_PASSWORD` | environment variable | none, required for login | `export LDAP_BIND_PASSWORD=...` |
 | `OPENLDAP_ADMIN_PASSWORD` | environment variable | none, required with `install_openldap` | `export OPENLDAP_ADMIN_PASSWORD=...` |
 | `LDAP_SUPERUSER_PASSWORD`, `LDAP_ADMIN_USER_PASSWORD`, `LDAP_READONLY_PASSWORD`, `LDAP_BACKUP_PASSWORD` | environment variables | none, required with `install_openldap` | `export LDAP_ADMIN_USER_PASSWORD=...` |
 

@@ -1,0 +1,15 @@
+{{ ansible_managed | comment }}
+{{ axon_dash_logrotate_log_path }} {
+{% if _axon_dash_logrotate_su != 'root root' %}
+    su {{ _axon_dash_logrotate_su }}
+{% endif %}
+    {{ axon_dash_logrotate_frequency }}
+    rotate {{ axon_dash_logrotate_keep }}
+{% if axon_dash_logrotate_maxsize | default('', true) | string | length > 0 %}
+    maxsize {{ axon_dash_logrotate_maxsize }}
+{% endif %}
+    {{ 'compress' if axon_dash_logrotate_compress | bool else 'nocompress' }}
+    copytruncate
+    missingok
+    notifempty
+}

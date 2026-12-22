@@ -17,6 +17,9 @@ axon_server_searchdb_tls_skip_verify: false
 
 # Override listen address and ports for the axon-server
 axon_server_listen_address: 0.0.0.0
+# Address of the API port. When it is not set, axon-server uses its own default.
+# Use 127.0.0.1 only when axon-dash runs on the same host.
+# axon_server_api_listen_address: 127.0.0.1
 axon_server_listen_port: 8080     # API port (axon-server <> axon-dash)
 axon_server_agents_port: 1888     # Agent port (axon-server <> axon-agent)
 
@@ -42,6 +45,8 @@ axon_server_ldap_setting:
       backupAdminRole: 'cn=backups_ro,o=Groups,dc=axonops,dc=io'
 
 axon_server_tls_mode: disabled
+# Do not check client certificates. Used by mTLS only.
+axon_server_tls_skipverify: false
 
 # Reports v2 — URL where axon-server reaches the reporting service (AXON_REPORTING_URL).
 # The reporting service (axon-reporting) runs on the same host as axon-dash. Override
@@ -82,4 +87,5 @@ axon_server_public_repository: present
 axon_server_beta_repository: absent
 
 axonops_debian_repository: "deb https://packages.axonops.com/apt axonops-apt main"
+axonops_debian_repository_key_url: https://packages.axonops.com/apt/repo-signing-key.gpg
 axonops_redhat_repository: "https://packages.axonops.com/yum"

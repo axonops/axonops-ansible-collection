@@ -1,6 +1,8 @@
 # openldap
 
-Installs a local OpenLDAP (`slapd`) directory, seeds it with users and groups, and publishes a ready-made LDAP setting for AxonOps Server. Use it to run AxonOps LDAP authentication and role mapping without a corporate directory.
+Optional. Installs an OpenLDAP (`slapd`) directory with users and groups, for people who want to log in to AxonOps with LDAP and have no directory yet. With an existing LDAP server or Active Directory, only the [server](../../docs/roles/server.md#ldap-configuration) role is needed.
+
+OpenLDAP is a community directory server. It is not part of AxonOps.
 
 Full documentation: [docs/roles/openldap.md](../../docs/roles/openldap.md).
 
@@ -22,16 +24,7 @@ Full documentation: [docs/roles/openldap.md](../../docs/roles/openldap.md).
     - axonops.axonops.openldap
 ```
 
-Then point axon-server at it:
-
-```yaml
-axon_server_ldap_enabled: true
-axon_server_ldap_setting: >-
-  {{ hostvars[groups['ldap'][0]]['openldap_axon_server_ldap_setting']
-     | combine({'bindPassword': vault_openldap_admin_password}) }}
-```
-
-See [`examples/openldap-axon-server.yml`](../../examples/openldap-axon-server.yml) for a full playbook.
+[openldap.yml](../../examples/openldap.yml) is a full playbook. It prints the values for [axon-server-ldap.yml](../../examples/axon-server-ldap.yml), which connects AxonOps Server.
 
 ## Requirements
 
@@ -51,13 +44,16 @@ See [`examples/openldap-axon-server.yml`](../../examples/openldap-axon-server.ym
 | `openldap_groups_ou` | `ou=Groups` | Groups OU. |
 | `openldap_groups` | `axonops_super`, `axonops_admin`, `axonops_readonly`, `axonops_backup` | List of `{name, description, axon_role}`. `axon_role` is the axon-server `rolesMapping` key: `superUserRole`, `adminRole`, `readOnlyRole` or `backupAdminRole`. See [full docs](../../docs/roles/openldap.md#directory). |
 | `openldap_users` | `[]` | Users: `{uid, password, cn, sn, mail, groups}`. |
+| `openldap_bind_user`, `openldap_bind_password` | unset | Account that axon-server uses to look up people. It can only search. Set both. |
+| `openldap_services_ou` | `ou=Services` | OU of the bind account. |
 | `openldap_enable_memberof` | `true` | Load the `memberof` and `refint` overlays. |
 | `openldap_listen_ldap` | `true` | Listen on `openldap_ldap_port` (389). |
 | `openldap_listen_ldaps` | `false` | Listen on `openldap_ldaps_port` (636). Needs TLS. |
 | `openldap_tls_mode` | `disabled` | `disabled`, `generate` or `custom`. |
-| `openldap_tls_cert` | `""` | Control-node path to the PEM certificate (`custom` only). |
-| `openldap_tls_key` | `""` | Control-node path to the PEM private key (`custom` only). |
-| `openldap_tls_ca` | `""` | Control-node path to the PEM CA bundle (`custom`, optional). |
+| `openldap_tls_remote_src` | `false` | Read the three files below from the directory server instead of the control node (`custom` only). |
+| `openldap_tls_cert` | `""` | Path to the PEM certificate (`custom` only). |
+| `openldap_tls_key` | `""` | Path to the PEM private key (`custom` only). |
+| `openldap_tls_ca` | `""` | Path to the PEM CA bundle (`custom`, optional). |
 | `openldap_tls_generate_days` | `825` | Validity of the `generate` certificate, in days. |
 | `openldap_tls_common_name` | host FQDN | Certificate CN for `generate`. |
 | `openldap_tls_extra_sans` | `[]` | Extra subjectAltNames for `generate`. |

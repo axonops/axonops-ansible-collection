@@ -69,6 +69,14 @@
     fail_msg: "You must configured axon_server_tls_keyfile and axon_server_tls_certfile variables when axon_server_tls_mode is set to mTLS."
   when: axon_server_tls_mode is defined and (axon_server_tls_mode == 'mTLS' or axon_server_tls_mode == 'TLS')
 
+- name: Confirm that mTLS has a CA file
+  ansible.builtin.assert:
+    that: axon_server_tls_cafile | default('', true) | length > 0
+    fail_msg: "axon_server_tls_cafile must be set when axon_server_tls_mode is mTLS. axon-server checks client certificates with this CA."
+  when: axon_server_tls_mode == 'mTLS'
+  tags:
+    - axon_server_configure
+
 - name: Include installation tasks
   ansible.builtin.import_tasks: install.yml
   tags:

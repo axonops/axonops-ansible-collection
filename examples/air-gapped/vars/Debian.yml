@@ -7,11 +7,10 @@
 # install through apt from the local repository instead.
 has_internet_access: true
 axon_java_agent_force_offline_install: false
-# Stop the agent and dash roles adding https://packages.axonops.com/apt.
-axon_agent_public_repository: absent
+# The agent, server and dash roles all use it as their apt source.
 axonops_debian_repository: "deb file:{{ offline_target_dir }}/apt axonops-apt main"
-# The server role writes this exact line from axonops_debian_repository; the
-# playbook adds it first so the agent role can install from it.
+# The roles write this exact line from axonops_debian_repository; the
+# playbook also adds it in its pre_tasks, before any role runs.
 _offline_apt_repo_line: >-
   deb [signed-by=/usr/share/keyrings/axonops-archive-keyring.gpg]
   file:{{ offline_target_dir }}/apt axonops-apt main

@@ -37,6 +37,78 @@
     cassandra_ssl_client_ssl_context_factory | default('') == 'pem'
   tags: always
 
+- name: Reject the old name of cassandra_audit_logging_options
+  ansible.builtin.assert:
+    that: not (audit_logging_options.enabled | default(false) | bool)
+    fail_msg: >-
+      audit_logging_options is not used. Rename it to cassandra_audit_logging_options,
+      and set cassandra_audit_log_enabled to true.
+  when:
+    - audit_logging_options is defined
+    - not cassandra_version.startswith('3.11')
+  tags: always
+
+- name: Warn if the audit log file is enabled but auditing is not
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: cassandra_audit_log_enabled is true, but
+      cassandra_audit_logging_options.enabled is not. Nothing will be audited.
+  when:
+    - cassandra_audit_log_enabled | default(false) | bool
+    - not (cassandra_audit_logging_options.enabled | default(false) | bool)
+    - not cassandra_version.startswith('3.11')
+  tags: always
+
+# On 3.11 the access file can be managed outside the role. Cassandra does not start if it is missing.
+- name: Check the JMX access file (3.11)
+  when:
+    - cassandra_version.startswith('3.11')
+    - cassandra_jmx_password | default('') != ''
+    - cassandra_jmx_access_file | default('') != ''
+    - cassandra_jmx_access | default('') == ''
+  tags: always
+  block:
+    - name: Look for the JMX access file
+      ansible.builtin.stat:
+        path: "{{ cassandra_jmx_access_file }}"
+      register: _cassandra_jmx_access_stat
+
+    - name: Require the JMX access file
+      ansible.builtin.assert:
+        that: _cassandra_jmx_access_stat.stat.exists
+        fail_msg: >-
+          {{ cassandra_jmx_access_file }} does not exist, so Cassandra would not start. Set its
+          content in cassandra_jmx_access, create the file, or remove cassandra_jmx_access_file.
+
+- name: Check the PEM settings
+  ansible.builtin.include_tasks:
+    file: pem-checks.yml
+    apply:
+      tags: always
+  when: >-
+    cassandra_ssl_internode_ssl_context_factory | default('') == 'pem' or
+    cassandra_ssl_client_ssl_context_factory | default('') == 'pem'
+  tags: always
+
+- name: Check the keystore types
+  ansible.builtin.assert:
+    that:
+      - cassandra_ssl_client_store_type in ['JKS', 'PKCS12']
+      - cassandra_ssl_internode_store_type | default('JKS') in ['JKS', 'PKCS12']
+    fail_msg: "cassandra_ssl_client_store_type and cassandra_ssl_internode_store_type must be JKS or PKCS12."
+    quiet: true
+  tags: always
+
+- name: Check that the cipher suites are lists
+  ansible.builtin.assert:
+    that:
+      - cassandra_cipher_suites_server_encryption | default([], true) is not string
+      - cassandra_cipher_suites_client_encryption | default([], true) is not string
+    fail_msg: "cassandra_cipher_suites_server_encryption and cassandra_cipher_suites_client_encryption must be lists."
+    quiet: true
+  when: cassandra_version is version('5.0', '>=')
+  tags: always
+
 # keystore_password_file / truststore_password_file were added in Cassandra 6.0
 # (CASSANDRA-13428) and do not exist in 4.1.x / 5.0.x. Emitting them there makes
 # cassandra.yaml invalid and Cassandra refuses to start. This role only supports
@@ -120,59 +192,8 @@
   when: cassandra_jna_tmp_dir is defined and cassandra_jna_tmp_dir != '' and cassandra_jna_tmp_dir != "/tmp"
 
 - name: Create AxonOps User
+  ansible.builtin.import_tasks: axonops_user.yml
   tags: axonops_user
-  block:
-    - name: Check if axonops user exists and get groups
-      ansible.builtin.getent:
-        database: group
-      register: group_info
-
-    - name: Get axonops user info
-      ansible.builtin.getent:
-        database: passwd
-        key: axonops
-      register: user_info
-      failed_when: false
-
-    - name: Populate service facts
-      tags: service,always
-      ansible.builtin.service_facts:
-
-    - name: Stop axon-agent if axonops user doesn't belong to cassandra group
-      ansible.builtin.systemd:
-        name: axon-agent
-        state: stopped
-      register: stop_service
-      failed_when:
-        - stop_service.failed == true
-        - '"Could not find the requested service" not in stop_service.msg'
-      when:
-        - ansible_facts.services['axon-agent.service'] is defined
-        - ansible_facts.services['axon-agent.service'].status | default('not-found') != 'not-found'
-        - user_info.ansible_facts.getent_passwd.axonops is defined
-        - "'cassandra' not in (group_info.ansible_facts.getent_group | dict2items | selectattr('value.2', 'search', user_info.ansible_facts.getent_passwd.axonops.1) | map(attribute='key') | list)"
-
-
-    - name: AxonOps user
-      ansible.builtin.user:
-        name: axonops
-        groups: cassandra
-        shell: /bin/bash
-        home: /home/axonops
-
-    - name: Add axonops to cassandra
-      ansible.builtin.user:
-        name: cassandra
-        groups: axonops
-        append: true
-
-    - name: Start axon-agent
-      ansible.builtin.systemd:
-        name: axon-agent
-        state: started
-      when:
-        - ansible_facts.services['axon-agent.service'] is defined
-        - ansible_facts.services['axon-agent.service'].status | default('not-found') != 'not-found'
 
 - name: Create main directories
   ansible.builtin.file:
@@ -191,7 +212,10 @@
 - name: Copy over keystores
   tags: ssl
   when:
-    - (cassandra_require_endpoint_verification is defined and cassandra_require_endpoint_verification | bool) or (cassandra_ssl_internode_encryption != 'none')
+    - >-
+      (cassandra_require_endpoint_verification | default(false) | bool) or
+      (cassandra_ssl_internode_encryption != 'none') or
+      (cassandra_ssl_client_encryption_enabled | bool)
     - cassandra_ssl_files is defined and cassandra_ssl_files | length > 0
   block:
     - name: Ensure Cassandra SSL directories exist
@@ -339,6 +363,9 @@
         owner: cassandra
         group: cassandra
         mode: "0640"
+      # The file holds the password: keep it out of --diff and verbose output.
+      no_log: true
+      diff: false
 
     - name: JMX Access config
       when:

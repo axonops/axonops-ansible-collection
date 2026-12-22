@@ -1,4 +1,6 @@
 preflight_check_memory: true
+# Warn below this amount. A server with 8 GB reports a little less, because the kernel reserves some.
+preflight_min_memory_mb: 7500
 preflight_check_ntp: true
 preflight_check_os: true
 preflight_check_cassandra_data_directory: true
