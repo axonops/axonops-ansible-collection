@@ -183,8 +183,8 @@ Each OS family needs one more workaround:
 
 | Role | Online source | Offline approach |
 |------|---------------|------------------|
-| `cassandra` | `downloads.apache.org`, cqlai from GitHub, cqlsh virtualenv from PyPI | The tarball is copied to the host and `cassandra_download_url` points at it. `cassandra_cqlai_binary` points at the cqlai package in the bundle. `cassandra_cqlsh_venv_enabled: false` |
-| `opensearch` | `artifacts.opensearch.org`, tlstool from Maven Central | `opensearch_download_url: file://...` and `opensearch_tlstool_local_archive` |
+| `cassandra` | `downloads.apache.org`, cqlai from GitHub, cqlsh virtualenv from PyPI | The tarball and its `.sha512` are copied to the host and `cassandra_download_url: file://...` points at the tarball. `cassandra_cqlai_binary` points at the cqlai package in the bundle. `cassandra_cqlsh_venv_enabled: false` |
+| `opensearch` | `artifacts.opensearch.org`, tlstool from Maven Central | The tarball and its `.sha512` are copied to the host. `opensearch_download_url: file://...` and `opensearch_tlstool_local_archive` |
 | `java` | OS repositories, or Zulu from Azul | The role always adds Azul's online repository on EL10, on Debian 13+ and on Ubuntu, so there the playbook skips it and installs the bundled Zulu 17 package. Debian 13 has no OpenJDK 17. EL8/9 and Debian 12 use the distro OpenJDK 17 through the role |
 | `openldap` | OS repositories (+ `epel-release` on RHEL) | `openldap_install_epel: false`. EPEL must already be configured on RHEL |
 
@@ -201,7 +201,9 @@ bundle/
 │   ├── dists/axonops-apt/                      InRelease, Release, Release.gpg, main/binary-{amd64,all}/Packages
 │   └── pool/axonops-apt/                       axon-server_2.1.0_amd64_<hash>.deb, ...
 ├── apache-cassandra-5.0.9-bin.tar.gz
+├── apache-cassandra-5.0.9-bin.tar.gz.sha512     the roles check the tarballs against these
 ├── opensearch-3.8.0-linux-x64.tar.gz
+├── opensearch-3.8.0-linux-x64.tar.gz.sha512
 ├── search-guard-tlstool-1.5.tar.gz
 ├── zulu17.<build>-ca-jre17.<version>-linux.x86_64.rpm   --os el (skip with --no-zulu)
 └── zulu17.<build>-ca-jre17.<version>-linux_amd64.deb    --os debian (skip with --no-zulu)

@@ -24,6 +24,7 @@ The `opensearch` role installs and configures OpenSearch on target nodes. It ser
 |----------|---------|-------------|
 | `opensearch_version` | `3.9.0` | OpenSearch version to install |
 | `opensearch_download_url` | `https://artifacts.opensearch.org/releases/bundle/opensearch` | Base URL for the OpenSearch tar.gz download |
+| `opensearch_checksum` | `""` | Tarball checksum in `algorithm:value` form (`sha512:...`). When empty, the SHA-512 is read from the `.sha512` file next to the tarball. A mismatch fails the role before anything is extracted. The value differs between `x64` and `arm64` |
 | `opensearch_arch` | derived from `ansible_architecture` | Bundle architecture: `x64` on x86_64 hosts, `arm64` on aarch64. Override only to force a specific bundle. |
 | `opensearch_install_root` | `/usr/share/opensearch` | Directory where OpenSearch is extracted |
 | `opensearch_conf_dir` | `{{ opensearch_install_root }}/config` | Configuration directory |

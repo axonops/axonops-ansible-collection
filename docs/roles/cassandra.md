@@ -67,6 +67,7 @@ complete playbook including AxonOps agent.
 | `cassandra_install_root` | `/opt` | Install root for the tar format |
 | `cassandra_download_url` | Apache mirror URL for `cassandra_version` | Tarball URL (tar format) |
 | `cassandra_archive_url` | `archive.apache.org` URL for `cassandra_version` | Fallback URL used when the primary download fails (any error) |
+| `cassandra_checksum` | `""` | Tarball checksum in `algorithm:value` form (`sha512:...`). When empty, the SHA-512 is read from the `.sha512` file next to the tarball that is downloaded. A mismatch fails the role before anything is extracted |
 | `cassandra_cqlsh_venv_enabled` | `true` | Install `cqlsh` into a Python venv and expose it through a wrapper |
 | `cassandra_cqlsh_venv_path` | `/opt/cassandra-cqlsh-venv` | cqlsh venv location |
 | `cassandra_cqlsh_wrapper_path` | `/usr/local/bin/cqlsh` | cqlsh wrapper script path |

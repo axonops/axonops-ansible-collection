@@ -7,6 +7,11 @@
 
 opensearch_version: "3.9.0"
 opensearch_download_url: "https://artifacts.opensearch.org/releases/bundle/opensearch"
+# Checksum of the tarball in algorithm:value form, e.g. sha512:a70e52a9...
+# When empty, the SHA-512 is read from the .sha512 file next to the tarball.
+# Set it when the mirror in opensearch_download_url has no .sha512 files. The
+# checksum is per architecture, so set it per host group if opensearch_arch differs.
+opensearch_checksum: ""
 
 # Architecture of the OpenSearch bundle to download. Derived from the host's
 # ansible_architecture; override only to force a specific bundle.

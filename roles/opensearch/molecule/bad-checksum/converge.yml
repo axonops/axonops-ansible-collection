@@ -1,0 +1,34 @@
+---
+# Negative test: a wrong opensearch_checksum must fail the role before the
+# archive is extracted.
+- name: Converge
+  hosts: all
+  vars:
+    opensearch_version: "3.9.0"
+    opensearch_cluster_name: molecule-test
+    opensearch_cluster_type: single-node
+    opensearch_heap_size: "512m"
+    opensearch_security_enabled: false
+    opensearch_populate_etc_hosts: false
+    opensearch_start_on_boot: false
+    opensearch_start_on_install: false
+    opensearch_checksum: "sha512:{{ '0' * 128 }}"
+  tasks:
+    - name: Install OpenSearch with a wrong checksum
+      block:
+        - name: Include the role
+          ansible.builtin.include_role:
+            name: opensearch
+        - name: Fail if the install passed
+          ansible.builtin.fail:
+            msg: "OpenSearch was installed with a wrong checksum"
+      rescue:
+        - name: Record the failure message
+          ansible.builtin.set_fact:
+            bad_checksum_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: Assert the checksum mismatch failed the install
+      ansible.builtin.assert:
+        that:
+          - bad_checksum_msg is defined
+          - "'did not match' in bad_checksum_msg"

@@ -278,16 +278,17 @@ log "$cassandra_tar"
 cassandra_base=$APACHE_DOWNLOADS
 # downloads.apache.org only keeps current releases; older ones move to the archive.
 curl -fsI "$cassandra_base/$cassandra_version/$cassandra_tar" >/dev/null || cassandra_base=$APACHE_ARCHIVE
-fetch "$cassandra_base/$cassandra_version/$cassandra_tar.sha256" "$tmp/cassandra.sha256"
-fetch_verified "$cassandra_base/$cassandra_version/$cassandra_tar" "$output/$cassandra_tar" 256 \
-  "$(awk '{print $1; exit}' "$tmp/cassandra.sha256")"
+# The .sha512 files go into the bundle: the roles check the tarballs against them.
+fetch "$cassandra_base/$cassandra_version/$cassandra_tar.sha512" "$output/$cassandra_tar.sha512"
+fetch_verified "$cassandra_base/$cassandra_version/$cassandra_tar" "$output/$cassandra_tar" 512 \
+  "$(awk '{print $1; exit}' "$output/$cassandra_tar.sha512")"
 
 # --- OpenSearch -------------------------------------------------------------
 opensearch_tar=opensearch-$opensearch_version-linux-x64.tar.gz
 log "$opensearch_tar"
-fetch "$OPENSEARCH_DOWNLOADS/$opensearch_version/$opensearch_tar.sha512" "$tmp/opensearch.sha512"
+fetch "$OPENSEARCH_DOWNLOADS/$opensearch_version/$opensearch_tar.sha512" "$output/$opensearch_tar.sha512"
 fetch_verified "$OPENSEARCH_DOWNLOADS/$opensearch_version/$opensearch_tar" "$output/$opensearch_tar" 512 \
-  "$(awk '{print $1; exit}' "$tmp/opensearch.sha512")"
+  "$(awk '{print $1; exit}' "$output/$opensearch_tar.sha512")"
 
 # --- OpenSearch TLS tool ----------------------------------------------------
 log "search-guard-tlstool-1.5.tar.gz"

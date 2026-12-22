@@ -21,6 +21,7 @@ The `opensearch` role installs and configures OpenSearch on target nodes. It ser
 | `opensearch_cluster_name` | `opensearch` | Cluster name |
 | `opensearch_cluster_type` | `multi-node` | `single-node` or `multi-node` |
 | `opensearch_download_url` | `https://artifacts.opensearch.org/releases/bundle/opensearch` | Base URL for the OpenSearch tar.gz download |
+| `opensearch_checksum` | `""` | Tarball checksum in `algorithm:value` form (`sha512:...`). When empty, the SHA-512 is read from the `.sha512` file next to the tarball. A mismatch fails the role before anything is extracted. The value differs between `x64` and `arm64` |
 | `opensearch_install_root` | `/usr/share/opensearch` | Installation directory |
 | `opensearch_conf_dir` | `{{ opensearch_install_root }}/config` | Configuration directory |
 | `opensearch_user` | `opensearch` | System user |
