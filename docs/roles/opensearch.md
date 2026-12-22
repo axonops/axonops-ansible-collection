@@ -109,6 +109,7 @@ the distribution defaults. No directory is created in that case.
 | `opensearch_tlstool_url` | Maven Central `search-guard-tlstool-1.5.tar.gz` | Download URL for `searchguard-tlstool` (override for an internal mirror) |
 | `opensearch_tlstool_checksum` | `sha256:97efc3cb…` | Checksum of the tlstool archive; truncated downloads fail and are retried |
 | `opensearch_tlstool_local_archive` | `""` | Pre-downloaded tlstool archive on the control node; skips the download, still checksum-verified |
+| `opensearch_tlstool_java_home` | `""` | Java 11+ on the control node for the tlstool (`JAVA_HOME`); empty uses `java` from `PATH` |
 
 ### TLS Custom Mode (`opensearch_tls_mode: custom`)
 
