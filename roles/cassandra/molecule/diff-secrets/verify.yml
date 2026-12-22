@@ -1,0 +1,50 @@
+---
+# Check that the secrets hidden from the --diff output were really used.
+# The tasks that read the secrets use no_log, so that verify does not print them.
+- name: Verify that the TLS secrets were written
+  hosts: all
+  gather_facts: false
+  vars:
+    verify_pem_file: /opt/ssl/molecule-node.pem
+    verify_yaml_file: "/opt/apache-cassandra-{{ cassandra_version }}/conf/cassandra.yaml"
+  tasks:
+    - name: Stat the copied key file and cassandra.yaml
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ verify_pem_file }}"
+        - "{{ verify_yaml_file }}"
+      register: verify_stat
+
+    - name: Both files are owned by cassandra and not world-readable
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.pw_name == 'cassandra'
+          - item.stat.gr_name == 'cassandra'
+          - item.stat.mode == '0640'
+      loop: "{{ verify_stat.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Read the copied key file
+      ansible.builtin.slurp:
+        src: "{{ verify_pem_file }}"
+      register: verify_pem
+      no_log: true
+
+    - name: Read cassandra.yaml
+      ansible.builtin.slurp:
+        src: "{{ verify_yaml_file }}"
+      register: verify_yaml
+      no_log: true
+
+    - name: The copied key file holds the fake private key
+      ansible.builtin.assert:
+        that: "'molecule-pem-key-marker' in (verify_pem.content | b64decode)"
+      no_log: true
+
+    - name: The rendered cassandra.yaml holds the keystore password
+      ansible.builtin.assert:
+        that: "'keystore_password: molecule-keystore-secret' in (verify_yaml.content | b64decode)"
+      no_log: true
