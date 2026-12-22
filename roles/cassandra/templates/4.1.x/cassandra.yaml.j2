@@ -1491,6 +1491,7 @@ server_encryption_options:
 {% if cassandra_ssl_internode_ssl_context_factory | default('') == 'pem' %}
   ssl_context_factory:
     class_name: org.apache.cassandra.security.PEMBasedSslContextFactory
+{% if cassandra_ssl_internode_pem_private_key | default('', true) != '' %}
     parameters:
       private_key: |
 {{ cassandra_ssl_internode_pem_private_key | indent(8, first=True) }}
@@ -1507,6 +1508,15 @@ server_encryption_options:
 {% if cassandra_ssl_internode_pem_outbound_private_key_password | default('') != '' %}
       outbound_private_key_password: {{ cassandra_ssl_internode_pem_outbound_private_key_password }}
 {% endif %}
+{% endif %}
+{% else %}
+  # PEM files. Cassandra takes a key for encrypted when it has a password, so the password
+  # is only written when it is set.
+  keystore: {{ cassandra_ssl_internode_keystore_file }}
+{% if cassandra_ssl_internode_pem_private_key_password | default('', true) != '' %}
+  keystore_password: {{ cassandra_ssl_internode_pem_private_key_password | to_json }}
+{% endif %}
+  truststore: {{ cassandra_ssl_truststore_file }}
 {% endif %}
 {% else %}
   # Set to a valid keystore if internode_encryption is dc, rack or all
@@ -1568,6 +1578,7 @@ client_encryption_options:
 {% if cassandra_ssl_client_ssl_context_factory | default('') == 'pem' %}
   ssl_context_factory:
     class_name: org.apache.cassandra.security.PEMBasedSslContextFactory
+{% if cassandra_ssl_client_pem_private_key | default('', true) != '' %}
     parameters:
       private_key: |
 {{ cassandra_ssl_client_pem_private_key | indent(8, first=True) }}
@@ -1575,6 +1586,15 @@ client_encryption_options:
 {{ cassandra_ssl_client_pem_trusted_certificates | indent(8, first=True) }}
 {% if cassandra_ssl_client_pem_private_key_password | default('') != '' %}
       private_key_password: {{ cassandra_ssl_client_pem_private_key_password }}
+{% endif %}
+{% else %}
+  keystore: {{ cassandra_ssl_client_keystore_file }}
+{% if cassandra_ssl_client_pem_private_key_password | default('', true) != '' %}
+  keystore_password: {{ cassandra_ssl_client_pem_private_key_password | to_json }}
+{% endif %}
+{% if cassandra_ssl_client_truststore_file | default('', true) != '' %}
+  truststore: {{ cassandra_ssl_client_truststore_file }}
+{% endif %}
 {% endif %}
 {% else %}
   # Set keystore and keystore_password to valid keystores if enabled is true
@@ -1589,6 +1609,9 @@ client_encryption_options:
   # store_type: JKS
   protocol: {{ cassandra_ssl_client_encryption_protocol }}
   store_type: JKS
+{% endif %}
+{% if cassandra_ssl_client_ssl_context_factory | default('') == 'pem' and cassandra_ssl_client_encryption_protocol | default('TLS', true) != 'TLS' %}
+  protocol: {{ cassandra_ssl_client_encryption_protocol }}
 {% endif %}
   # Verify client certificates
   require_client_auth: {{ cassandra_ssl_client_require_client_auth | default("false") }}
