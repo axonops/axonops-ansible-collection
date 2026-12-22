@@ -16,5 +16,10 @@ platforms:
     pre_build_image: true
 provisioner:
   name: ansible
+  inventory:
+    group_vars:
+      all:
+        # Tests never call the real version service.
+        axonops_version_check_enabled: false
   playbooks:
     converge: converge.yml
