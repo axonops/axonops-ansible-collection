@@ -113,6 +113,31 @@ environments without a PyPI mirror.
 > on all targets, plus `python3-venv` on Debian/Ubuntu, because `ansible.builtin.pip` needs
 > setuptools on the target.
 
+## jemalloc
+
+On a new host the role builds jemalloc from the pinned GitHub release (5.4.0)
+into `/opt/jemalloc/<version>` and sets `CASSANDRA_LIBJEMALLOC` in
+`cassandra-env.sh` to `/opt/jemalloc/<version>/lib/libjemalloc.so.2`.
+`bin/cassandra` preloads that library. The OS packages are behind (about 5.2.1
+to 5.3.0), and upstream publishes source tarballs only.
+
+The build checks the tarball against `cassandra_jemalloc_checksum`, installs
+`gcc`, `make` and `bzip2` (plus `libc6-dev` on Debian and Ubuntu, `tar` on the
+RedHat family), and removes again the packages it added. A host that already
+has the library of the pinned version is not touched.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `cassandra_jemalloc_source` | not set | `github` or `os`. Not set: `os` where Cassandra is already installed, `github` on a new host |
+| `cassandra_jemalloc_version` | `5.4.0` | Release to build. Change it together with `cassandra_jemalloc_checksum` |
+| `cassandra_jemalloc_checksum` | sha256 of the 5.4.0 tarball | `sha256:<64 hex digits>` |
+| `cassandra_jemalloc_url` | the GitHub release asset | Point at an internal mirror or a `file://` path for air-gapped hosts |
+
+Set `cassandra_jemalloc_source: os` to use `libjemalloc2` (Debian and Ubuntu)
+or `jemalloc` from EPEL (RedHat family) as before. See
+[jemalloc](../../docs/roles/cassandra.md#jemalloc) for the full behaviour,
+offline use and how to remove older builds.
+
 ## TLS
 
 ### JKS (default)
@@ -191,6 +216,28 @@ See `defaults/main.yml` for the full list of PEM variables (`cassandra_ssl_inter
 ## Upgrade Notes
 
 For a rolling version upgrade without an outage, see [Upgrading Existing Deployments](../../docs/upgrading.md).
+
+### 0.9.0: jemalloc built from GitHub on new hosts
+
+New hosts get jemalloc built from the GitHub release in `/opt/jemalloc`.
+Hosts where Cassandra is already installed keep the OS package unless
+`cassandra_jemalloc_source` is set, so upgrading the collection does not
+change `cassandra-env.sh` or restart Cassandra.
+
+Setting `cassandra_jemalloc_source: github` on a running cluster changes
+`CASSANDRA_LIBJEMALLOC` and notifies `Restart Cassandra` on every host in the
+play. Run that change with `serial: 1`. The handler does not wait for the
+node to rejoin the ring, so check `nodetool status` between nodes or follow
+[Upgrading Existing Deployments](../../docs/upgrading.md):
+
+```yaml
+- hosts: cassandra
+  serial: 1
+  roles:
+    - role: axonops.axonops.cassandra
+      vars:
+        cassandra_jemalloc_source: github
+```
 
 ### 0.6.0 — `cassandra_data_directory` default changed (breaking)
 

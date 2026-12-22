@@ -185,6 +185,111 @@ The role also sets Cassandra's sysctl tunables in `/etc/sysctl.d/99-cassandra.co
 Read-ahead is **not** configured by this role. If you tune it, note that
 `blockdev --setra` takes 512-byte sectors, so an 8 KiB read-ahead is `16` sectors.
 
+### jemalloc
+
+Cassandra runs with jemalloc as its memory allocator when the library is
+preloaded. On a new host the role builds jemalloc from the pinned GitHub
+release (5.4.0) into `/opt/jemalloc/<version>`. The OS packages are behind
+(about 5.2.1 to 5.3.0), and upstream publishes source tarballs only, so the
+role compiles it on the node.
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `cassandra_jemalloc_enabled` | bool | `true` | Install jemalloc and point Cassandra at it. Set `false` to skip all jemalloc tasks |
+| `cassandra_jemalloc_source` | string | not set | `github` builds the pinned release, `os` installs the OS package. When not set, the role uses `os` on a host where Cassandra is already installed and `github` on a new host (see below) |
+| `cassandra_jemalloc_version` | string | `5.4.0` | jemalloc release to build. Must look like `5.4.0`, because it becomes part of the install path |
+| `cassandra_jemalloc_checksum` | string | `sha256:200776fac271093e7c2f21edd6d62657ecd2be578d9328633f2a86bfa6ef4f1d` (the 5.4.0 tarball) | Checksum the download must match, as `sha256:<64 hex digits>` |
+| `cassandra_jemalloc_url` | string | `https://github.com/jemalloc/jemalloc/releases/download/{{ cassandra_jemalloc_version }}/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2` | Where the tarball is downloaded from. Can be an internal mirror or a `file://` path on the node |
+| `cassandra_libjemalloc_path` | string | not set | Library written to `CASSANDRA_LIBJEMALLOC` in `cassandra-env.sh`. The role sets it. A value set in the inventory wins, and then nothing is downloaded or built |
+
+**Source when `cassandra_jemalloc_source` is not set.** The role decides
+before it installs anything, and prints one line with the source and the
+reason:
+
+- `/opt/jemalloc` exists (an earlier GitHub build by this role): `github`.
+- Cassandra is already installed (the `{{ cassandra_install_root }}/cassandra`
+  link or the `apache-cassandra-<version>` folder of a tar install, or the
+  `cassandra` package): `os`.
+- Otherwise: `github`.
+
+Existing hosts keep the OS package so that an upgrade of the collection does
+not change `CASSANDRA_LIBJEMALLOC` and restart every node. A first run that
+fails after Cassandra was unpacked also counts as an existing install on the
+next run. Set `cassandra_jemalloc_source` in the inventory to pin the choice.
+
+**How the GitHub build works.** When
+`/opt/jemalloc/<version>/lib/libjemalloc.so.2` exists, the role skips the
+build: no download and no package changes. Otherwise it:
+
+1. Downloads the tarball into a temp folder and checks
+   `cassandra_jemalloc_checksum`. A failed download or a wrong checksum stops
+   the play with a message naming `cassandra_jemalloc_version`,
+   `cassandra_jemalloc_checksum` and `cassandra_jemalloc_url`.
+2. Installs the build packages: `gcc`, `make`, `bzip2` and `libc6-dev` on
+   Debian and Ubuntu; `gcc`, `make`, `bzip2` and `tar` on the RedHat family.
+3. Runs `./configure --prefix=/opt/jemalloc/<version>`, `make` and
+   `make install`.
+4. Removes the packages that step 2 added, and only those. A package that was
+   installed before stays. Installing the compiler can upgrade a library it
+   depends on (for example glibc to match glibc-devel); that upgrade is not
+   undone.
+5. Removes the temp folder.
+
+The files under `/opt/jemalloc` are owned by root and none is world-writable.
+The GitHub build does not install EPEL, `libjemalloc2` or `jemalloc`, and
+does not remove them if they are there.
+
+**Switch to the OS package.** Set `cassandra_jemalloc_source: os`. The role
+installs `libjemalloc2` on Debian and Ubuntu, or `epel-release` (not on Amazon
+Linux) and `jemalloc` on the RedHat family, and finds the library under
+`/usr/lib` or `/usr/lib64`.
+
+**Change the version.** Set `cassandra_jemalloc_version` and the matching
+`cassandra_jemalloc_checksum` together. The checksum is listed with the
+tarball on the [jemalloc releases page](https://github.com/jemalloc/jemalloc/releases).
+Older releases show no digest there; for those, download the tarball and run
+`sha256sum` on it. The role asserts the format of both before it downloads
+anything.
+
+```yaml
+cassandra_jemalloc_version: "5.3.1"
+cassandra_jemalloc_checksum: "sha256:3826bc80232f22ed5c4662f3034f799ca316e819103bdc7bb99018a421706f92"
+```
+
+**Mirror or offline use.** Copy `jemalloc-<version>.tar.bz2` to an internal
+web server, or to the node, and point `cassandra_jemalloc_url` at it. The
+build packages must still come from an OS repository mirror. Without a
+compiler on the mirror, use `cassandra_jemalloc_source: os`.
+
+```yaml
+cassandra_jemalloc_url: "https://mirror.example.com/jemalloc/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2"
+# or a file already on the node
+cassandra_jemalloc_url: "file:///srv/bundle/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2"
+```
+
+**How Cassandra loads it.** The role writes
+`CASSANDRA_LIBJEMALLOC="<path>"` to `cassandra-env.sh`. `bin/cassandra`
+sources that file, then sets `LD_PRELOAD` to the path and passes
+`-Dcassandra.libjemalloc=<path>` to the JVM. To check a running node:
+
+```bash
+grep jemalloc /proc/$(pgrep -f CassandraDaemon)/maps
+```
+
+**Restarts.** A change of the library path (a new version, or a switch
+between `os` and `github`) changes `cassandra-env.sh`, which notifies the
+`Restart Cassandra` handler. On a running cluster, run such a change with
+`serial: 1`.
+
+**Older builds.** The role never removes an earlier
+`/opt/jemalloc/<version>` folder, because a running Cassandra may still have
+it loaded. Remove one by hand once no Cassandra process maps it:
+
+```bash
+grep -l /opt/jemalloc/5.3.1/ /proc/[0-9]*/maps 2>/dev/null   # no output: not in use
+rm -rf /opt/jemalloc/5.3.1
+```
+
 ### JVM
 
 | Variable | Default | Description |
@@ -643,6 +748,7 @@ cassandra_jmx_access: |
 - `sysctl`: sysctl settings only
 - `swap`: Disable swap only
 - `thp`: Disable Transparent Huge Pages only
+- `jemalloc`: jemalloc install only (source check, GitHub build or OS package)
 
 Validation, install and data-directory guard tasks are tagged `always` and run even when you select a tag.
 

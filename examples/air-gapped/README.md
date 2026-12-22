@@ -183,7 +183,7 @@ Each OS family needs one more workaround:
 
 | Role | Online source | Offline approach |
 |------|---------------|------------------|
-| `cassandra` | `downloads.apache.org`, cqlai from GitHub, cqlsh virtualenv from PyPI | The tarball is copied to the host and `cassandra_download_url` points at it. `cassandra_cqlai_binary` points at the cqlai package in the bundle. `cassandra_cqlsh_venv_enabled: false` |
+| `cassandra` | `downloads.apache.org`, cqlai and jemalloc from GitHub, cqlsh virtualenv from PyPI | The tarball is copied to the host and `cassandra_download_url` points at it. `cassandra_cqlai_binary` points at the cqlai package in the bundle. `cassandra_cqlsh_venv_enabled: false`. `cassandra_jemalloc_source: os` installs jemalloc from the OS mirror (EPEL on RHEL) |
 | `opensearch` | `artifacts.opensearch.org`, tlstool from Maven Central | `opensearch_download_url: file://...` and `opensearch_tlstool_local_archive` |
 | `java` | OS repositories, or Zulu from Azul | The role always adds Azul's online repository on EL10, on Debian 13+ and on Ubuntu, so there the playbook skips it and installs the bundled Zulu 17 package. Debian 13 has no OpenJDK 17. EL8/9 and Debian 12 use the distro OpenJDK 17 through the role |
 | `openldap` | OS repositories (+ `epel-release` on RHEL) | `openldap_install_epel: false`. EPEL must already be configured on RHEL |
