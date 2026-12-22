@@ -1,7 +1,7 @@
 [Back to the course](../README.md) | Previous: [7. Store secrets](../07-store-secrets/) | Next: [9. Connect the agents](../09-connect-the-agents/)
 
 > [!NOTE]
-> On the course for an existing cluster, install the AxonOps server on a new machine, never on a Cassandra server, and go back to the [course page](../existing-cluster/self-hosted.md) at the end of this lesson. Add only the `axonops_server` group to the inventory: the Cassandra servers come in a later lesson. Port 1888 is used by the connect lesson of that course.
+> On the course for an existing cluster, install the AxonOps server on a new machine, never on a Cassandra server, and go back to the [course page](../existing-cluster/self-hosted.md) at the end of this lesson. Add only the `axonops_server` group to the inventory, above the `cassandra` group from lesson 2. The three Cassandra servers in this lesson's [`inventory/hosts.yml`](inventory/hosts.yml) are examples for the new-cluster course: the real ones come in the next lesson of that course, Get to know the cluster. Port 1888 is used by the connect lesson of that course.
 
 # 8. AxonOps server
 
