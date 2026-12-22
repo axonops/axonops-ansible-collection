@@ -111,6 +111,7 @@
         _target: >-
           {{ _pin if _pin | length > 0 else
              (_newest if (_newest | split('-') | first) is version(_installed | split('-') | first, '>') else _installed) }}
+        _change: "{{ (_target | split('-') | first) is version(_installed | split('-') | first, '>') }}"
 
     - name: Start the plan
       ansible.builtin.set_fact:
@@ -119,8 +120,8 @@
     - name: Plan each agent
       ansible.builtin.set_fact:
         _upgrade_agents_plan: >-
-          {{ _upgrade_agents_plan + [{'name': _name, 'installed': _installed, 'target': _target,
-                                      'change': (_target | split('-') | first) is version(_installed | split('-') | first, '>')}] }}
+          {{ _upgrade_agents_plan + [{'name': _name, 'installed': _installed,
+                                      'target': _target if _change | bool else _installed, 'change': _change | bool}] }}
       loop: "{{ _repository.results }}"
       loop_control:
         label: "{{ item.item.name }}"
@@ -135,6 +136,23 @@
       vars:
         _agent: "{{ _upgrade_agents_plan[0] }}"
         _java: "{{ _upgrade_agents_plan[-1] }}"
+
+    # The role gets the planned versions as include parameters, which a version passed with -e
+    # overrides. An empty one there would install nothing, so it is refused before any change.
+    # The task vars hold the plan; a value from -e takes their place.
+    - name: Check that the agent role gets the planned versions
+      ansible.builtin.assert:
+        that:
+          - (axon_agent_version | string | split('-') | first) == (_upgrade_agents_plan[0].target | split('-') | first)
+          - _upgrade_agents_plan | length < 2
+            or (axon_java_agent_version | string | split('-') | first) == (_upgrade_agents_plan[1].target | split('-') | first)
+        fail_msg: >-
+          An empty axon_agent_version or axon_java_agent_version passed with -e is not supported:
+          leave it out for the newest version. Nothing was changed.
+        quiet: true
+      vars:
+        axon_agent_version: "{{ _upgrade_agents_plan[0].target }}"
+        axon_java_agent_version: "{{ _upgrade_agents_plan[-1].target }}"
 
     # A wrong service name would only show after the drain, so it is checked here, before any
     # node changes.

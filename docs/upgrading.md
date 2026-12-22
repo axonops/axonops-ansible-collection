@@ -366,6 +366,7 @@ A second run after a successful one changes nothing.
 | `<package> was not found in the AxonOps repository on <node>. Nothing was changed.` | The version is not pinned and the AxonOps package source on the node has no version of the package |
 | `upgrade_agents does not support offline installs.` | `has_internet_access` is `false` or `axon_java_agent_force_offline_install` is `true` |
 | `Set axon_agent_customer_name and axon_java_agent` | One of the two is not set |
+| `An empty axon_agent_version or axon_java_agent_version passed with -e is not supported` | An empty version was passed with `-e`. Leave the variable out for the newest version |
 | `Not every node is up and normal, so this node was not restarted` | A node in the cluster is down, leaving, joining or moving. Nothing changes on the node |
 | `nodetool status failed on <node>` | Cassandra does not run, or `cassandra_nodetool`, `cassandra_jmx_user` or `cassandra_jmx_password` is wrong |
 | `Cassandra on <node> did not listen on client port <port> within <seconds> seconds.` | Cassandra was restarted but does not accept client connections. Read `system.log` on the node |

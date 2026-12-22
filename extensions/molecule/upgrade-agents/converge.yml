@@ -37,14 +37,23 @@
         executable: python3
       changed_when: false
 
+    # Only the files of the axon-agent package may change, not the Java agent in /usr/share/axonops.
+    - name: List the files of axon-agent
+      ansible.builtin.shell:
+        cmd: dpkg-query -L axon-agent 2>/dev/null || rpm -ql axon-agent
+      register: agent_files
+      changed_when: false
+
+    # With merged /usr, the package may name /lib where the snapshot sees /usr/lib.
     - name: Write the list of allowed changes
       ansible.builtin.copy:
         dest: /root/allowed-converge.json
         mode: "0600"
         content: >-
           {{ {'packages': ['axon-agent'],
-              'files': ['/usr/lib/systemd/system/axon-agent.service', '/etc/axonops/*.dpkg-*', '/etc/axonops/*.rpmnew',
-                        '/var/lib/axonops/*', '/var/log/axonops/*']} | to_json }}
+              'files': agent_files.stdout_lines + agent_files.stdout_lines | select('match', '/lib/') | map('regex_replace', '^', '/usr') | list
+                       + ['/usr/lib/systemd/system/axon-agent.service', '/etc/axonops/*.dpkg-*', '/etc/axonops/*.rpmnew',
+                          '/var/lib/axonops/*', '/var/log/axonops/*']} | to_json }}
 
     - name: Check that only axon-agent changed
       ansible.builtin.script:
