@@ -156,6 +156,7 @@ axonops_shell_check:
   timeout: 1m
   script: |-
     # Checks only when the certificate expires, not whether it is trusted.
+    # Use it only on clusters with client TLS: without TLS it warns on every node.
     EXIT_OK=0
     EXIT_WARNING=1
     EXIT_CRITICAL=2
