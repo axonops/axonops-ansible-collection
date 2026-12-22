@@ -156,6 +156,19 @@
   when: ansible_os_family == "RedHat"
   tags: always
 
+# After the validation above, so a bad configuration fails without a request,
+# and before any download or package change.
+- name: Check cassandra_version against the latest Apache release
+  ansible.builtin.include_role:
+    name: axonops.axonops.version_check
+    tasks_from: apache
+    apply:
+      tags: [always]
+  vars:
+    version_check_component: cassandra
+    version_check_pinned: "{{ cassandra_version }}"
+  tags: [version_check]
+
 - name: Data directory migration safety check
   ansible.builtin.import_tasks: check-data-dir.yml
 
