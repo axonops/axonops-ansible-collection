@@ -32,7 +32,7 @@ Set these in inventory or play variables, so every role that runs the check sees
 axonops_version_check_enabled: false
 ```
 
-No request is made and no hint or message is printed. The `agent`, `server` and `dash` roles also tag the check `version_check`, so `--skip-tags version_check` skips it for one run.
+No request is made and the `agent`, `server` and `dash` roles print nothing. The report playbook prints one line, `The latest version check is turned off (axonops_version_check_enabled is false).`, and no package lines. The roles also tag the check `version_check`, so `--skip-tags version_check` skips it for one run.
 
 ## The request
 

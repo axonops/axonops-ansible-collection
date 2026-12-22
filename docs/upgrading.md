@@ -244,7 +244,7 @@ It prints one line per AxonOps package installed on each host, for example `axon
 
 ### Things to know
 
-- The request runs from the control node by default (`axonops_version_check_host`). It takes at most 5 seconds. A slow or failed request prints `Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.` once, and the play goes on without hints. It never fails then, also with `axonops_version_check_fail_on_outdated: true`.
+- The request runs from the control node by default (`axonops_version_check_host`). The request itself gives up after 5 seconds. A slow or failed request prints `Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.` once, and the play goes on without hints. It never fails then, also with `axonops_version_check_fail_on_outdated: true`.
 - At most one request is made per run, also with `serial: 1`.
 - Only the leading `x.y.z` is compared, part by part as numbers. Development builds, `0.0.0` and `1.0.0`, never get a hint. `1.0.0` is also a real past release of some Java agents, and those get no hint at `1.0.0` either.
 - DSE Java agents, Java agents whose releases stopped at 1.0.x (`axon-cassandra3.0-agent`, `axon-cassandra2.2-agent`, `axon-kafka2-agent`), `axon-reporting` and `cqlai` get no hints.

@@ -76,7 +76,7 @@ The `agent` role installs and configures the AxonOps Agent on Cassandra nodes. T
 
 ## Latest version check
 
-Before the package install, the role compares `axon-agent` with the latest release from the public AxonOps version service, through the [version_check](version_check.md) role. The rules are the same as the "upgrade available" hints in the AxonOps dashboard. The request runs from the control node by default, at most once per run. It takes at most 5 seconds and never stops the install on its own.
+Before the package install, the role compares `axon-agent` with the latest release from the public AxonOps version service, through the [version_check](version_check.md) role. The rules are the same as the "upgrade available" hints in the AxonOps dashboard. The request runs from the control node by default, at most once per run. The request itself gives up after 5 seconds, and the check never stops the install on its own.
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
