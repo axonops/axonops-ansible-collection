@@ -23,14 +23,17 @@ The AxonOps agent supports DSE and Apache Cassandra. Select your version below. 
 axon_java_agent: "axon-cassandra5.0-agent-jdk17"
 ```
 
-If you enabled either TLS or mTLS you'll need to provide the SSL certs path. Please note this role does not copy or create the certs, you'll need to do it yourself.
+`TLS` needs no client certificate. Set `axon_agent_tls_cafile` if axon-server uses a certificate from a private CA. `mTLS` also needs a client certificate in `axon_agent_tls_certfile` and its key in `axon_agent_tls_keyfile`.
+
+The role does not create or copy these files. They must be on the host where the agent runs before the role runs.
 
 ```yaml
 # Possible values: disabled, TLS or mTLS
 axon_agent_tls_mode: "disabled"
+axon_agent_tls_cafile: /path/to/ca.crt
+# mTLS only
 axon_agent_tls_certfile: /path/to/cert.crt
 axon_agent_tls_keyfile: /path/to/cert.key
-axon_agent_tls_cafile: /path/to/ca.crt
 ```
 
 ## Running
