@@ -104,10 +104,12 @@
       ansible.builtin.slurp:
         src: "/opt/apache-cassandra-{{ cassandra_version }}/conf/cassandra.yaml"
       register: verify_yaml
+      no_log: true
 
     - name: Parse cassandra.yaml
       ansible.builtin.set_fact:
         verify_config: "{{ verify_yaml.content | b64decode | from_yaml }}"
+      no_log: true
 
     - name: The server passwords are written exactly
       ansible.builtin.assert:
