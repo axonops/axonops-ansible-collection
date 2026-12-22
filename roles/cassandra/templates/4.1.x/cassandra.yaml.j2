@@ -1498,7 +1498,7 @@ server_encryption_options:
       trusted_certificates: |
 {{ cassandra_ssl_internode_pem_trusted_certificates | indent(8, first=True) }}
 {% if cassandra_ssl_internode_pem_private_key_password | default('') != '' %}
-      private_key_password: {{ cassandra_ssl_internode_pem_private_key_password | to_json }}
+      private_key_password: {{ cassandra_ssl_internode_pem_private_key_password | string | to_json }}
 {% endif %}
 {% if cassandra_ssl_internode_pem_outbound_private_key | default('') != '' %}
       outbound_private_key: |
@@ -1506,7 +1506,7 @@ server_encryption_options:
       outbound_trusted_certificates: |
 {{ cassandra_ssl_internode_pem_outbound_trusted_certificates | indent(8, first=True) }}
 {% if cassandra_ssl_internode_pem_outbound_private_key_password | default('') != '' %}
-      outbound_private_key_password: {{ cassandra_ssl_internode_pem_outbound_private_key_password | to_json }}
+      outbound_private_key_password: {{ cassandra_ssl_internode_pem_outbound_private_key_password | string | to_json }}
 {% endif %}
 {% endif %}
 {% else %}
@@ -1514,7 +1514,7 @@ server_encryption_options:
   # is only written when it is set.
   keystore: {{ cassandra_ssl_internode_keystore_file }}
 {% if cassandra_ssl_internode_pem_private_key_password | default('', true) != '' %}
-  keystore_password: {{ cassandra_ssl_internode_pem_private_key_password | to_json }}
+  keystore_password: {{ cassandra_ssl_internode_pem_private_key_password | string | to_json }}
 {% endif %}
   truststore: {{ cassandra_ssl_truststore_file }}
 {% endif %}
@@ -1585,12 +1585,12 @@ client_encryption_options:
       trusted_certificates: |
 {{ cassandra_ssl_client_pem_trusted_certificates | indent(8, first=True) }}
 {% if cassandra_ssl_client_pem_private_key_password | default('') != '' %}
-      private_key_password: {{ cassandra_ssl_client_pem_private_key_password | to_json }}
+      private_key_password: {{ cassandra_ssl_client_pem_private_key_password | string | to_json }}
 {% endif %}
 {% else %}
   keystore: {{ cassandra_ssl_client_keystore_file }}
 {% if cassandra_ssl_client_pem_private_key_password | default('', true) != '' %}
-  keystore_password: {{ cassandra_ssl_client_pem_private_key_password | to_json }}
+  keystore_password: {{ cassandra_ssl_client_pem_private_key_password | string | to_json }}
 {% endif %}
 {% if cassandra_ssl_client_truststore_file | default('', true) != '' %}
   truststore: {{ cassandra_ssl_client_truststore_file }}

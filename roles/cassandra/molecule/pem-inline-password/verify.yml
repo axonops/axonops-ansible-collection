@@ -117,6 +117,25 @@
         _server: "{{ _yaml.server_encryption_options.ssl_context_factory.parameters }}"
         _client: "{{ _yaml.client_encryption_options.ssl_context_factory.parameters }}"
 
+    # A number in the inventory, such as 123 without quotes, must still be written as a string.
+    - name: A password given as a number is written as a string
+      ansible.builtin.assert:
+        that:
+          - _server.private_key_password is string
+          - _server.private_key_password == '123'
+          - _server.outbound_private_key_password == '123'
+          - _client.private_key_password == '123'
+        fail_msg: >-
+          Read back {{ [_server.private_key_password, _server.outbound_private_key_password,
+          _client.private_key_password] | to_json }} for the number 123.
+      vars:
+        cassandra_ssl_internode_pem_private_key_password: 123
+        cassandra_ssl_internode_pem_outbound_private_key_password: 123
+        cassandra_ssl_client_pem_private_key_password: 123
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options.ssl_context_factory.parameters }}"
+        _client: "{{ _yaml.client_encryption_options.ssl_context_factory.parameters }}"
+
     - name: Empty passwords are left out
       ansible.builtin.assert:
         that:
