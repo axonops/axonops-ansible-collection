@@ -1,0 +1,130 @@
+---
+# Drains and restarts Cassandra on this node, waits until it is back, and checks the Java agent
+# and the groups of the restarted processes. Run tasks/check_ring.yml first: the wait needs
+# _nodes. Needs _cassandra from tasks/read_cassandra.yml, _service, and the variables from
+# vars/nodetool.yml.
+
+# With start_native_transport: false, Cassandra never accepts client connections, so
+# the wait for them is only for nodes that accepted them before the restart.
+- name: Check whether Cassandra accepts client connections
+  ansible.builtin.command:
+    argv: "{{ _nodetool + ['statusbinary'] }}"
+  register: _binary_before
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+# The wait for the client port needs the port from the cassandra.yaml that Cassandra uses.
+- name: Read the cassandra.yaml that Cassandra uses
+  ansible.builtin.slurp:
+    src: "{{ _cassandra.config_real }}/cassandra.yaml"
+  register: _cassandra_yaml
+  when: _cassandra.config_real | default('') | length > 0
+
+- name: Remember the client port
+  ansible.builtin.set_fact:
+    _client_port: >-
+      {{ (((_cassandra_yaml.content | b64decode | from_yaml) if _cassandra_yaml.content is defined else {}) or {})
+         .native_transport_port | default(9042, true) | int }}
+
+- name: Flush writes to disk and stop accepting requests
+  ansible.builtin.command:
+    argv: "{{ _nodetool + ['drain'] }}"
+  changed_when: true
+
+- name: Restart Cassandra
+  ansible.builtin.service:
+    name: "{{ _service }}"
+    state: restarted
+
+- name: Wait until Cassandra accepts client connections
+  ansible.builtin.command:
+    argv: "{{ _nodetool + ['statusbinary'] }}"
+  register: _binary
+  changed_when: false
+  until: _binary.rc == 0 and _binary.stdout | trim == 'running'
+  retries: "{{ (_wait | int / 10) | round(0, 'ceil') | int }}"
+  delay: 10
+  when: not ansible_check_mode and _binary_before.stdout | default('') | trim == 'running'
+
+# The node only counts as up for clients when a socket listens on its client port. LISTEN is
+# state 0A in /proc/net/tcp and /proc/net/tcp6, which show the port in hexadecimal.
+- name: Wait until Cassandra listens on the client port
+  when: not ansible_check_mode and _binary_before.stdout | default('') | trim == 'running'
+  block:
+    - name: Look for a socket that listens on the client port
+      ansible.builtin.command:
+        argv: [grep, -qsE, "^ *[0-9]+: [0-9A-F]+:{{ '%04X' % (_client_port | int) }} [0-9A-F]+:[0-9A-F]+ 0A ", /proc/net/tcp, /proc/net/tcp6]
+      register: _listen
+      changed_when: false
+      until: _listen.rc == 0
+      retries: "{{ (_wait | int / 10) | round(0, 'ceil') | int }}"
+      delay: 10
+  rescue:
+    - name: Stop because Cassandra does not listen on the client port
+      ansible.builtin.fail:
+        msg: "Cassandra on {{ inventory_hostname }} did not listen on client port {{ _client_port }} within {{ _wait }} seconds."
+
+- name: Wait until every node is up
+  ansible.builtin.command:
+    argv: "{{ _nodetool + ['status'] }}"
+  register: _ring
+  changed_when: false
+  until: _ring.rc == 0 and _not_up | length == 0 and _up | length == _nodes | int
+  retries: "{{ (_wait | int / 10) | round(0, 'ceil') | int }}"
+  delay: 10
+  when: not ansible_check_mode
+
+# With axon_agent_cassandra_config_directory set, check that the restarted Cassandra runs
+# the Java agent exactly when cassandra-env.sh loads it, and that the group memberships
+# are active in the running processes.
+- name: Check the Java agent and the groups of the running processes
+  when: not ansible_check_mode and axon_agent_cassandra_config_directory | default('', true) | length > 0
+  vars:
+    # The script finds the folder on the class path; without it, use the configured one.
+    _env_folder: "{{ _cassandra.config_real | default(axon_agent_cassandra_config_directory, true) }}"
+  block:
+    - name: Read the restarted Cassandra process
+      ansible.builtin.include_tasks: read_cassandra.yml
+
+    - name: Count the lines that load the Java agent in the cassandra-env.sh that Cassandra uses
+      ansible.builtin.command:
+        argv: [grep, -cE, '^[^#]*(-javaagent:/usr/share/axonops/|\. /usr/share/axonops/axonops-jvm\.options)', "{{ _env_folder }}/cassandra-env.sh"]
+      register: _agent_line
+      changed_when: false
+      failed_when: _agent_line.rc > 1
+
+    - name: Check that the Java agent is attached exactly when cassandra-env.sh loads it
+      ansible.builtin.assert:
+        that: _cassandra.agents == (1 if _agent_line.stdout | int > 0 else 0)
+        fail_msg: >-
+          Cassandra on {{ inventory_hostname }} (process {{ _cassandra.pid | default('none') }}) runs
+          {{ _cassandra.agents }} AxonOps Java agent(s), but {{ _env_folder }}/cassandra-env.sh
+          {{ 'loads' if _agent_line.stdout | int > 0 else 'does not load' }} the agent.
+        quiet: true
+
+    - name: Check the groups
+      when: _cassandra.agents > 0
+      block:
+        - name: Read the groups of the running axon-agent
+          ansible.builtin.include_tasks: read_agent_groups.yml
+
+        - name: Read the group ids
+          ansible.builtin.getent:
+            database: group
+
+        - name: Check that Cassandra and the AxonOps agent can read each other's files
+          ansible.builtin.assert:
+            that:
+              - _agent_running | bool
+              - "'axonops' in ansible_facts.getent_group"
+              - _cassandra.group in ansible_facts.getent_group
+              - ansible_facts.getent_group.axonops[1] in _cassandra.groups.split()
+              - ansible_facts.getent_group[_cassandra.group][1] in _agent_groups
+            fail_msg: >-
+              On {{ inventory_hostname }}, Cassandra (process {{ _cassandra.pid }}) must have the
+              axonops group and the running axon-agent must have the {{ _cassandra.group }} group.
+              Cassandra has group ids {{ _cassandra.groups }}; axon-agent has
+              {{ (_agent_groups | join(' ')) if _agent_running | bool else 'no process' }}.
+              Run connect_existing_cluster, then restart this node.
+            quiet: true
