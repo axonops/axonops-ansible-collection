@@ -218,6 +218,8 @@ Read-ahead is **not** configured by this role. If you tune it, note that
 | `cassandra_ssl_client_keystore_pass` | `cassandra` | Client keystore password. Any characters. The role quotes the value. |
 | `cassandra_ssl_client_truststore_pass` | not set | Client truststore password, written on 5.0 when `cassandra_ssl_client_truststore_file` is set. When it is not set, the role writes `cassandra`. Any characters. The role quotes the value. |
 
+The role writes these passwords as quoted strings. Quotes or escapes added to the value become part of the password.
+
 ##### Password files (not supported on Cassandra 4.1 / 5.0)
 
 The `keystore_password_file` / `truststore_password_file` keys were added in Apache Cassandra 6.0 and do not exist in 4.1.x or 5.0.x, the only versions this role supports. Emitting them makes `cassandra.yaml` invalid and Cassandra refuses to start.

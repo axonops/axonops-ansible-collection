@@ -75,18 +75,14 @@
             timeout: 60
 
         - name: Connect to the native transport port with a client certificate
-          ansible.builtin.command: >-
-            openssl s_client -connect 127.0.0.1:9042 -cert /tmp/peer.crt -key /tmp/peer.key
-          args:
-            stdin: ""
+          ansible.builtin.shell: >-
+            openssl s_client -connect 127.0.0.1:9042 -cert /tmp/peer.crt -key /tmp/peer.key </dev/null
           register: verify_client_tls
           changed_when: false
 
         - name: Connect to the storage port with a client certificate
-          ansible.builtin.command: >-
-            openssl s_client -connect 127.0.0.1:7000 -cert /tmp/peer.crt -key /tmp/peer.key
-          args:
-            stdin: ""
+          ansible.builtin.shell: >-
+            openssl s_client -connect 127.0.0.1:7000 -cert /tmp/peer.crt -key /tmp/peer.key </dev/null
           register: verify_internode_tls
           changed_when: false
 

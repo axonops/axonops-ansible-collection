@@ -126,7 +126,7 @@ cassandra_ssl_truststore_file: /etc/cassandra/conf/.truststore
 cassandra_ssl_truststore_pass: "{{ vault_truststore_password }}"
 ```
 
-Keystore and truststore passwords may contain any characters. The role quotes them in `cassandra.yaml`.
+Keystore and truststore passwords may contain any characters. The role quotes them in `cassandra.yaml`. Quotes or escapes added to the value become part of the password.
 
 #### Password files (`cassandra_use_password_files`) — not supported
 
