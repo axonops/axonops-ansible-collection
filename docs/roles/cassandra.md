@@ -218,7 +218,7 @@ Read-ahead is **not** configured by this role. If you tune it, note that
 | `cassandra_ssl_client_keystore_pass` | `cassandra` | Client keystore password. Any characters. The role quotes the value. |
 | `cassandra_ssl_client_truststore_pass` | not set | Client truststore password, written on 5.0 when `cassandra_ssl_client_truststore_file` is set. When it is not set, the role writes `cassandra`. Any characters. The role quotes the value. |
 
-The role writes these passwords as quoted strings. Quotes or escapes added to the value become part of the password.
+The role writes these passwords as quoted strings. Quotes or escapes added to the value become part of the password. Quote values that YAML reads as a number or boolean, such as `012345` or `yes`, so they reach the role as written.
 
 ##### Password files (not supported on Cassandra 4.1 / 5.0)
 
