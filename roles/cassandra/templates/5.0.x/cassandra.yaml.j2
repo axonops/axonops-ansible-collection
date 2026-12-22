@@ -1846,7 +1846,7 @@ server_encryption_options:
 {% if cassandra_use_password_files | default(false) | bool and cassandra_ssl_internode_encryption | default('none') != 'none' and cassandra_ssl_keystore_pass | default('') != '' %}
   keystore_password_file: {{ cassandra_ssl_keystore_password_file }}
 {% elif cassandra_ssl_keystore_pass is defined and cassandra_ssl_keystore_pass != '' %}
-  keystore_password: {{ cassandra_ssl_keystore_pass }}
+  keystore_password: {{ cassandra_ssl_keystore_pass | to_json }}
 {% endif %}
   # During internode mTLS authentication, inbound connections (acting as servers) use keystore, keystore_password
   # containing server certificate to create SSLContext and
@@ -1859,7 +1859,7 @@ server_encryption_options:
 {% if cassandra_use_password_files | default(false) | bool and cassandra_ssl_internode_encryption | default('none') != 'none' and cassandra_ssl_truststore_pass | default('') != '' %}
   truststore_password_file: {{ cassandra_ssl_truststore_password_file }}
 {% else %}
-  truststore_password: {{ cassandra_ssl_truststore_pass | default("") }}
+  truststore_password: {{ cassandra_ssl_truststore_pass | default("") | to_json if cassandra_ssl_truststore_pass | default("") != '' else '' }}
 {% endif %}
 {% if cassandra_ssl_internode_store_type is defined %}
   store_type: {{ cassandra_ssl_internode_store_type }}
@@ -1935,7 +1935,7 @@ client_encryption_options:
 {% if cassandra_use_password_files | default(false) | bool and cassandra_ssl_client_encryption_enabled | default(false) | bool and cassandra_ssl_client_keystore_pass | default('') != '' %}
   keystore_password_file: {{ cassandra_ssl_client_keystore_password_file }}
 {% else %}
-  keystore_password: {{ cassandra_ssl_client_keystore_pass | default("cassandra") }}
+  keystore_password: {{ cassandra_ssl_client_keystore_pass | default("cassandra") | to_json if cassandra_ssl_client_keystore_pass | default("cassandra") != '' else '' }}
 {% endif %}
   # Set trustore and truststore_password if require_client_auth is true
 {% if cassandra_ssl_client_truststore_file is defined and cassandra_ssl_client_truststore_file != '' %}
@@ -1943,7 +1943,7 @@ client_encryption_options:
 {% if cassandra_use_password_files | default(false) | bool and cassandra_ssl_client_encryption_enabled | default(false) | bool and cassandra_ssl_client_truststore_pass | default('') != '' %}
   truststore_password_file: {{ cassandra_ssl_client_truststore_password_file }}
 {% else %}
-  truststore_password: "{{ cassandra_ssl_client_truststore_pass | default('cassandra') }}"
+  truststore_password: {{ cassandra_ssl_client_truststore_pass | default('cassandra') | to_json }}
 {% endif %}
 {% endif %}
   # More advanced defaults:
