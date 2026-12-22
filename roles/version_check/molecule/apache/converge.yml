@@ -1,0 +1,236 @@
+---
+# The stub on the control node lists Cassandra 4.1.12 and 5.0.9 and Kafka 4.4.1
+# as the latest releases. 38481 answers, 38482 waits 10 seconds, 38483 is
+# closed, 38484 answers but is only used with the check turned off.
+# verify.yml counts the requests and reads the log from this play on.
+- name: Apache version check converge
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Mark the start of the converge run
+      ansible.builtin.debug:
+        msg: Apache version check converge
+      run_once: true  # noqa: run-once[task] a marker in the log
+
+- name: Apache version check with serial batches
+  hosts: all
+  serial: 1
+  gather_facts: false
+  vars:
+    apache_version_check_url: http://127.0.0.1:38481/json/foundation/releases.json
+  tasks:
+    - name: Compare a Cassandra pin behind its line
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: cassandra
+        version_check_pinned: "4.1.10"
+
+    - name: Assert every batch has the result
+      ansible.builtin.assert:
+        that:
+          - apache_latest_releases.checked
+          - apache_latest_releases.url == apache_version_check_url
+          - "apache_latest_releases.releases.cassandra == {'4.1': '4.1.12', '5.0': '5.0.9'}"
+          - "apache_latest_releases.releases.kafka == {'4.3': '4.3.2', '4.4': '4.4.1'}"
+          - "apache_version_check_results == {'cassandra': _expected}"
+      vars:
+        _expected:
+          component: cassandra
+          installed: ""
+          pinned: "4.1.10"
+          line: "4.1"
+          latest_in_line: "4.1.12"
+          upgrade_available: true
+          newer_line: "5.0"
+          newer_line_latest: "5.0.9"
+
+- name: Apache version check in a later play of the same run
+  hosts: all
+  gather_facts: false
+  vars:
+    apache_version_check_url: http://127.0.0.1:38481/json/foundation/releases.json
+  tasks:
+    - name: Compare a Cassandra pin equal to the latest of its line, with the fail opt-in
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        apache_version_check_fail_on_outdated: true
+        version_check_component: cassandra
+        version_check_pinned: "4.1.12"
+
+    - name: Assert the newer line alone neither warns nor fails
+      ansible.builtin.assert:
+        that:
+          - not apache_version_check_results.cassandra.upgrade_available
+          - apache_version_check_results.cassandra.newer_line == '5.0'
+
+    - name: Compare a Kafka pin behind its line
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: kafka
+        version_check_pinned: "4.4.0"
+
+    - name: Assert both components are recorded
+      ansible.builtin.assert:
+        that:
+          - apache_version_check_results.keys() | sort == ['cassandra', 'kafka']
+          - apache_version_check_results.kafka.latest_in_line == '4.4.1'
+          - apache_version_check_results.kafka.upgrade_available
+          - apache_version_check_results.kafka.newer_line == ''
+
+    - name: Compare the Cassandra 5.0 line, which has only a release candidate and a pre-release above 5.0.9
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: cassandra
+        version_check_pinned: "5.0.9"
+
+    - name: Assert 5.0.9 is up to date with no newer line
+      ansible.builtin.assert:
+        that:
+          - apache_version_check_results.cassandra.latest_in_line == '5.0.9'
+          - not apache_version_check_results.cassandra.upgrade_available
+          - apache_version_check_results.cassandra.newer_line == ''
+
+    - name: Fail on a Cassandra pin behind its line
+      block:
+        - name: Compare an old pin with apache_version_check_fail_on_outdated
+          ansible.builtin.include_role:
+            name: axonops.axonops.version_check
+            tasks_from: apache
+          vars:
+            apache_version_check_fail_on_outdated: true
+            version_check_component: cassandra
+            version_check_pinned: "4.1.10"
+
+        - name: Fail if the check went on
+          ansible.builtin.fail:
+            msg: The check did not fail on an old pin
+      rescue:
+        - name: Assert the failure message
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.msg == _expected
+          vars:
+            _expected: >-
+              WARNING: Apache Cassandra 4.1.10 is pinned (cassandra_version), but the latest 4.1 release is 4.1.12.
+              Set apache_version_check_fail_on_outdated: false to allow it.
+
+- name: Apache version check against a site that does not answer
+  hosts: all
+  gather_facts: false
+  vars:
+    apache_version_check_url: http://127.0.0.1:38482/json/foundation/releases.json
+    apache_version_check_fail_on_outdated: true
+  tasks:
+    - name: Note the time before the fetch
+      ansible.builtin.set_fact:
+        version_check_started: "{{ now(fmt='%s.%f') }}"
+
+    - name: Fetch the latest Apache releases
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: fetch_apache
+
+    - name: Note the time after the fetch
+      ansible.builtin.set_fact:
+        version_check_seconds: "{{ now(fmt='%s.%f') | float - version_check_started | float }}"
+
+    - name: Compare a Cassandra pin behind its line
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: cassandra
+        version_check_pinned: "4.1.10"
+
+    - name: Assert the check gave up within 6 seconds and the play goes on
+      ansible.builtin.assert:
+        that:
+          - version_check_seconds | float < 6
+          - not apache_latest_releases.checked
+          - apache_latest_releases.reason == 'no answer within 5 seconds'
+          - apache_latest_releases.releases == {}
+          - apache_version_check_results.cassandra.latest_in_line == ''
+          - not apache_version_check_results.cassandra.upgrade_available
+
+- name: Apache version check against a stopped site
+  hosts: all
+  gather_facts: false
+  vars:
+    apache_version_check_url: http://127.0.0.1:38483/json/foundation/releases.json
+    apache_version_check_fail_on_outdated: true
+  tasks:
+    - name: Compare a Kafka pin
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: kafka
+        version_check_pinned: "4.4.0"
+
+    - name: Assert the check did not fail
+      ansible.builtin.assert:
+        that:
+          - not apache_latest_releases.checked
+          - not apache_version_check_results.kafka.upgrade_available
+
+- name: Apache version check turned off
+  hosts: all
+  gather_facts: false
+  vars:
+    apache_version_check_url: http://127.0.0.1:38484/json/foundation/releases.json
+    apache_version_check_enabled: false
+  tasks:
+    - name: Remember the results so far
+      ansible.builtin.set_fact:
+        _results_before: "{{ apache_version_check_results }}"
+
+    - name: Compare a Cassandra pin behind its line
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: cassandra
+        version_check_pinned: "4.1.10"
+
+    - name: Run the report
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache_report
+
+    - name: Assert nothing was checked
+      ansible.builtin.assert:
+        that:
+          - not apache_latest_releases.checked
+          - apache_latest_releases.reason == 'the check is turned off'
+          - apache_version_check_results == _results_before
+
+- name: Report on hosts with neither component
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Start from empty results
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] the fact the role sets
+        apache_version_check_results: {}
+
+- name: Run the report playbook
+  ansible.builtin.import_playbook: axonops.axonops.check_apache_versions
+  vars:
+    apache_version_check_url: http://127.0.0.1:38481/json/foundation/releases.json
+
+- name: Check the report on hosts with neither component
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert nothing is reported
+      ansible.builtin.assert:
+        that:
+          - apache_latest_releases.checked
+          - apache_version_check_results == {}
