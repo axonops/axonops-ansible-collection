@@ -31,7 +31,9 @@ cluster that the playbooks reject, contact [AxonOps support](https://axonops.com
 - The `axonops` user and group, created by the package.
 - Group memberships: `axonops` joins the Cassandra group, so that the agent can read the
   Cassandra files, and the Cassandra user joins the `axonops` group, so that Cassandra can read
-  the agent files.
+  the agent files. The Cassandra user is added with `gpasswd`, which writes only `/etc/group`
+  and so also works for a Cassandra user from LDAP or SSSD. The `axonops` user is added with
+  `usermod`, so the Cassandra group itself must be in `/etc/group`.
 - `/etc/axonops/axon-agent.yml`, the agent settings, including the agent key for AxonOps Cloud.
 - `/etc/sudoers.d/axonops`, which lets the agent run `systemctl start`, `stop`, `restart` and
   `status` for the Cassandra service only, so that AxonOps can restart Cassandra when asked.
@@ -40,6 +42,13 @@ cluster that the playbooks reject, contact [AxonOps support](https://axonops.com
 
   ```bash
   . /usr/share/axonops/axonops-jvm.options
+  ```
+
+  The Java agent for Cassandra 3.0 has no `axonops-jvm.options`, so on Cassandra 3.0 the line
+  loads the agent directly:
+
+  ```bash
+  JVM_OPTS="$JVM_OPTS -javaagent:/usr/share/axonops/axon-cassandra3.0-agent.jar=/etc/axonops/axon-agent.yml"
   ```
 
 - The `axon-agent` service, enabled and started.
@@ -196,8 +205,11 @@ server it checks:
 
 - that `axon_java_agent` is the right package for the Cassandra and Java versions that run on
   the server, so a missing or copied value cannot install the wrong agent;
-- that `cassandra_service`, `cassandra_user` and `cassandra_group` are plain names, because the
-  service name goes into the sudo rule;
+- that `cassandra_service`, `cassandra_user` and `cassandra_group` are plain names (letters,
+  digits, `_`, `.` and `-`, and also `@` in the service name), because the service name goes
+  into the sudo rule, and that `visudo` accepts the rule before it is written;
+- that the Cassandra group is in `/etc/group`. A group from LDAP or SSSD cannot get the
+  `axonops` user as a member, so the playbook stops and points to AxonOps support;
 - that the Cassandra user and `cassandra-env.sh` exist;
 - that the settings match the running Cassandra process: it must run as `cassandra_user` and
   `cassandra_group`, under the systemd service `cassandra_service`, and read `cassandra-env.sh`
@@ -213,9 +225,13 @@ Cassandra started another way is refused.
 
 After the agent is installed, the playbook checks that the `axonops` user is in
 `cassandra_group`, that `cassandra_user` is in the `axonops` group, and that the
-`cassandra-env.sh` Cassandra reads loads the Java agent exactly once. Group changes only reach a
-process when it starts, so the playbook also restarts `axon-agent` when the running agent does not
-have the Cassandra group yet, for example after an earlier run stopped halfway.
+`cassandra-env.sh` Cassandra reads loads the Java agent exactly once. It also checks that the
+file the line loads exists (`/usr/share/axonops/axonops-jvm.options`, or the agent jar on
+Cassandra 3.0), because Cassandra does not start when `cassandra-env.sh` loads a missing file.
+If the check fails, do not restart Cassandra: run `disconnect_existing_cluster` to take the line
+out, and contact AxonOps support. Group changes only reach a process when it starts, so the
+playbook also restarts `axon-agent` when the running agent does not have the Cassandra group
+yet, for example after an earlier run stopped halfway.
 
 A second run changes nothing.
 
@@ -227,20 +243,30 @@ ansible-playbook -i inventory axonops.axonops.rolling_restart
 
 For each node, the playbook:
 
-1. Runs `nodetool status` and stops, without touching the node, if `nodetool` fails, if any
-   node in the cluster is not up and normal, or if `axon_agent_cassandra_config_directory` is
-   set and has no `cassandra-env.sh`.
-2. Runs `nodetool drain`, which writes memory to disk and stops accepting requests.
-3. Restarts the Cassandra service.
-4. Waits until the node accepts client connections (`nodetool statusbinary`) and every node is
-   up and normal again.
-5. When `axon_agent_cassandra_config_directory` is set, as in the inventory from Step 2, checks
+1. Stops, without touching the node, if `axon_agent_cassandra_config_directory` is set and
+   has no `cassandra-env.sh`.
+2. Checks that Cassandra runs on the node as the systemd service `cassandra_service` (default
+   `cassandra`, also when the value is empty). Otherwise it stops before the drain, because a
+   restart of another service would leave a drained Cassandra running.
+3. Runs `nodetool status` and stops, without touching the node, if `nodetool` fails or if any
+   node in the cluster is not up and normal.
+4. Runs `nodetool drain`, which writes memory to disk and stops accepting requests.
+5. Restarts the Cassandra service.
+6. Waits until the node accepts client connections (`nodetool statusbinary`) and every node is
+   up and normal again. A node that did not accept client connections before the restart
+   (`start_native_transport: false`) is only waited for until every node is up.
+7. When `axon_agent_cassandra_config_directory` is set, as in the inventory from Step 2, checks
    the restarted process: it must run the AxonOps Java agent exactly when the
-   `cassandra-env.sh` that it reads loads it (comment lines do not count), and, with the agent loaded, Cassandra must have the `axonops` group and the
-   running `axon-agent` must have the Cassandra group. Group changes only reach a process when
+   `cassandra-env.sh` that it reads loads it (comment lines do not count). With the agent
+   loaded, Cassandra must have the `axonops` group and the running `axon-agent` must have the
+   Cassandra group. Group changes only reach a process when
    it starts, so a failure here usually means `axon-agent` or Cassandra has not been restarted
    since the playbook `connect_existing_cluster` ran. Then the playbook goes on to the next
    node.
+
+Without `cassandra_nodetool`, the playbook uses the `nodetool` that belongs to the running
+Cassandra, so it also works where `nodetool` is not in the `PATH` of `sudo`, for example on a
+cluster built with the `axonops.axonops.cassandra` role.
 
 If JMX needs a login, set `cassandra_jmx_user` and `cassandra_jmx_password`. The playbook writes
 the login to a temporary file in `/tmp` that only root can read, passes it to `nodetool` with
@@ -254,6 +280,22 @@ seconds. When the time runs out the run stops, and the node keeps starting on it
 
 `--check` shows which nodes would restart and restarts none.
 
+A second run restarts every node again. To restart only the nodes that do not load the agent
+yet, for example after a run stopped halfway, run `inspect_cluster`: it prints
+`NOTE: an AxonOps Java agent is already loaded.` for each server that is done. Pass the others
+with `--limit`. A run that stops after the drain, for example with Ctrl-C or a lost
+connection, leaves that node drained: it accepts no requests until Cassandra is restarted with
+`sudo systemctl restart cassandra` (or the name in `cassandra_service`).
+
+### When a node does not start
+
+If Cassandra does not come back after the restart, the run stops and the other nodes are not
+touched. Read `system.log` and `journalctl -u cassandra` on that node. If the Java agent is the
+cause, run `disconnect_existing_cluster --limit <that node>`: with Cassandra stopped it takes
+the line out of `cassandra-env.sh` and leaves the agent installed. Then start Cassandra, wait
+until `nodetool status` shows every node as `UN`, and contact AxonOps support before going on
+with the other nodes.
+
 After the restart the nodes appear in AxonOps. Running `inspect_cluster` again shows
 `NOTE: an AxonOps Java agent is already loaded.` for each server.
 
@@ -261,8 +303,17 @@ After the restart the nodes appear in AxonOps. Running `inspect_cluster` again s
 
 Cassandra does not start when `cassandra-env.sh` loads the Java agent and the agent files are
 gone. The playbook therefore removes the agent only when Cassandra does not run it and no line in
-`cassandra-env.sh` mentions `/usr/share/axonops/`. If Cassandra was restarted after connecting,
-removal takes three runs:
+`cassandra-env.sh` mentions `/usr/share/axonops/` (comment lines do not count).
+
+Before it changes anything, the playbook checks that a running Cassandra reads
+`cassandra-env.sh` from `axon_agent_cassandra_config_directory`, and stops and changes nothing
+when it reads another folder. Only the running process shows which file Cassandra uses, so with
+Cassandra stopped the playbook takes the line out of the configured `cassandra-env.sh` and
+keeps the agent installed. Start Cassandra and run the playbook again to remove the agent.
+During package removal it sets `NEEDRESTART_MODE=l`, so that `needrestart` does not restart
+Cassandra.
+
+If Cassandra was restarted after connecting, removal takes three runs:
 
 ```bash
 # 1. Remove the line from cassandra-env.sh. The agent stays while Cassandra still runs it.
@@ -283,6 +334,11 @@ What stays:
 
 If Cassandra was never restarted after connecting, the first run removes everything.
 
+When `axon-server` or `axon-dash` is installed on the same server, the playbook removes only the
+agent packages, `/etc/axonops/axon-agent.yml`, the sudo rule and the group memberships. The
+`axonops` user and group, the rest of `/etc/axonops` and the AxonOps package source stay,
+because those packages use them.
+
 The playbook only removes lines that start with `. /usr/share/axonops/axonops-jvm.options` or
 with `JVM_OPTS=` and load `-javaagent:/usr/share/axonops/`. Indented lines are left alone,
 because removing them can break the file, for example the `if`/`else` block that the
@@ -295,9 +351,15 @@ The `existing-cluster` Molecule scenario in `extensions/molecule/` installs Cass
 this collection and records the state of the server. It then connects the server and compares
 the state with the list above, checks that Cassandra was not restarted, and checks the sudo
 rule, the group memberships and the one added line. It runs each playbook with unsafe settings
-(a wrong Java agent, bad service names, a node down or unknown, a missing `cassandra-env.sh`) and
-checks that each run stops and changes nothing. Last, it restarts, removes AxonOps, and compares
-the state with the state before:
+(a wrong Java agent, bad service names, a node down or unknown, a missing `cassandra-env.sh`, a
+Cassandra group from outside `/etc/group`, a wrong service for the restart, a wrong folder for
+the removal) and checks that each run stops and changes nothing. It also checks a missing
+`axonops-jvm.options`, a dry run of the removal, removal while Cassandra is stopped (the line
+goes, the agent stays), a restart with `start_native_transport: false`, without
+`cassandra_nodetool` and with an empty `cassandra_service`, and a commented-out agent line. On
+Debian and Ubuntu it also checks the group membership of a user from outside `/etc/passwd` and
+removal next to an `axon-dash` package. Last, it restarts, removes AxonOps, and compares the
+state with the state before:
 
 | Platform | Cassandra |
 |----------|-----------|

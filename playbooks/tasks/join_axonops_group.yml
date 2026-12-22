@@ -1,0 +1,16 @@
+---
+# Adds the Cassandra user (_user) to the axonops group. gpasswd edits only /etc/group, so it
+# also works for a user from LDAP or SSSD, where usermod fails.
+- name: Read the groups of the Cassandra user
+  ansible.builtin.command:
+    argv: [id, -nG, "{{ _user }}"]
+  register: _user_groups
+  changed_when: false
+  check_mode: false
+
+- name: Let Cassandra read the agent files
+  ansible.builtin.command:
+    argv: [gpasswd, -a, "{{ _user }}", axonops]
+  register: _joined
+  changed_when: true
+  when: "'axonops' not in _user_groups.stdout.split()"

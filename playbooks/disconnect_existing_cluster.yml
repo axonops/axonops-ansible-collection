@@ -10,15 +10,26 @@
 #   3. ansible-playbook axonops.axonops.disconnect_existing_cluster -i inventory
 #      removes the packages, the settings and the AxonOps user and group.
 #
-# The data of the agent in /var/lib/axonops and its logs in /var/log/axonops stay.
+# If Cassandra is stopped, for example because it does not start, the first step takes the
+# line out and leaves the agent installed; start Cassandra and go on with step 3.
+#
+# The data of the agent in /var/lib/axonops and its logs in /var/log/axonops stay. If
+# axon-server or axon-dash is installed on the same server, the AxonOps user and group,
+# /etc/axonops and the package sources stay too.
 - name: Disconnect a Cassandra cluster from AxonOps
   hosts: "{{ cassandra_hosts | default('cassandra') }}"
   become: true
+  environment:
+    NEEDRESTART_MODE: l   # Debian and Ubuntu: do not restart services while removing packages
   vars_files:
     - vars/java_agents.yml
   vars:
     _packages: "{{ ansible_facts.packages | default({}) | select('match', 'axon-(agent|cassandra)') | list }}"
-    _keep_agent: "{{ _cassandra.agents > 0 or (_other_lines.stdout_lines | default([]) | length > 0) }}"
+    _shared: "{{ ansible_facts.packages | default({}) | select('match', '^axon-(server|dash)$') | list }}"
+    _line_regexp: '^(JVM_OPTS=.*-javaagent:/usr/share/axonops/|\. /usr/share/axonops/axonops-jvm\.options)'
+    # Lines that still load AxonOps, other than the one this playbook removes (still there in check mode).
+    _loading: "{{ _other_lines.stdout_lines | default([]) | reject('match', '[0-9]+:' ~ _line_regexp[1:]) | list }}"
+    _keep_agent: "{{ not _cassandra.running or _cassandra.agents > 0 or _loading | length > 0 }}"
   tasks:
     - name: Check the settings
       ansible.builtin.assert:
@@ -32,32 +43,55 @@
       register: _startup_file
       failed_when: not _startup_file.stat.exists
 
+    - name: Read the running Cassandra process
+      ansible.builtin.include_tasks: tasks/read_cassandra.yml
+
+    - name: Find the real folder of the configured cassandra-env.sh
+      ansible.builtin.command:
+        argv: [readlink, -f, "{{ axon_agent_cassandra_config_directory }}"]
+      register: _config_real
+      changed_when: false
+      check_mode: false
+
+    # Only the running process shows which cassandra-env.sh is used. Removing the agent while
+    # another copy still loads it would stop Cassandra from starting. A stopped Cassandra shows
+    # nothing, so then only the line is taken out and the agent stays.
+    - name: Check that the folder is the one the running Cassandra uses
+      ansible.builtin.assert:
+        that: not _cassandra.running or _config_real.stdout == _cassandra.config_real | default('')
+        fail_msg: >-
+          {{ axon_agent_cassandra_config_directory }} does not match the running Cassandra on {{ inventory_hostname }},
+          which reads cassandra-env.sh from {{ _cassandra.config_dir | default('an unknown folder') }}. Nothing was
+          changed. Set axon_agent_cassandra_config_directory to the folder that inspect_cluster prints.
+        quiet: true
+
     - name: Stop loading the Java agent when Cassandra starts
       ansible.builtin.lineinfile:
         path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
         # Only lines at the start of a line. Lines inside a block, such as the if/else that the
         # cassandra role writes, stay and are reported below, so the file keeps working.
-        regexp: '^(JVM_OPTS=.*-javaagent:/usr/share/axonops/|\. /usr/share/axonops/axonops-jvm\.options)'
+        regexp: "{{ _line_regexp }}"
         state: absent
 
     # Any other line that loads AxonOps would stop Cassandra from starting once the agent is gone.
     - name: Look for other lines that load AxonOps
       ansible.builtin.command:
-        argv: [grep, -n, /usr/share/axonops/, "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"]
+        argv: [grep, -nE, '^[^#]*/usr/share/axonops/', "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"]
       register: _other_lines
       changed_when: false
       check_mode: false
       failed_when: _other_lines.rc > 1
 
-    - name: Read the running Cassandra process
-      ansible.builtin.include_tasks: tasks/read_cassandra.yml
-
     - name: Leave the agent in place while Cassandra still runs it or cassandra-env.sh still loads it
       ansible.builtin.debug:
         msg: >-
           {{ ('cassandra-env.sh on ' ~ inventory_hostname ~ ' still loads AxonOps in these lines: '
-              ~ _other_lines.stdout_lines | join('; ') ~ '. Remove them, then run this playbook again.')
-             if _other_lines.stdout_lines | length > 0 else
+              ~ _loading | join('; ') ~ '. Remove them, then run this playbook again.')
+             if _loading | length > 0 else
+             ('Cassandra is not running on ' ~ inventory_hostname ~ ', so it does not show which cassandra-env.sh'
+              ~ ' it uses. The line was taken out of ' ~ axon_agent_cassandra_config_directory ~ '/cassandra-env.sh'
+              ~ ' and the agent stays installed. Start Cassandra, then run this playbook again to remove the agent.')
+             if not _cassandra.running else
              ('Cassandra on ' ~ inventory_hostname ~ ' still runs with the Java agent. Run the playbook'
               ~ ' rolling_restart, then run this playbook again to remove the agent.') }}
       when: _keep_agent | bool
@@ -89,14 +123,42 @@
             state: absent
           when: ansible_facts.os_family == 'RedHat' and _packages | length > 0
 
-        - name: Remove the AxonOps settings and package sources
+        - name: Remove the agent settings
           ansible.builtin.file:
             path: "{{ item }}"
             state: absent
           loop:
-            - /etc/axonops
+            - /etc/axonops/axon-agent.yml
             - /etc/sudoers.d/axonops
             - /etc/needrestart/conf.d/axonops.conf
+
+        - name: Keep what the other AxonOps packages on this server use
+          ansible.builtin.debug:
+            msg: >-
+              {{ _shared | join(' and ') }} {{ 'is' if _shared | length == 1 else 'are' }} installed on
+              {{ inventory_hostname }}, so the AxonOps user and group, /etc/axonops and the AxonOps
+              package sources stay. Only the agent was removed.
+          when: _shared | length > 0
+
+        # The user and group stay, so the memberships that connect added are taken back here.
+        - name: Take back the group memberships
+          ansible.builtin.command:
+            argv: [gpasswd, -d, "{{ item.user }}", "{{ item.group }}"]
+          register: _membership
+          changed_when: _membership.rc == 0
+          failed_when: _membership.rc not in [0, 3]
+          loop:
+            - {user: axonops, group: "{{ _cassandra.group }}"}
+            - {user: "{{ _cassandra.user }}", group: axonops}
+          when: _shared | length > 0
+
+        - name: Remove the AxonOps settings and package sources
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          when: _shared | length == 0
+          loop:
+            - /etc/axonops
             - /etc/apt/sources.list.d/packages_axonops_com_apt.list
             - /usr/share/keyrings/axonops-archive-keyring.gpg
             - /tmp/axonops-repo-signing-key.gpg
@@ -107,8 +169,10 @@
           ansible.builtin.user:
             name: axonops
             state: absent
+          when: _shared | length == 0
 
         - name: Remove the AxonOps group
           ansible.builtin.group:
             name: axonops
             state: absent
+          when: _shared | length == 0
