@@ -1,0 +1,63 @@
+---
+# Runs upgrade_agents with case.extra on top of the inventory values and checks the result,
+# like refuse.yml in the existing-cluster scenario. The run must fail and print case.message;
+# with case.ok it must succeed and print it. With case.check it runs with --check.
+# The state of the server before and after the run is compared: only the agent's data and
+# logs, and what case.allowed adds (a dict of lists as in compare.py), may change.
+# Sets case_before and case_after to the two states.
+- name: "Record the state before the case {{ case.name }}"
+  ansible.builtin.script:
+    cmd: ../existing-cluster/files/snapshot.py /root/case-before.json
+    executable: python3
+  changed_when: false
+
+- name: "Run upgrade_agents for the case {{ case.name }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ansible-playbook', '-i', inventory_dir,
+          playbook_dir ~ '/../../../playbooks/upgrade_agents.yml',
+          '-e', settings | combine(case.extra) | to_json]
+         + (['--check'] if case.check | default(false) else []) }}
+  environment:
+    # Plain output, with each message on one line.
+    ANSIBLE_STDOUT_CALLBACK: ansible.builtin.json
+    ANSIBLE_NOCOLOR: "1"
+    ANSIBLE_FORCE_COLOR: "0"
+  delegate_to: localhost
+  become: false
+  register: case_run
+  changed_when: false
+  failed_when: >-
+    (case_run.rc == 0) != (case.ok | default(false))
+    or case.message not in (case_run.stdout ~ case_run.stderr)
+
+- name: "Record the state after the case {{ case.name }}"
+  ansible.builtin.script:
+    cmd: ../existing-cluster/files/snapshot.py /root/case-after.json
+    executable: python3
+  changed_when: false
+
+- name: Write the list of allowed changes
+  ansible.builtin.copy:
+    dest: /root/allowed-case.json
+    mode: "0600"
+    content: >-
+      {{ {'files': ['/var/lib/axonops/*', '/var/log/axonops/*'] + (case.allowed | default({})).files | default([]),
+          'packages': (case.allowed | default({})).packages | default([])} | to_json }}
+
+- name: "Compare the states for the case {{ case.name }}"
+  ansible.builtin.script:
+    cmd: ../existing-cluster/files/compare.py /root/case-before.json /root/case-after.json /root/allowed-case.json
+    executable: python3
+  changed_when: false
+
+- name: Read the states
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: [/root/case-before.json, /root/case-after.json]
+  register: case_states
+
+- name: Keep the states for the checks of the case
+  ansible.builtin.set_fact:
+    case_before: "{{ case_states.results[0].content | b64decode | from_json }}"
+    case_after: "{{ case_states.results[1].content | b64decode | from_json }}"
