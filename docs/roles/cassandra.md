@@ -25,6 +25,43 @@ dynamic_snitch_reset_interval: 600000ms
 
 Before running this playbook for Cassandra 5.0, review the variables in [roles/cassandra/defaults/main.yml](../../roles/cassandra/defaults/main.yml) and compare them against the appropriate template.
 
+## Durations and sizes
+
+Set durations and sizes either with a unit or as a plain number:
+
+```yaml
+cassandra_read_request_timeout: "5s"      # with a unit
+cassandra_read_request_timeout: 5000      # plain number, in the unit below
+cassandra_memtable_heap_space: "2GiB"
+```
+
+On 4.1 the role converts a value with a unit to the unit the template writes.
+A plain number is taken to be in that unit already. 3.11 uses the same
+conversion, except that stream throughput is in megabits per second:
+
+| Kind of setting | Plain number means (4.1) | Examples |
+| --- | --- | --- |
+| Timeouts, validity and update intervals | milliseconds | `cassandra_read_request_timeout`, `cassandra_roles_validity`, `cassandra_commitlog_sync_period` |
+| Counter cache save period | seconds | `cassandra_counter_cache_save_period` |
+| Index summary resize interval | minutes | `cassandra_index_summary_resize_interval` |
+| Small sizes and throttles | KiB | `cassandra_trickle_fsync_interval`, `cassandra_batch_size_warn_threshold` |
+| Cache, memtable and commit log sizes | MiB | `cassandra_memtable_heap_space`, `cassandra_key_cache_size` |
+| Throughput | MiB/s | `cassandra_compaction_throughput`, `cassandra_stream_throughput_outbound` |
+
+Accepted units are `ms`, `s`, `m`, `h`, `d` for durations and `KiB`, `MiB`,
+`GiB` (or `K`/`KB`, `M`/`MB`, `G`/`GB`) for sizes. Size units are
+case-sensitive. On 4.1 an unknown unit, such as `500us` or `mib`, stops the
+play with an error. Results are rounded down to a whole number: `1.5GiB` becomes `1536MiB`,
+but `512KiB` written as MiB becomes `0`, which turns a cache off. The sign of a
+negative number is dropped.
+
+Leave `cassandra_counter_cache_size` empty (the default) to let Cassandra size
+the counter cache. Earlier versions of the role wrote an invalid value here
+instead; see the upgrade notes in the role README.
+
+On 5.0 the values are written unchanged, so give each one a unit Cassandra
+accepts.
+
 ## Cassandra 3.11 support
 
 Cassandra 3.11.x is supported via the dedicated `templates/3.11.x/` set and the

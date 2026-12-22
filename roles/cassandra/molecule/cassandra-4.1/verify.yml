@@ -1,0 +1,147 @@
+---
+# Realises features/cassandra-4.1-units.feature. Each play maps to one Scenario.
+- name: "Scenario: The node starts with the default settings"
+  hosts: all
+  gather_facts: true
+  tags: [start]
+  tasks:
+    # And the node accepts client connections
+    - name: Native transport port is listening
+      ansible.builtin.wait_for:
+        # The role binds the native transport to the host address, not loopback.
+        host: "{{ ansible_default_ipv4.address }}"
+        port: 9042
+        timeout: 300
+
+    # Then the cassandra service is active
+    - name: Read the service states
+      ansible.builtin.service_facts:
+
+    - name: Assert the cassandra service is active
+      ansible.builtin.assert:
+        that: ansible_facts.services['cassandra.service'].state == 'running'
+
+    # And the log does not report a setting below its lowest accepted value
+    - name: Read system.log
+      ansible.builtin.slurp:
+        src: /var/log/cassandra/system.log
+      register: verify_system_log
+
+    - name: Assert no setting was raised to its minimum
+      ansible.builtin.assert:
+        that: "'less than lowest acceptable value' not in (verify_system_log.content | b64decode)"
+
+- name: "Scenario: Default durations and sizes keep their meaning"
+  hosts: all
+  gather_facts: false
+  tags: [defaults]
+  vars:
+    verify_yaml: "{{ verify_conf.content | b64decode | from_yaml }}"
+  tasks:
+    - name: Read the rendered cassandra.yaml
+      ansible.builtin.slurp:
+        src: /opt/apache-cassandra-4.1.10/conf/cassandra.yaml
+      register: verify_conf
+
+    # Then each duration in cassandra.yaml equals its default converted to the template's unit
+    - name: Assert durations
+      ansible.builtin.assert:
+        that:
+          - verify_yaml.credentials_validity == '120000ms'
+          - verify_yaml.credentials_update_interval == '60000ms'
+          - verify_yaml.counter_cache_save_period == '7200s'
+          - verify_yaml.read_request_timeout == '5000ms'
+          - verify_yaml.range_request_timeout == '10000ms'
+          - verify_yaml.write_request_timeout == '2000ms'
+          - verify_yaml.counter_write_request_timeout == '5000ms'
+          - verify_yaml.cas_contention_timeout == '2000ms'
+          - verify_yaml.truncate_request_timeout == '60000ms'
+          - verify_yaml.request_timeout == '10000ms'
+          - verify_yaml.roles_validity == '1800000ms'
+          - verify_yaml.roles_update_interval == '60000ms'
+          - verify_yaml.permissions_validity == '30000ms'
+          - verify_yaml.permissions_update_interval == '60000ms'
+          - verify_yaml.commitlog_sync_period == '10000ms'
+          - verify_yaml.dynamic_snitch_reset_interval == '300000ms'
+
+    # And each size in cassandra.yaml equals its default converted to the template's unit
+    - name: Assert sizes and throughputs
+      ansible.builtin.assert:
+        that:
+          - verify_yaml.entire_sstable_stream_throughput_outbound == '24MiB/s'
+          - verify_yaml.entire_sstable_inter_dc_stream_throughput_outbound == '24MiB/s'
+          - verify_yaml.trickle_fsync_interval == '10240KiB'
+
+    # And an empty counter cache size is left for Cassandra to size
+    - name: Assert counter_cache_size is blank
+      ansible.builtin.assert:
+        that:
+          - "'counter_cache_size' in verify_yaml"
+          - verify_yaml.counter_cache_size is none
+
+- name: "Scenario Outline: An override keeps its meaning with or without a unit"
+  hosts: all
+  gather_facts: true
+  tags: [overrides]
+  vars:
+    verify_role: "{{ playbook_dir }}/../.."
+    verify_examples:
+      - {variable: cassandra_read_request_timeout, value: "5000", setting: read_request_timeout, rendered: 5000ms}
+      - {variable: cassandra_read_request_timeout, value: "5s", setting: read_request_timeout, rendered: 5000ms}
+      - {variable: cassandra_read_request_timeout, value: "2m", setting: read_request_timeout, rendered: 120000ms}
+      - {variable: cassandra_memtable_heap_space, value: "2GiB", setting: memtable_heap_space, rendered: 2048MiB}
+      - {variable: cassandra_counter_cache_size, value: "100", setting: counter_cache_size, rendered: 100MiB}
+      - {variable: cassandra_counter_cache_size, value: "512KiB", setting: counter_cache_size, rendered: 0MiB}
+  tasks:
+    - name: Load the role defaults and the 4.1 conversions
+      ansible.builtin.include_vars:
+        file: "{{ verify_role }}/{{ item }}"
+      loop:
+        - defaults/main.yml
+        - vars/main.yml
+        - vars/cassandra-4.1.yml
+
+    - name: Render with each override
+      ansible.builtin.include_tasks: tasks/render-override.yml
+      loop: "{{ verify_examples }}"
+      loop_control:
+        loop_var: verify_example
+
+- name: "Scenario: A value with an unknown unit is refused"
+  hosts: all
+  gather_facts: true
+  tags: [invalid]
+  vars:
+    verify_role: "{{ playbook_dir }}/../.."
+  tasks:
+    - name: Load the role defaults and the 4.1 conversions
+      ansible.builtin.include_vars:
+        file: "{{ verify_role }}/{{ item }}"
+      loop:
+        - defaults/main.yml
+        - vars/main.yml
+        - vars/cassandra-4.1.yml
+
+    # When the setting "cassandra_read_request_timeout" is set to "500us"
+    - name: Set an unknown unit
+      ansible.builtin.set_fact:
+        cassandra_version: "4.1.10"
+        cassandra_read_request_timeout: "500us"
+
+    # Then the role refuses to write cassandra.yaml
+    - name: Render cassandra.yaml with the unknown unit
+      block:
+        - name: Render the template
+          ansible.builtin.template:
+            src: "{{ verify_role }}/templates/4.1.x/cassandra.yaml.j2"
+            dest: /tmp/cassandra-invalid.yaml
+            mode: "0600"
+
+        - name: Fail if the template rendered
+          ansible.builtin.fail:
+            msg: "cassandra.yaml was rendered with read_request_timeout 500us"
+      rescue:
+        - name: Assert the render failed on the unit
+          ansible.builtin.assert:
+            that: "\"has no attribute 'us'\" in ansible_failed_result.msg"
+            fail_msg: "Unexpected failure: {{ ansible_failed_result.msg | default('') }}"

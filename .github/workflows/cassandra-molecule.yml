@@ -42,6 +42,7 @@ jobs:
           - jks-empty-passwords
           - cassandra-3.11
           - cassandra-3.11-pkg
+          - cassandra-4.1
           - audit-logging
           - audit-logging-4.1
           - with-agent
@@ -103,7 +104,7 @@ jobs:
         run: "! grep -F molecule-jmx-password converge.log"
 
       - name: Run Molecule verify
-        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'shenandoah' || matrix.scenario == 'g1' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-')
+        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'cassandra-4.1' || matrix.scenario == 'default' || matrix.scenario == 'shenandoah' || matrix.scenario == 'g1' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-')
         run: molecule -v verify -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
@@ -113,7 +114,7 @@ jobs:
           MOLECULE_INSTANCE_NAME: cassandra-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule idempotence
-        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-')
+        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'cassandra-4.1' || matrix.scenario == 'default' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-')
         run: molecule -v idempotence -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'

@@ -1,53 +1,76 @@
 ---
-cassandra_max_hint_window_in_ms: "{{ cassandra_max_hint_window | default(10800000) | regex_replace('[^0-9]', '') }}"
-cassandra_hinted_handoff_throttle_in_kb: "{{ cassandra_hinted_handoff_throttle | default(1024) | regex_replace('[^0-9]', '') }}"
-cassandra_hints_flush_period_in_ms: "{{ cassandra_hints_flush_period | default(10000) | regex_replace('[^0-9]', '') }}"
-cassandra_max_hints_file_size_in_mb: "{{ cassandra_max_hints_file_size | default(128) | regex_replace('[^0-9]', '') }}"
-cassandra_batchlog_replay_throttle_in_kb: "{{ cassandra_batchlog_replay_throttle | default(1024) | regex_replace('[^0-9]', '') }}"
-cassandra_roles_validity_in_ms: "{{ cassandra_roles_validity | default(120000) | regex_replace('[^0-9]', '') }}"
-cassandra_roles_update_interval_in_ms: "{{ cassandra_roles_update_interval | default(10000) | regex_replace('[^0-9]', '') }}"
-cassandra_permissions_validity_in_ms: "{{ cassandra_permissions_validity | default(60000) | regex_replace('[^0-9]', '') }}"
-cassandra_permissions_update_interval_in_ms: "{{ cassandra_permissions_update_interval | default(10000) | regex_replace('[^0-9]', '') }}"
-cassandra_credentials_validity_in_ms: "{{ cassandra_credentials_validity | default(120000) | regex_replace('[^0-9]', '') }}"
-cassandra_credentials_update_interval_in_ms: "{{ cassandra_credentials_update_interval | default(10000) | regex_replace('[^0-9]', '') }}"
-cassandra_key_cache_size_in_mb: "{{ cassandra_key_cache_size | default(512) | regex_replace('[^0-9]', '') }}"
-cassandra_row_cache_size_in_mb: "{{ cassandra_row_cache_size | default(0) | regex_replace('[^0-9]', '') }}"
-cassandra_counter_cache_size_in_mb: "{{ cassandra_counter_cache_size | default(50) | regex_replace('[^0-9]', '') }}"
-cassandra_commitlog_sync_period_in_ms: "{{ cassandra_commitlog_sync_period | default(1000) | regex_replace('[^0-9]', '') }}"
-cassandra_commitlog_segment_size_in_mb: "{{ cassandra_commitlog_segment_size | default(16) | regex_replace('[^0-9]', '') }}"
-cassandra_file_cache_size_in_mb: "{{ cassandra_file_cache_size | default(512) | regex_replace('[^0-9]', '') }}"
-cassandra_memtable_heap_space_in_mb: "{{ cassandra_memtable_heap_space | default(1024) | regex_replace('[^0-9]', '') }}"
-cassandra_memtable_offheap_space_in_mb: "{{ cassandra_memtable_offheap_space | default(4096) | regex_replace('[^0-9]', '') }}"
-cassandra_commitlog_total_space_in_mb: "{{ cassandra_commitlog_total_space | default(16384) | regex_replace('[^0-9]', '') }}"
-cassandra_index_summary_resize_interval_in_minutes: "{{ cassandra_index_summary_resize_interval | default(60) | regex_replace('[^0-9]', '') }}"
-cassandra_trickle_fsync_interval_in_kb: "{{ cassandra_trickle_fsync_interval | default(1024) | regex_replace('[^0-9]', '') }}"
-cassandra_native_transport_max_frame_size_in_mb: "{{ cassandra_native_transport_max_frame_size | default(256) | regex_replace('[^0-9]', '') }}"
-cassandra_thrift_framed_transport_size_in_mb: "{{ cassandra_thrift_framed_transport_size | default(16) | regex_replace('[^0-9]', '') }}"
-cassandra_column_index_size_in_kb: "{{ cassandra_column_index_size | default(64) | regex_replace('[^0-9]', '') }}"
-cassandra_batch_size_warn_threshold_in_kb: "{{ cassandra_batch_size_warn_threshold | default(64) | regex_replace('[^0-9]', '') }}"
-cassandra_batch_size_fail_threshold_in_kb: "{{ cassandra_batch_size_fail_threshold | default(640) | regex_replace('[^0-9]', '') }}"
-cassandra_sstable_preemptive_open_interval_in_mb: "{{ cassandra_sstable_preemptive_open_interval | default(50) | regex_replace('[^0-9]', '') }}"
-cassandra_read_request_timeout_in_ms: "{{ cassandra_read_request_timeout | default(5000) | regex_replace('[^0-9]', '') }}"
-cassandra_range_request_timeout_in_ms: "{{ cassandra_range_request_timeout | default(10000) | regex_replace('[^0-9]', '') }}"
-cassandra_write_request_timeout_in_ms: "{{ cassandra_write_request_timeout | default(2000) | regex_replace('[^0-9]', '') }}"
-cassandra_counter_write_request_timeout_in_ms: "{{ cassandra_counter_write_request_timeout | default(5000) | regex_replace('[^0-9]', '') }}"
-cassandra_cas_contention_timeout_in_ms: "{{ cassandra_cas_contention_timeout | default(1000) | regex_replace('[^0-9]', '') }}"
-cassandra_truncate_request_timeout_in_ms: "{{ cassandra_truncate_request_timeout | default(60000) | regex_replace('[^0-9]', '') }}"
-cassandra_request_timeout_in_ms: "{{ cassandra_request_timeout | default(10000) | regex_replace('[^0-9]', '') }}"
-cassandra_streaming_socket_timeout_in_ms: "{{ cassandra_streaming_socket_timeout | default(86400000) | regex_replace('[^0-9]', '') }}"
-cassandra_dynamic_snitch_update_interval_in_ms: "{{ cassandra_dynamic_snitch_update_interval | default(100) | regex_replace('[^0-9]', '') }}"
-cassandra_dynamic_snitch_reset_interval_in_ms: "{{ cassandra_dynamic_snitch_reset_interval | default(600000) | regex_replace('[^0-9]', '') }}"
-cassandra_gc_log_threshold_in_ms: "{{ cassandra_gc_log_threshold | default(200) | regex_replace('[^0-9]', '') }}"
-cassandra_gc_warn_threshold_in_ms: "{{ cassandra_gc_warn_threshold | default(1000) | regex_replace('[^0-9]', '') }}"
-cassandra_max_value_size_in_mb: "{{ cassandra_max_value_size | default(256) | regex_replace('[^0-9]', '') }}"
-cassandra_column_index_cache_size_in_kb: "{{ cassandra_column_index_cache_size | default(2) | regex_replace('[^0-9]', '') }}"
-cassandra_jvm_gc_log_file_max_size_mb: "{{ cassandra_jvm_gc_log_file_max_size | default(10) | regex_replace('[^0-9]', '') }}"
-cassandra_prepared_statements_cache_size_mb: "{{ cassandra_prepared_statements_cache_size | default(20) | regex_replace('[^0-9]', '') }}"
-cassandra_thrift_prepared_statements_cache_size_mb: "{{ cassandra_thrift_prepared_statements_cache_size | default(1) | regex_replace('[^0-9]', '') }}"
-cassandra_compaction_throughput_mb_per_sec: "{{ cassandra_compaction_throughput | default(16) | regex_replace('[^0-9]', '') }}"
-cassandra_stream_throughput_outbound_megabits_per_sec: "{{ cassandra_stream_throughput_outbound | default(200) | regex_replace('[^0-9]', '') }}"
-cassandra_inter_dc_stream_throughput_outbound_megabits_per_sec: "{{ cassandra_inter_dc_stream_throughput_outbound | default(200) | regex_replace('[^0-9]', '') }}"
+# Cassandra 4.1 templates append a fixed unit (ms, s, KiB or MiB) to these
+# values. The shared defaults carry their own unit ("5s", "10MiB", "24MiB/s"),
+# so convert each value to the unit the template appends. A plain number is
+# taken to be in that unit already. An unknown unit fails the render rather
+# than being read as a plain number. The _cassandra_*_units tables are in
+# vars/main.yml.
 
+# ----- durations, rendered with ms -----
+cassandra_max_hint_window_in_ms: "{{ (cassandra_max_hint_window | default(10800000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_max_hint_window | default(10800000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_hints_flush_period_in_ms: "{{ (cassandra_hints_flush_period | default(10000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_hints_flush_period | default(10000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_roles_validity_in_ms: "{{ (cassandra_roles_validity | default(120000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_roles_validity | default(120000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_roles_update_interval_in_ms: "{{ (cassandra_roles_update_interval | default(10000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_roles_update_interval | default(10000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_permissions_validity_in_ms: "{{ (cassandra_permissions_validity | default(60000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_permissions_validity | default(60000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_permissions_update_interval_in_ms: "{{ (cassandra_permissions_update_interval | default(10000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_permissions_update_interval | default(10000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_credentials_validity_in_ms: "{{ (cassandra_credentials_validity | default(120000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_credentials_validity | default(120000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_credentials_update_interval_in_ms: "{{ (cassandra_credentials_update_interval | default(10000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_credentials_update_interval | default(10000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_commitlog_sync_period_in_ms: "{{ (cassandra_commitlog_sync_period | default(10000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_commitlog_sync_period | default(10000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_read_request_timeout_in_ms: "{{ (cassandra_read_request_timeout | default(5000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_read_request_timeout | default(5000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_range_request_timeout_in_ms: "{{ (cassandra_range_request_timeout | default(10000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_range_request_timeout | default(10000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_write_request_timeout_in_ms: "{{ (cassandra_write_request_timeout | default(2000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_write_request_timeout | default(2000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_counter_write_request_timeout_in_ms: "{{ (cassandra_counter_write_request_timeout | default(5000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_counter_write_request_timeout | default(5000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_cas_contention_timeout_in_ms: "{{ (cassandra_cas_contention_timeout | default(1000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_cas_contention_timeout | default(1000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_truncate_request_timeout_in_ms: "{{ (cassandra_truncate_request_timeout | default(60000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_truncate_request_timeout | default(60000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_request_timeout_in_ms: "{{ (cassandra_request_timeout | default(10000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_request_timeout | default(10000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_streaming_socket_timeout_in_ms: "{{ (cassandra_streaming_socket_timeout | default(86400000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_streaming_socket_timeout | default(86400000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_dynamic_snitch_update_interval_in_ms: "{{ (cassandra_dynamic_snitch_update_interval | default(100) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_dynamic_snitch_update_interval | default(100) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_dynamic_snitch_reset_interval_in_ms: "{{ (cassandra_dynamic_snitch_reset_interval | default(600000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_dynamic_snitch_reset_interval | default(600000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_gc_log_threshold_in_ms: "{{ (cassandra_gc_log_threshold | default(200) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_gc_log_threshold | default(200) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_gc_warn_threshold_in_ms: "{{ (cassandra_gc_warn_threshold | default(1000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_gc_warn_threshold | default(1000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+cassandra_native_transport_idle_timeout_in_ms: "{{ (cassandra_native_transport_idle_timeout | default(60000) | string | regex_replace('[^0-9.]', '') | float * (_cassandra_ms_units[cassandra_native_transport_idle_timeout | default(60000) | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+
+# Rendered with m
+cassandra_index_summary_resize_interval_in_minutes: "{{ (cassandra_index_summary_resize_interval | default('60m') | string | regex_replace('[^0-9.]', '') | float * ((cassandra_index_summary_resize_interval | default('60m') | string | regex_replace('[0-9. ]', '') | lower) | ternary(_cassandra_ms_units[cassandra_index_summary_resize_interval | default('60m') | string | regex_replace('[0-9. ]', '') | lower] / 60000, 1))) | int }}"
+
+# Rendered with s
+cassandra_counter_cache_save_period_in_secs: "{{ (cassandra_counter_cache_save_period | default('2h') | string | regex_replace('[^0-9.]', '') | float * (_cassandra_secs_units[cassandra_counter_cache_save_period | default('2h') | string | regex_replace('[0-9. ]', '') | lower])) | int }}"
+
+# ----- sizes, rendered with KiB -----
+cassandra_hinted_handoff_throttle_in_kb: "{{ (cassandra_hinted_handoff_throttle | default(1024) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_kb_units[cassandra_hinted_handoff_throttle | default(1024) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_batchlog_replay_throttle_in_kb: "{{ (cassandra_batchlog_replay_throttle | default(1024) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_kb_units[cassandra_batchlog_replay_throttle | default(1024) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_trickle_fsync_interval_in_kb: "{{ (cassandra_trickle_fsync_interval | default(10240) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_kb_units[cassandra_trickle_fsync_interval | default(10240) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_column_index_size_in_kb: "{{ (cassandra_column_index_size | default(64) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_kb_units[cassandra_column_index_size | default(64) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_batch_size_warn_threshold_in_kb: "{{ (cassandra_batch_size_warn_threshold | default(64) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_kb_units[cassandra_batch_size_warn_threshold | default(64) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_batch_size_fail_threshold_in_kb: "{{ (cassandra_batch_size_fail_threshold | default(640) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_kb_units[cassandra_batch_size_fail_threshold | default(640) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_column_index_cache_size_in_kb: "{{ (cassandra_column_index_cache_size | default(2) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_kb_units[cassandra_column_index_cache_size | default(2) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+
+# ----- sizes, rendered with MiB -----
+cassandra_max_hints_file_size_in_mb: "{{ (cassandra_max_hints_file_size | default(128) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_max_hints_file_size | default(128) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_key_cache_size_in_mb: "{{ (cassandra_key_cache_size | default(512) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_key_cache_size | default(512) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_row_cache_size_in_mb: "{{ (cassandra_row_cache_size | default(0) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_row_cache_size | default(0) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_commitlog_segment_size_in_mb: "{{ (cassandra_commitlog_segment_size | default(32) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_commitlog_segment_size | default(32) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_file_cache_size_in_mb: "{{ (cassandra_file_cache_size | default(512) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_file_cache_size | default(512) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_memtable_heap_space_in_mb: "{{ (cassandra_memtable_heap_space | default(1024) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_memtable_heap_space | default(1024) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_memtable_offheap_space_in_mb: "{{ (cassandra_memtable_offheap_space | default(4096) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_memtable_offheap_space | default(4096) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_commitlog_total_space_in_mb: "{{ (cassandra_commitlog_total_space | default(16384) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_commitlog_total_space | default(16384) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_native_transport_max_frame_size_in_mb: "{{ (cassandra_native_transport_max_frame_size | default(256) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_native_transport_max_frame_size | default(256) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_sstable_preemptive_open_interval_in_mb: "{{ (cassandra_sstable_preemptive_open_interval | default(50) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_sstable_preemptive_open_interval | default(50) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_max_value_size_in_mb: "{{ (cassandra_max_value_size | default(256) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_max_value_size | default(256) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_jvm_gc_log_file_max_size_mb: "{{ (cassandra_jvm_gc_log_file_max_size | default(10) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_jvm_gc_log_file_max_size | default(10) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_prepared_statements_cache_size_mb: "{{ (cassandra_prepared_statements_cache_size | default(20) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_prepared_statements_cache_size | default(20) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_compaction_large_partition_warning_threshold_mb: "{{ (cassandra_compaction_large_partition_warning_threshold | default(100) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_compaction_large_partition_warning_threshold | default(100) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+
+# Empty or null means automatic sizing. Converting it would give 0, which disables
+# the counter cache.
+cassandra_counter_cache_size_in_mb: "{{ '' if (cassandra_counter_cache_size | default('', true) | string) == '' else (cassandra_counter_cache_size | string | regex_replace('[^0-9.]', '') | float * _cassandra_mb_units[cassandra_counter_cache_size | string | regex_replace('[0-9. ]', '')]) | int }}"
+
+# ----- throughput, rendered with MiB/s -----
+cassandra_compaction_throughput_mb_per_sec: "{{ (cassandra_compaction_throughput | default(64) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_compaction_throughput | default(64) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_stream_throughput_outbound_megabits_per_sec: "{{ (cassandra_stream_throughput_outbound | default(24) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_stream_throughput_outbound | default(24) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_inter_dc_stream_throughput_outbound_megabits_per_sec: "{{ (cassandra_inter_dc_stream_throughput_outbound | default(24) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_inter_dc_stream_throughput_outbound | default(24) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_entire_sstable_stream_throughput_outbound_mb_per_sec: "{{ (cassandra_entire_sstable_stream_throughput_outbound | default(24) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_entire_sstable_stream_throughput_outbound | default(24) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
+cassandra_entire_sstable_inter_dc_stream_throughput_outbound_mb_per_sec: "{{ (cassandra_entire_sstable_inter_dc_stream_throughput_outbound | default(24) | string | regex_replace('/s$', '') | regex_replace('[^0-9.]', '') | float * (_cassandra_mb_units[cassandra_entire_sstable_inter_dc_stream_throughput_outbound | default(24) | string | regex_replace('/s$', '') | regex_replace('[0-9. ]', '')])) | int }}"
 
 # Tracing
 cassandra_tracetype_query_ttl: 86400
@@ -55,6 +78,5 @@ cassandra_tracetype_repair_ttl: 604800
 
 cassandra_enable_user_defined_functions: false
 cassandra_enable_scripted_user_defined_functions: false
-cassandra_compaction_large_partition_warning_threshold_mb: "{{ cassandra_compaction_large_partition_warning_threshold | default(100) | regex_replace('[^0-9]', '') }}"
 
 cassandra_enable_materialized_views: "{{ cassandra_materialized_views_enabled | default(false) | bool }}"

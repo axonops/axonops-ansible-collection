@@ -192,6 +192,28 @@ See `defaults/main.yml` for the full list of PEM variables (`cassandra_ssl_inter
 
 For a rolling version upgrade without an outage, see [Upgrading Existing Deployments](../../docs/upgrading.md).
 
+### After 0.8.0 — Cassandra 4.1 durations and sizes corrected
+
+Earlier versions wrote wrong values to `cassandra.yaml` on Cassandra 4.1. Some
+stopped Cassandra starting (`credentials_validity: 2mms`), and others were too
+small, for example `read_request_timeout: 5ms` instead of 5 seconds. The role now
+converts each value to the unit the template writes. See
+[Durations and sizes](../../docs/roles/cassandra.md#durations-and-sizes).
+
+On a running 4.1 node, the next run changes these settings in `cassandra.yaml`
+and restarts Cassandra: `read_request_timeout`, `range_request_timeout`,
+`write_request_timeout`, `counter_write_request_timeout`,
+`cas_contention_timeout`, `truncate_request_timeout`, `request_timeout`,
+`roles_validity`, `roles_update_interval`, `permissions_validity`,
+`permissions_update_interval`, `credentials_validity`,
+`credentials_update_interval`, `commitlog_sync_period`,
+`dynamic_snitch_reset_interval`, `trickle_fsync_interval`, `counter_cache_size`,
+`counter_cache_save_period` and the two `entire_sstable_*_throughput_outbound`
+settings. Run it one node at a time (`serial: 1`).
+
+If you worked around the bug by setting plain numbers on 4.1 hosts, those still
+mean the same thing and need no change.
+
 ### 0.6.0 — `cassandra_data_directory` default changed (breaking)
 
 `cassandra_data_directory` now defaults to `/var/lib/cassandra/data` (previously
