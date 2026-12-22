@@ -36,6 +36,19 @@ axon_agent_tls_certfile: /path/to/cert.crt
 axon_agent_tls_keyfile: /path/to/cert.key
 ```
 
+## Latest version check
+
+Before the package install the role compares pinned and installed versions with the latest AxonOps releases.
+A pinned version older than the latest release prints a `WARNING:` line. See
+[Latest version check](../../docs/roles/agent.md#latest-version-check).
+
+```yaml
+axonops_version_check_enabled: true            # false: no request, no hints
+axonops_version_check_url: https://version.axonops.cloud/api/public/versions  # or an internal mirror
+axonops_version_check_host: localhost          # host the request runs from
+axonops_version_check_fail_on_outdated: false  # true: fail on an old pin before any package changes
+```
+
 ## Running
 
 ```yaml

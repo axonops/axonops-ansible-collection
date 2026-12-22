@@ -106,6 +106,11 @@ Performs pre-installation checks to ensure systems meet requirements.
 
 **Use when**: Before deploying Cassandra or AxonOps components to validate system readiness.
 
+#### [version_check](version_check.md)
+Compares installed and pinned AxonOps versions with the latest releases from the public AxonOps version service. The `agent`, `server` and `dash` roles run it before their install; `axonops.axonops.check_versions` runs it as a read-only report.
+
+**Use when**: Checking whether AxonOps components are behind the latest release. Turn it off with `axonops_version_check_enabled: false`.
+
 #### [docker](../../roles/docker/README.md)
 Installs Docker CE and the Compose plugin on Linux.
 
@@ -139,6 +144,7 @@ Deploys an AxonOps stack (OpenSearch, axon-server, axon-dash, one to three Cassa
 | **openldap** | LDAP directory for people who have none (optional) | Server |
 | **pki_agent** | OpenBao-managed certificates | Cassandra, OpenSearch nodes |
 | **preflight** | System validation | Before any installation |
+| **version_check** | Installed and pinned AxonOps versions against the latest releases | Agent, server, dash |
 | **docker** | Docker CE and Compose plugin | Devcluster |
 | **devcluster** | Docker Compose dev/demo stack (not for production) | Docker |
 

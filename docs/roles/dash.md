@@ -116,6 +116,35 @@ Set `axon_dash_logrotate_enabled` back to `false` to remove the file. The logs a
 | `axonops_debian_repository_key_url` | `https://packages.axonops.com/apt/repo-signing-key.gpg` | URL of the Debian repository signing key. Hosts that already have the key keep it: if the mirror signs with another key, delete `/tmp/axonops-repo-signing-key.gpg` and `/usr/share/keyrings/axonops-archive-keyring.gpg` on them |
 | `has_internet_access` | `true` | Whether the system has internet access |
 
+## Latest version check
+
+Before the package install, the role compares `axon-dash` with the latest release from the public AxonOps version service, through the [version_check](version_check.md) role. The rules are the same as the "upgrade available" hints in the AxonOps dashboard. The request runs from the control node by default, at most once per run. It takes at most 5 seconds and never stops the install on its own.
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object |
+| `axonops_version_check_host` | str | `localhost` | The host the request runs from |
+| `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before any package changes |
+
+`axon_dash_version` is a pin when it is not empty. A pinned version older than the latest release prints:
+
+```text
+WARNING: axon-dash 2.1.0 is pinned (axon_dash_version), but the latest release is 2.1.1.
+```
+
+With `axonops_version_check_fail_on_outdated: true` the play fails with the same line, followed by `Set axonops_version_check_fail_on_outdated: false to allow it.` It never fails when the service could not be checked.
+
+A version that is not pinned gives no warning. After the install the role prints:
+
+```text
+axon-dash 2.1.1 installed (latest release: 2.1.1).
+```
+
+When the service cannot be checked, the play prints `Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.` once and goes on.
+
+To turn the check off, set `axonops_version_check_enabled: false`, or skip it for one run with `--skip-tags version_check`. The results are kept in the `axonops_version_check_results` fact. `ansible-playbook axonops.axonops.check_versions` reports the installed versions and installs nothing.
+
 ## Dependencies
 
 - AxonOps Server must be installed and running
@@ -294,7 +323,7 @@ Default credentials are configured during the AxonOps Server setup.
 
 ## Tags
 
-The role defines no `dash` tag. Add a tag to the role in your playbook (for example `tags: axonops-dashboard`) to run it selectively. The repository tasks carry the `axon_dash_repo` tag.
+The role defines no `dash` tag. Add a tag to the role in the playbook (for example `tags: axonops-dashboard`) to run it selectively. The repository tasks carry the `axon_dash_repo` tag. The latest version check carries the `version_check` tag.
 
 ## Notes
 
