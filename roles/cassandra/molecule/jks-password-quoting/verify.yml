@@ -149,6 +149,21 @@
   vars:
     verify_template: "../../templates/{{ cassandra_version.split('.')[:2] | join('.') }}.x/cassandra.yaml.j2"
   tasks:
+    # Each template has a key that the others do not have. This shows that the play renders
+    # the template of the version that the scenario sets.
+    - name: The template of the scenario version is rendered
+      ansible.builtin.assert:
+        that:
+          - _markers[jks_password_quoting_version.split('.')[:2] | join('.')] in _yaml
+          - _markers.values() | select('in', _yaml) | list | length == 1
+        fail_msg: "Rendered {{ verify_template }} for version {{ jks_password_quoting_version }}."
+      vars:
+        _markers:
+          "3.11": back_pressure_enabled
+          "4.1": compaction_large_partition_warning_threshold
+          "5.0": cidr_authorizer
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+
     # A number in the inventory, such as 123 without quotes, must still be written as a string.
     - name: A password given as a number is written as a string
       ansible.builtin.assert:

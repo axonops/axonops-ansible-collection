@@ -20,6 +20,7 @@ provisioner:
     group_vars:
       all:
         cassandra_version: "3.11.17"
+        jks_password_quoting_version: "3.11.17"
   playbooks:
     prepare: ../jks-password-quoting/prepare.yml
     converge: ../jks-password-quoting/converge.yml
