@@ -1,0 +1,97 @@
+---
+- name: Verify the requests the stub version service got
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the stub request log
+      ansible.builtin.slurp:
+        src: "{{ version_stub_log }}"
+      register: agent_stub_log
+
+    - name: Parse the stub request log
+      ansible.builtin.set_fact:
+        agent_requests: "{{ agent_stub_log.content | b64decode | split('\n') | select | map('from_json') | list }}"
+
+    - name: Assert one request for each case with the check on, and none with it off
+      ansible.builtin.assert:
+        that:
+          - agent_requests | selectattr('port', 'equalto', item.port) | list | length == item.count
+        fail_msg: "Port {{ item.port }} ({{ item.case }}) got {{ agent_requests | selectattr('port', 'equalto', item.port) | list | length }} requests"
+      loop:
+        - {port: 38181, count: 1, case: "(a) pinned older"}
+        - {port: 38182, count: 1, case: "(d) fail on outdated"}
+        - {port: 38184, count: 1, case: "(b) pinned equal"}
+        - {port: 38185, count: 1, case: "(c) not pinned"}
+        - {port: 38186, count: 0, case: "(f) turned off"}
+        - {port: 38187, count: 1, case: "report, only axon-agent"}
+        - {port: 38188, count: 1, case: "report, DSE agent"}
+      loop_control:
+        label: "{{ item.case }}"
+
+    - name: Assert every request is a bare GET of the versions path
+      ansible.builtin.assert:
+        that:
+          - item.method == 'GET'
+          - item.path == '/api/public/versions'
+          - item.body == ''
+          - item.headers.keys() | map('lower') | select('in', ['cookie', 'authorization']) | list == []
+          - item.headers['User-Agent'] == 'ansible-httpget'
+      loop: "{{ agent_requests }}"
+      loop_control:
+        label: "{{ item.port }} {{ item.method }} {{ item.path }}"
+
+- name: Verify the messages of the converge run
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _could_not: "Could not check the latest AxonOps versions at "
+  tasks:
+    # Read once: the log grows with the output of this play.
+    - name: Read the log of the converge run
+      ansible.builtin.set_fact:
+        agent_log: >-
+          {{ (lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'ANSIBLE_LOG_PATH'))
+              .split('PLAY [Version check (a)'))[-1] }}
+      no_log: true
+
+    - name: Assert each message is printed as expected
+      ansible.builtin.assert:
+        that:
+          - agent_log.count(item.text) == item.count
+        fail_msg: "Expected {{ item.count }} of {{ item.text }}, found {{ agent_log.count(item.text) }}"
+      loop:
+        # (a): the warning, once.
+        - text: '"msg": "WARNING: axon-agent 2.0.30 is pinned (axon_agent_version), but the latest release is 2.0.36."'
+          count: 1
+        # (b): no warning for a pin equal to the latest release.
+        - text: "WARNING: axon-agent 2.0.36 is pinned"
+          count: 0
+        # (c): the installed version of an unpinned package, once.
+        - text: '"msg": "axon-agent 2.0.36 installed (latest release: 2.0.36)."'
+          count: 1
+        # (e): the could-not-check message, once, and for no other case.
+        - text: "{{ _could_not }}http://127.0.0.1:38183/api/public/versions: "
+          count: 1
+        - text: "{{ _could_not }}"
+          count: 1
+        # The report, once per run.
+        - text: '"msg": "axon-agent 2.0.36, latest 2.0.36: up to date"'
+          count: 2
+      loop_control:
+        label: "{{ item.text }}"
+
+    - name: Assert (d) failed with the fail-on-outdated message
+      ansible.builtin.assert:
+        that:
+          - agent_log.count(_text) >= 1
+      vars:
+        _text: >-
+          WARNING: axon-agent 2.0.33 is pinned (axon_agent_version), but the latest release is 2.0.36.
+          Set axonops_version_check_fail_on_outdated: false to allow it.
+
+    - name: Assert the report shows no hint for the DSE Java agent
+      ansible.builtin.assert:
+        that:
+          - agent_log is regex(_pattern)
+      vars:
+        _pattern: '"msg": "axon-dse6[.]7-agent [0-9][^ ]*, latest unknown: unknown"'

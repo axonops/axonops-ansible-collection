@@ -1,0 +1,64 @@
+---
+- name: Verify the requests and the messages
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _dir: "{{ lookup('ansible.builtin.env', 'VERSION_STUB_DIR') }}"
+    _could_not: "Could not check the latest AxonOps versions at "
+  tasks:
+    # Read once: the log grows with the output of this play.
+    - name: Read the stub request log and the log of the converge run
+      ansible.builtin.set_fact:
+        version_check_requests: "{{ lookup('ansible.builtin.file', _dir ~ '/version-stub.log') | split('\n') | select | map('from_json') | list }}"
+        version_check_log: >-
+          {{ (lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'ANSIBLE_LOG_PATH'))
+              .split('PLAY [Version check converge]'))[-1] }}
+      no_log: true
+
+    - name: Assert one request per URL for the whole run
+      ansible.builtin.assert:
+        that:
+          - version_check_requests | selectattr('port', 'equalto', item.port) | list | length == item.count
+        fail_msg: "Port {{ item.port }} got {{ version_check_requests | selectattr('port', 'equalto', item.port) | list | length }} requests"
+      loop:
+        # Three batches with serial: 1, and a later play.
+        - {port: 38081, count: 1}
+        # Three hosts, a service that does not answer.
+        - {port: 38082, count: 1}
+        # The check turned off.
+        - {port: 38084, count: 0}
+
+    - name: Assert every request is a bare GET of the versions path
+      ansible.builtin.assert:
+        that:
+          - item.method == 'GET'
+          - item.path == '/api/public/versions'
+          - item.body == ''
+          - item.headers.keys() | map('lower') | select('in', ['cookie', 'authorization']) | list == []
+          - item.headers['User-Agent'] == 'ansible-httpget'
+      loop: "{{ version_check_requests }}"
+      loop_control:
+        label: "{{ item.port }} {{ item.method }} {{ item.path }}"
+
+    - name: Assert each message is printed as expected
+      ansible.builtin.assert:
+        that:
+          - version_check_log.count(item.text) == item.count
+        fail_msg: "Expected {{ item.count }} of {{ item.text }}, found {{ version_check_log.count(item.text) }}"
+      loop:
+        # One warning per host in the serial play.
+        - text: '"msg": "WARNING: axon-agent 2.0.30 is pinned (axon_agent_version), but the latest release is 2.0.36."'
+          count: 3
+        - text: "WARNING: axon-agent 2.0.36 is pinned"
+          count: 0
+        # Once per run for each URL that could not be checked, whatever the number of hosts.
+        - text: '"msg": "{{ _could_not }}http://127.0.0.1:38082/api/public/versions: no answer within 5 seconds. No version hints are shown."'
+          count: 1
+        - text: "{{ _could_not }}http://127.0.0.1:38083/api/public/versions: "
+          count: 1
+        - text: "{{ _could_not }}"
+          count: 2
+        - text: '"msg": "The latest version check is turned off (axonops_version_check_enabled is false)."'
+          count: 1
+      loop_control:
+        label: "{{ item.text }}"

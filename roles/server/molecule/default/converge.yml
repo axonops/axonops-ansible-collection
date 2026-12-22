@@ -92,6 +92,29 @@
       userFilter: "(uid=%s)"
       rolesAttribute: memberOf
       callAttempts: 3
+    # The latest version check against a stub in the instance.
+    axonops_version_check_enabled: true
+    axonops_version_check_host: "{{ inventory_hostname }}"
+    axonops_version_check_url: http://127.0.0.1:38281/api/public/versions
+
+  pre_tasks:
+    - name: Start a stub version service with a newer axon-server
+      ansible.builtin.include_tasks: ../../../version_check/molecule/shared/tasks/start_stub.yml
+      vars:
+        version_stub_ports: [38281]
+        version_stub_log: /tmp/version-stub.log
+        version_stub_body: {axon-server: "2.1.1", axon-dash: "2.1.0"}
 
   roles:
     - role: server
+
+  post_tasks:
+    - name: Assert the pinned axon-server is behind the stub's latest release
+      ansible.builtin.assert:
+        that:
+          - axonops_latest_versions.checked
+          - axonops_version_check_results['axon-server'].pinned == '2.1.0'
+          - axonops_version_check_results['axon-server'].installed == '2.1.0'
+          - axonops_version_check_results['axon-server'].latest == '2.1.1'
+          - axonops_version_check_results['axon-server'].upgrade_available
+          - axonops_version_check_results['axon-server'].status == 'upgrade_available'

@@ -1,0 +1,9 @@
+---
+- name: Stop the stub version service
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _dir: "{{ lookup('ansible.builtin.env', 'VERSION_STUB_DIR') }}"
+  tasks:
+    - name: Stop the stub version service
+      ansible.builtin.include_tasks: tasks/stop_stub.yml

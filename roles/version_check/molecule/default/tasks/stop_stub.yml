@@ -1,0 +1,6 @@
+---
+- name: Stop the stub version service
+  ansible.builtin.shell: |
+    if [ -f "{{ _dir }}/version-stub.pid" ]; then kill "$(cat "{{ _dir }}/version-stub.pid")" || true; fi
+    rm -f "{{ _dir }}/version-stub.pid" "{{ _dir }}/version-stub.log"
+  changed_when: true
