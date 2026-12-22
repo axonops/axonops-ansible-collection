@@ -70,11 +70,21 @@
   gather_facts: true
   vars_files:
     - ../../defaults/main.yml
-    - "../../vars/cassandra-{{ '4.1' if cassandra_version.startswith('4.1') else '5.0' }}.yml"
+    - "../../vars/cassandra-{{ verify_version[:3] }}.yml"
   vars:
     cassandra_dc: dc1
-    verify_template: "../../templates/{{ '4.1' if cassandra_version.startswith('4.1') else '5.0' }}.x/cassandra.yaml.j2"
+    # defaults/main.yml sets cassandra_version too, and vars_files win over the inventory.
+    # hostvars still has the version of the scenario.
+    verify_version: "{{ hostvars[inventory_hostname].cassandra_version }}"
+    verify_template: "../../templates/{{ verify_version[:3] }}.x/cassandra.yaml.j2"
   tasks:
+    - name: The template is the one of the scenario's Cassandra version
+      ansible.builtin.assert:
+        that: verify_template == '../../templates/' ~ _inventory_version[:3] ~ '.x/cassandra.yaml.j2'
+        fail_msg: "{{ verify_template }} is not the template of Cassandra {{ _inventory_version }}."
+      vars:
+        _inventory_version: "{{ hostvars[inventory_hostname].cassandra_version }}"
+
     - name: The password of an encrypted key is written
       ansible.builtin.assert:
         that:

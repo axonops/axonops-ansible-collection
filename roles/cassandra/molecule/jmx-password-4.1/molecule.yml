@@ -16,6 +16,9 @@ platforms:
     pre_build_image: true
 provisioner:
   name: ansible
+  options:
+    # Converge runs with --diff, so that CI can check the JMX password is not printed.
+    diff: true
   # The playbooks are shared with the jmx-password scenario.
   playbooks:
     converge: ../jmx-password/converge.yml

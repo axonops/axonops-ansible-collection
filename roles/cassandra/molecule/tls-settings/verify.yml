@@ -32,7 +32,7 @@
 
     - name: Read the copied files
       ansible.builtin.stat:
-        path: "/opt/ssl/{{ item }}"
+        path: "/opt/ssl/{{ item | basename }}"
       loop: "{{ cassandra_ssl_files }}"
       register: verify_files
 

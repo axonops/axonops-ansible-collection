@@ -186,6 +186,23 @@ nodetool upgradesstables
 - Do not change the schema, add or remove nodes, or run repairs while the cluster has mixed versions.
 - Take a snapshot before starting: `nodetool snapshot -t pre-upgrade`.
 - Rolling back after SSTables have been rewritten is not supported. Restore from the snapshot.
+- TLS settings on Cassandra 5.0 (releases after collection 0.8.0): `cassandra_ssl_internode_protocol`,
+  `cassandra_cipher_suites_server_encryption` and `cassandra_ssl_internode_require_client_auth`
+  had no effect on 5.0 before, and with PEM neither did `cassandra_ssl_client_encryption_protocol`
+  and `cassandra_cipher_suites_client_encryption`. They are now written to `cassandra.yaml`, so
+  on a 5.0 cluster that already sets them, `cassandra.yaml` changes, Cassandra restarts, and
+  values that were ignored now decide who can connect. Check them before the upgrade:
+  - With `cassandra_ssl_internode_require_client_auth: true`, the certificate and truststore of
+    every node must be valid for client authentication, or the nodes cannot connect to each
+    other. `false` turns the check off between nodes, even when
+    `cassandra_ssl_client_require_client_auth` is `true`. When it is not set, 5.0 still uses
+    the client setting.
+  - `cassandra_ssl_files` are now also copied when only client TLS is on. They replace files
+    with the same name in `cassandra_ssl_path`, so the copies on the control node must be
+    current.
+  - `cassandra_ssl_internode_require_client_auth` no longer has a default, and the unused
+    variable `cassandra_server_encryption_options_require_client_auth` was removed. Playbooks
+    that read them need their own default.
 - For the `cassandra_data_directory` default change in 0.6.0, see "Upgrade Notes" in the [cassandra role README](../roles/cassandra/README.md).
 
 ## Kafka

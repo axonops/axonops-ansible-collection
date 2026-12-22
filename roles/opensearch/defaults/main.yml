@@ -76,6 +76,8 @@ opensearch_tlstool_checksum: sha256:97efc3cbc560a99e59bfdab3d896749a124d1945ce9c
 # against opensearch_tlstool_checksum). Use for air-gapped control nodes or
 # when Python downloads from Maven Central are unreliable.
 opensearch_tlstool_local_archive: ""
+# Java 11+ on the control node used by the tlstool (JAVA_HOME); empty uses java from PATH.
+opensearch_tlstool_java_home: ""
 # Certificate validity (days)
 opensearch_cert_valid_days: 730
 # Domain name used in certificate DNs
