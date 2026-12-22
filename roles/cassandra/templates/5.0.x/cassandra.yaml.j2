@@ -1820,7 +1820,7 @@ server_encryption_options:
       trusted_certificates: |
 {{ cassandra_ssl_internode_pem_trusted_certificates | indent(8, first=True) }}
 {% if cassandra_ssl_internode_pem_private_key_password | default('') != '' %}
-      private_key_password: {{ cassandra_ssl_internode_pem_private_key_password }}
+      private_key_password: {{ cassandra_ssl_internode_pem_private_key_password | to_json }}
 {% endif %}
 {% if cassandra_ssl_internode_pem_outbound_private_key | default('') != '' %}
       outbound_private_key: |
@@ -1828,7 +1828,7 @@ server_encryption_options:
       outbound_trusted_certificates: |
 {{ cassandra_ssl_internode_pem_outbound_trusted_certificates | indent(8, first=True) }}
 {% if cassandra_ssl_internode_pem_outbound_private_key_password | default('') != '' %}
-      outbound_private_key_password: {{ cassandra_ssl_internode_pem_outbound_private_key_password }}
+      outbound_private_key_password: {{ cassandra_ssl_internode_pem_outbound_private_key_password | to_json }}
 {% endif %}
 {% endif %}
 {% else %}
@@ -1918,7 +1918,7 @@ client_encryption_options:
       trusted_certificates: |
 {{ cassandra_ssl_client_pem_trusted_certificates | indent(8, first=True) }}
 {% if cassandra_ssl_client_pem_private_key_password | default('') != '' %}
-      private_key_password: {{ cassandra_ssl_client_pem_private_key_password }}
+      private_key_password: {{ cassandra_ssl_client_pem_private_key_password | to_json }}
 {% endif %}
 {% else %}
   keystore: {{ cassandra_ssl_client_keystore_file }}
