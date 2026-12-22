@@ -68,6 +68,63 @@
         connected: "{{ states.results[1].content | b64decode | from_json }}"
         changed_env: "{{ connected.files | dict2items | selectattr('key', 'match', '.*/cassandra-env.sh$') | rejectattr('value', 'in', before.files.values() | list) | list }}"
 
+# libnss-extrausers stands in for LDAP or SSSD: its users and groups are not in /etc/passwd
+# and /etc/group, so usermod cannot change them.
+- name: Add a user and a group from outside /etc/passwd and /etc/group
+  hosts: cassandra
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Add the stand-in for a directory user
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        - name: Install libnss-extrausers
+          ansible.builtin.apt:
+            name: libnss-extrausers
+            state: present
+          environment:
+            NEEDRESTART_MODE: l
+
+        - name: Keep a copy of nsswitch.conf
+          ansible.builtin.copy:
+            src: /etc/nsswitch.conf
+            dest: /root/nsswitch.conf.before
+            remote_src: true
+            mode: "0644"
+
+        - name: Look up users and groups in extrausers too
+          ansible.builtin.replace:
+            path: /etc/nsswitch.conf
+            regexp: '^(passwd|group):(\s+.*)$'
+            replace: '\1:\2 extrausers'
+
+        - name: Add the directory user and group
+          ansible.builtin.copy:
+            dest: "/var/lib/extrausers/{{ item.key }}"
+            content: "{{ item.value }}\n"
+            mode: "0644"
+          loop: "{{ {'passwd': 'diruser:x:5001:5001::/nonexistent:/usr/sbin/nologin', 'group': 'dirgroup:x:5001:'} | dict2items }}"
+
+        - name: Add the directory user to the axonops group twice
+          ansible.builtin.include_tasks: ../../../playbooks/tasks/join_axonops_group.yml
+          vars:
+            _user: diruser
+          loop: [1, 2]
+
+        - name: Check that the second pass did not add the user again
+          ansible.builtin.assert:
+            that: _joined is defined and _joined is skipped
+
+        - name: Read the groups of the directory user
+          ansible.builtin.command:
+            argv: [id, -nG, diruser]
+          register: diruser_groups
+          changed_when: false
+
+        - name: Check that the directory user is in the axonops group
+          ansible.builtin.assert:
+            that: "'axonops' in diruser_groups.stdout.split()"
+
 - name: Check that the playbooks refuse unsafe settings
   hosts: cassandra
   become: true
@@ -110,7 +167,18 @@
       ansible.builtin.include_tasks: refuse.yml
       loop_control:
         loop_var: case
-      loop:
+      loop: "{{ unsafe_cases + (directory_cases if install_method != 'rpm' else []) + last_cases }}"
+      vars:
+        directory_cases:
+          - {playbook: connect_existing_cluster, extra: {cassandra_group: dirgroup}, message: "is not in /etc/group"}
+        # A wrong service or folder drained Cassandra or removed the agent before they were
+        # refused, so these come last.
+        last_cases:
+          - {playbook: rolling_restart, extra: {cassandra_service: cron}, message: "runs as the systemd service"}
+          - {playbook: disconnect_existing_cluster, extra: {axon_agent_cassandra_config_directory: /root/otherconf},
+             message: "does not match the running Cassandra"}
+        unsafe_cases:
+        - {playbook: connect_existing_cluster, extra: {cassandra_service: "cassandra:dc1"}, message: "must be plain names"}
         - {playbook: connect_existing_cluster, extra: {axon_java_agent: axon-cassandra4.1-agent}, message: does not match}
         - {playbook: connect_existing_cluster, extra: {axon_java_agent: ""}, message: does not match}
         - {playbook: connect_existing_cluster, extra: {cassandra_service: "cassandra,/bin/sh"}, message: cassandra_service}
@@ -197,6 +265,57 @@
         before: "{{ (env_files.results[0].content | b64decode).splitlines() }}"
         after: "{{ (env_files.results[1].content | b64decode).splitlines() }}"
 
+    - name: Check that removal does not let needrestart restart Cassandra
+      ansible.builtin.assert:
+        that: (lookup('ansible.builtin.file', playbook_dir ~ '/../../../playbooks/disconnect_existing_cluster.yml') | from_yaml)[0].environment.NEEDRESTART_MODE == 'l'
+
+    - name: Take away axonops-jvm.options
+      ansible.builtin.command:
+        argv: [mv, /usr/share/axonops/axonops-jvm.options, /root/axonops-jvm.options]
+      changed_when: true
+
+    - name: Check that connecting stops when cassandra-env.sh would source a missing file
+      ansible.builtin.include_tasks: refuse.yml
+      vars:
+        case: {playbook: connect_existing_cluster, extra: {}, message: "axonops-jvm.options is missing"}
+
+    - name: Put back axonops-jvm.options
+      ansible.builtin.command:
+        argv: [mv, /root/axonops-jvm.options, /usr/share/axonops/axonops-jvm.options]
+      changed_when: true
+
+- name: Remove the user and the group from outside /etc/passwd and /etc/group
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Remove the stand-in for a directory user
+      when: install_method != 'rpm'
+      block:
+        - name: Take the directory user out of the axonops group
+          ansible.builtin.command:
+            argv: [gpasswd, -d, diruser, axonops]
+          changed_when: true
+
+        - name: Put back nsswitch.conf
+          ansible.builtin.copy:
+            src: /root/nsswitch.conf.before
+            dest: /etc/nsswitch.conf
+            remote_src: true
+            mode: "0644"
+
+        - name: Remove the copy and the extrausers files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: [/root/nsswitch.conf.before, /var/lib/extrausers]
+
+        - name: Remove libnss-extrausers
+          ansible.builtin.apt:
+            name: libnss-extrausers
+            state: absent
+            purge: true
+
 - name: Leave axon-agent running without the Cassandra group
   hosts: cassandra
   become: true
@@ -256,6 +375,184 @@
       ansible.builtin.include_tasks: agent_groups.yml
       vars:
         cassandra_pid: "{{ process.stdout_lines | select('match', 'pid=') | first | split('=') | last }}"
+
+- name: Check the removal and restart of a stopped or client-less Cassandra
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  vars:
+    settings: "{{ dict(setting_names | zip(setting_names | map('extract', hostvars[inventory_hostname]))) }}"
+    setting_names: [axon_java_agent, axon_agent_cassandra_config_directory, cassandra_user, cassandra_group, cassandra_service,
+                    cassandra_nodetool, cassandra_jmx_user, cassandra_jmx_password]
+    nodetool: >-
+      {{ [cassandra_nodetool] + (['-u', cassandra_jmx_user, '-pw', cassandra_jmx_password]
+         if cassandra_jmx_password | length > 0 else []) }}
+  tasks:
+    - name: Check that a dry run of the removal reports the running agent, not a line to remove by hand
+      ansible.builtin.include_tasks: refuse.yml
+      vars:
+        case: {playbook: disconnect_existing_cluster, extra: {}, ok: true, check: true,
+               message: "still runs with the Java agent", absent: "still loads AxonOps in these lines"}
+
+    - name: Keep a copy of cassandra-env.sh
+      ansible.builtin.copy:
+        src: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
+        dest: /root/cassandra-env.sh.stopped
+        remote_src: true
+        mode: "0600"
+
+    - name: Stop Cassandra
+      ansible.builtin.systemd_service:
+        name: "{{ cassandra_service }}"
+        state: stopped
+
+    # A node that does not start must be able to drop the Java agent line.
+    - name: Check that removal takes out the line but keeps the agent while Cassandra is stopped
+      ansible.builtin.include_tasks: refuse.yml
+      vars:
+        case: {playbook: disconnect_existing_cluster, extra: {}, ok: true, message: "Cassandra is not running"}
+
+    - name: Look for the Java agent line
+      ansible.builtin.command:
+        argv: [grep, -cxF, ". /usr/share/axonops/axonops-jvm.options", "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"]
+      register: stopped_line
+      changed_when: false
+      failed_when: stopped_line.rc > 1
+
+    - name: Look for the agent files
+      ansible.builtin.stat:
+        path: /usr/share/axonops/axonops-jvm.options
+      register: stopped_agent
+
+    - name: Check that the line is gone and the agent stays
+      ansible.builtin.assert:
+        that:
+          - stopped_line.stdout | int == 0
+          - stopped_agent.stat.exists
+
+    - name: Read cassandra-env.sh
+      ansible.builtin.stat:
+        path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
+      register: env_file
+
+    - name: Put back cassandra-env.sh
+      ansible.builtin.copy:
+        src: /root/cassandra-env.sh.stopped
+        dest: "{{ env_file.stat.path }}"
+        remote_src: true
+        owner: "{{ env_file.stat.pw_name }}"
+        group: "{{ env_file.stat.gr_name }}"
+        mode: "{{ env_file.stat.mode }}"
+
+    - name: Delete the copy of cassandra-env.sh
+      ansible.builtin.file:
+        path: /root/cassandra-env.sh.stopped
+        state: absent
+
+    - name: Keep a copy of cassandra.yaml
+      ansible.builtin.copy:
+        src: "{{ axon_agent_cassandra_config_directory }}/cassandra.yaml"
+        dest: /root/cassandra.yaml.before
+        remote_src: true
+        mode: "0600"
+
+    - name: Turn off the client port
+      ansible.builtin.replace:
+        path: "{{ axon_agent_cassandra_config_directory }}/cassandra.yaml"
+        regexp: '^start_native_transport:.*$'
+        replace: 'start_native_transport: false'
+
+    - name: Start Cassandra without the client port
+      ansible.builtin.systemd_service:
+        name: "{{ cassandra_service }}"
+        state: started
+
+    - name: Wait until Cassandra is up
+      ansible.builtin.command:
+        argv: "{{ nodetool + ['status'] }}"
+      register: ring
+      changed_when: false
+      until: ring.rc == 0 and ring.stdout_lines | select('match', 'UN ') | list | length > 0
+      retries: 60
+      delay: 5
+
+    # The Java process, not the service: systemd does not know the main
+    # process of a service started from an init.d script, as the Debian
+    # package does.
+    - name: Record the Cassandra process before the restart
+      ansible.builtin.command:
+        argv: [pgrep, -o, -f, org.apache.cassandra.service.CassandraDaemon]
+      register: pid_before
+      changed_when: false
+
+    # An empty cassandra_service means the default service, cassandra.
+    - name: Use the nodetool of the running Cassandra, the default service name and a short wait for the next restart
+      ansible.builtin.set_fact:
+        cassandra_nodetool: ""
+        cassandra_restart_timeout: 60
+        cassandra_service: "{{ '' if cassandra_service == 'cassandra' else cassandra_service }}"
+        service_before: "{{ cassandra_service }}"
+
+- name: Restart Cassandra that does not accept client connections
+  ansible.builtin.import_playbook: ../../../playbooks/rolling_restart.yml
+
+- name: Turn the client port on again
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the Cassandra process after the restart
+      ansible.builtin.command:
+        argv: [pgrep, -o, -f, org.apache.cassandra.service.CassandraDaemon]
+      register: pid_after
+      changed_when: false
+
+    # A drained Cassandra that was not restarted still shows as up and normal.
+    - name: Check that Cassandra was really restarted
+      ansible.builtin.assert:
+        that: pid_after.stdout != pid_before.stdout
+        fail_msg: "Cassandra still runs as process {{ pid_before.stdout }}: rolling_restart drained it but did not restart it."
+
+    - name: Read cassandra.yaml
+      ansible.builtin.stat:
+        path: "{{ axon_agent_cassandra_config_directory }}/cassandra.yaml"
+      register: yaml_file
+
+    - name: Put back cassandra.yaml
+      ansible.builtin.copy:
+        src: /root/cassandra.yaml.before
+        dest: "{{ yaml_file.stat.path }}"
+        remote_src: true
+        owner: "{{ yaml_file.stat.pw_name }}"
+        group: "{{ yaml_file.stat.gr_name }}"
+        mode: "{{ yaml_file.stat.mode }}"
+
+    - name: Delete the copy
+      ansible.builtin.file:
+        path: /root/cassandra.yaml.before
+        state: absent
+
+    - name: Use the default wait and the service name again
+      ansible.builtin.set_fact:
+        cassandra_restart_timeout: ""
+        cassandra_service: "{{ service_before }}"
+
+- name: Restart Cassandra with the client port
+  ansible.builtin.import_playbook: ../../../playbooks/rolling_restart.yml
+
+- name: Check that Cassandra accepts client connections again
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the client port state
+      ansible.builtin.command:
+        argv: "{{ [cassandra_inspection.nodetool] + (['-u', cassandra_jmx_user, '-pw', cassandra_jmx_password] if cassandra_jmx_password | length > 0 else []) + ['statusbinary'] }}"
+      register: binary
+      changed_when: false
+      until: binary.rc == 0 and binary.stdout | trim == 'running'
+      retries: 30
+      delay: 5
 
 - name: Use the if/else form that the cassandra role writes
   hosts: cassandra
@@ -326,6 +623,55 @@
         path: /root/cassandra-env.sh.connected
         state: absent
 
+- name: Add an old commented-out agent line and, on Debian and Ubuntu, a stand-in for axon-dash
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  vars:
+    old_line: '#JVM_OPTS="$JVM_OPTS -javaagent:/usr/share/axonops/axon-cassandra-old-agent.jar"'
+  tasks:
+    - name: Add the commented-out line
+      ansible.builtin.lineinfile:
+        path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
+        line: "{{ old_line }}"
+
+    - name: Install a package named axon-dash
+      when: install_method != 'rpm'
+      block:
+        - name: Create the package folder
+          ansible.builtin.file:
+            path: /root/fake-axon-dash/DEBIAN
+            state: directory
+            mode: "0755"
+
+        - name: Create the settings folder of the package
+          ansible.builtin.file:
+            path: /root/fake-axon-dash/etc/axonops
+            state: directory
+            mode: "0755"
+
+        # A real axon-dash keeps its settings in /etc/axonops.
+        - name: Add the settings file of the package
+          ansible.builtin.copy:
+            dest: /root/fake-axon-dash/etc/axonops/axon-dash.yml
+            content: "# stand-in\n"
+            mode: "0644"
+
+        - name: Describe the package
+          ansible.builtin.copy:
+            dest: /root/fake-axon-dash/DEBIAN/control
+            mode: "0644"
+            content: |
+              Package: axon-dash
+              Version: 0.0.1
+              Architecture: all
+              Maintainer: Molecule <molecule@example.com>
+              Description: Stand-in for axon-dash in the existing-cluster test
+
+        - name: Build and install the package
+          ansible.builtin.shell: dpkg-deb --build /root/fake-axon-dash /root/fake-axon-dash.deb && dpkg -i /root/fake-axon-dash.deb
+          changed_when: true
+
 - name: Remove AxonOps, first run
   ansible.builtin.import_playbook: ../../../playbooks/disconnect_existing_cluster.yml
 
@@ -344,6 +690,67 @@
   ansible.builtin.import_playbook: ../../../playbooks/rolling_restart.yml
 
 - name: Remove AxonOps, second run
+  ansible.builtin.import_playbook: ../../../playbooks/disconnect_existing_cluster.yml
+
+- name: Check that the agent is gone and that what axon-dash uses stays
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Look for the agent files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/usr/share/axonops/axonops-jvm.options, /etc/axonops/axon-agent.yml, /etc/sudoers.d/axonops]
+      register: agent_files
+
+    - name: Check that the commented-out line did not keep the agent
+      ansible.builtin.assert:
+        that: agent_files.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: "Still there: {{ agent_files.results | selectattr('stat.exists') | map(attribute='item') | join(', ') }}"
+
+    - name: Check the server with axon-dash
+      when: install_method != 'rpm'
+      block:
+        - name: Look for what axon-dash uses
+          ansible.builtin.stat:
+            path: "{{ item }}"
+          loop: [/etc/axonops, /etc/apt/sources.list.d/packages_axonops_com_apt.list]
+          register: shared_files
+
+        - name: Read the users and groups
+          ansible.builtin.getent:
+            database: group
+
+        - name: Check that the AxonOps user, group, folder and sources stay without the memberships
+          ansible.builtin.assert:
+            that:
+              - shared_files.results | rejectattr('stat.exists') | list | length == 0
+              - "'axonops' in ansible_facts.getent_group"
+              - "'axonops' not in ansible_facts.getent_group[cassandra_group][2].split(',')"
+              - cassandra_user not in ansible_facts.getent_group.axonops[2].split(',')
+            fail_msg: >-
+              Missing: {{ shared_files.results | rejectattr('stat.exists') | map(attribute='item') | join(', ') or 'none' }}.
+              axonops group: {{ ansible_facts.getent_group.axonops | default('missing') }}.
+              {{ cassandra_group }} group: {{ ansible_facts.getent_group[cassandra_group] | default('missing') }}.
+
+        - name: Remove the stand-in for axon-dash
+          ansible.builtin.command:
+            argv: [dpkg, -P, axon-dash]
+          changed_when: true
+
+        - name: Delete the package files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: [/root/fake-axon-dash, /root/fake-axon-dash.deb]
+
+    - name: Remove the commented-out line
+      ansible.builtin.lineinfile:
+        path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
+        line: '#JVM_OPTS="$JVM_OPTS -javaagent:/usr/share/axonops/axon-cassandra-old-agent.jar"'
+        state: absent
+
+- name: Remove AxonOps, third run, now that axon-dash is gone
   ansible.builtin.import_playbook: ../../../playbooks/disconnect_existing_cluster.yml
 
 - name: Check that the server is as before
