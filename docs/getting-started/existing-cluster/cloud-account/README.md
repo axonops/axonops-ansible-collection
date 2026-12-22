@@ -25,6 +25,10 @@ Log in to the AxonOps Cloud console at <https://console.axonops.cloud>.
 | Organization name | Next to the logo at the top of the console |
 | Agent key | **Agent setup**, then **Agent keys** |
 
+<!-- TODO(owner): check in the console and add: (1) what to do when the Agent keys list is empty (how to create a key), (2) the format of the organization name (case, characters) and whether it must be copied exactly as shown next to the logo. -->
+
+Copy the organization name exactly as the console shows it.
+
 An agent key is not an API token. AxonOps Cloud refuses an API token from the agent, so copy the key from **Agent keys**.
 
 Treat the agent key like a password. The organization name goes in the same file, so that the two values that belong together stay together.
@@ -53,14 +57,31 @@ Check that Ansible can read the organization name:
 ansible cass-01 -m debug -a "var=vault_axonops_org_name"
 ```
 
+```text
+Vault password:
+cass-01 | SUCCESS =>
+    vault_axonops_org_name: example-org
+```
+
+The output shows the real organization name instead of `example-org`.
+
+> [!WARNING]
+> Never print the agent key with `debug`. The output of a terminal often ends up in logs, tickets or screen shares.
+
 ## Check the connection
 
 The agent connects from each Cassandra server to `agents.axonops.cloud` over HTTPS, on port 443. The connection is upgraded to a WebSocket, so a proxy or firewall in the way must support WebSocket.
 
-On one of the Cassandra servers:
+On one of the Cassandra servers, after logging in with `ssh`:
 
 ```bash
 curl https://agents.axonops.cloud/test.html
+```
+
+The same test from the control node, on every Cassandra server at once:
+
+```bash
+ansible cassandra -a "curl -sS https://agents.axonops.cloud/test.html"
 ```
 
 The answer is one line of text:
@@ -69,7 +90,7 @@ The answer is one line of text:
 AxonOps Agent Test Page
 ```
 
-Firewalls that filter by address can use the lists at <https://agents.axonops.cloud/ips-v4> and <https://agents.axonops.cloud/ips-v6>.
+Firewalls that filter by address can use the lists at <https://agents.axonops.cloud/ips-v4> and <https://agents.axonops.cloud/ips-v6>. All the connections that the course needs are in [Firewall rules](../cloud.md#firewall-rules).
 
 Servers that reach the internet only through a proxy need an extra setting for the agent. The next lesson shows where it goes. The playbooks in this collection do not set up a proxy.
 
