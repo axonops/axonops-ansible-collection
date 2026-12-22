@@ -1185,9 +1185,9 @@ request_scheduler: org.apache.cassandra.scheduler.NoScheduler
 server_encryption_options:
     internode_encryption: {{ cassandra_ssl_internode_encryption }}
     keystore: {{ cassandra_ssl_internode_keystore_file }}
-    keystore_password: {{ cassandra_ssl_internode_keystore_pass | string | to_json if cassandra_ssl_internode_keystore_pass != '' else '' }}
+    keystore_password: {{ cassandra_ssl_internode_keystore_pass | string | to_json if cassandra_ssl_internode_keystore_pass not in ['', none] else '' }}
     truststore: {{ cassandra_ssl_truststore_file }}
-    truststore_password: {{ cassandra_ssl_truststore_pass | string | to_json if cassandra_ssl_truststore_pass != '' else '' }}
+    truststore_password: {{ cassandra_ssl_truststore_pass | string | to_json if cassandra_ssl_truststore_pass not in ['', none] else '' }}
     # More advanced defaults below:
     protocol: {{ cassandra_ssl_internode_protocol }}
     algorithm: SunX509
@@ -1206,11 +1206,11 @@ client_encryption_options:
     # If enabled and optional is set to true encrypted and unencrypted connections are handled.
     optional: {{ cassandra_ssl_client_encryption_optional }}
     keystore: {{ cassandra_ssl_client_keystore_file }}
-    keystore_password: {{ cassandra_ssl_client_keystore_pass | string | to_json if cassandra_ssl_client_keystore_pass != '' else '' }}
+    keystore_password: {{ cassandra_ssl_client_keystore_pass | string | to_json if cassandra_ssl_client_keystore_pass not in ['', none] else '' }}
     require_client_auth: {{ cassandra_ssl_client_require_client_auth }}
     # Set trustore and truststore_password if require_client_auth is true
     truststore: {{ cassandra_ssl_truststore_file }}
-    truststore_password: {{ cassandra_ssl_truststore_pass | string | to_json if cassandra_ssl_truststore_pass != '' else '' }}
+    truststore_password: {{ cassandra_ssl_truststore_pass | string | to_json if cassandra_ssl_truststore_pass not in ['', none] else '' }}
     # More advanced defaults below:
     protocol: {{ cassandra_ssl_client_encryption_protocol }}
     algorithm: SunX509
