@@ -170,3 +170,32 @@
         _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
         _server: "{{ _yaml.server_encryption_options }}"
         _client: "{{ _yaml.client_encryption_options }}"
+
+    # A password left blank in the inventory is null. It is written as before: no value,
+    # or "" for the 5.0 client truststore, and never as the text None.
+    - name: A password left blank is written as before
+      ansible.builtin.assert:
+        that:
+          - "'keystore_password' in _server"
+          - _server.keystore_password is none
+          - _server.truststore_password is none
+          - _client.keystore_password is none
+          - cassandra_version is version('5.0', '<') or _client.truststore_password == ''
+          - cassandra_version is version('4.0', '>=') or _client.truststore_password is none
+          - >-
+            cassandra_version is version('4.1', '<') or cassandra_version is version('5.0', '>=')
+            or 'truststore_password' not in _client
+          - _values | select('equalto', 'None') | list | length == 0
+        fail_msg: "Read back {{ _values | to_json }} for a blank password."
+      vars:
+        cassandra_ssl_internode_keystore_pass: null
+        cassandra_ssl_keystore_pass: null
+        cassandra_ssl_truststore_pass: null
+        cassandra_ssl_client_keystore_pass: null
+        cassandra_ssl_client_truststore_pass: null
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options }}"
+        _client: "{{ _yaml.client_encryption_options }}"
+        _values: >-
+          {{ [_server.keystore_password | default('absent'), _server.truststore_password | default('absent'),
+          _client.keystore_password | default('absent'), _client.truststore_password | default('absent')] }}
