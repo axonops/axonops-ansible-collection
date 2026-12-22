@@ -175,6 +175,79 @@ The `axonops.axonops.latest_versions` module does the request and the `axonops.a
 - On ansible-core 2.12 and 2.13 the request can carry an `Authorization` header from `~/.netrc` on the check host, if that file has an entry for the service host. ansible-core 2.14 and later turn netrc off for this request.
 - The service lists only the latest release of each component. A hint does not say whether the newer release is a major upgrade.
 
+## Apache Cassandra and Kafka
+
+The role also compares Apache Cassandra and Kafka versions with the newest release of their `major.minor` line. The `cassandra` and `kafka` roles run this check before their install, with `tasks_from: apache`. The data is the public release list of the Apache projects, `releases.json`. This check has its own variables, so it can be switched off or pointed at a mirror apart from the AxonOps check.
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `apache_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `apache_version_check_url` | str | `https://projects.apache.org/json/foundation/releases.json` | The release list, or a mirror that serves the same JSON object: a full copy, or one trimmed to the `cassandra` and `kafka` keys |
+| `apache_version_check_host` | str | `localhost` | The host the request runs from. It needs Python and access to the URL |
+| `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change. It never fails when the list could not be read, or for a newer line alone |
+
+`playbooks/check_apache_versions.yml` also reads `apache_version_check_hosts` (default `all`).
+
+### Rules
+
+- Only names that are exactly `Cassandra-x.y.z` or `Kafka-x.y.z` count. Pre-releases, drivers and other artefacts, and names with fewer or more than three numbers are ignored. The dates are not used.
+- The line of a version is its first two numbers. A version is behind when the newest release of its line is newer, part by part as numbers.
+- The highest line above the version's line is reported as a newer line. It is information only.
+- A version with no leading `x.y.z`, or whose line is not in the list, gives no hint. The development build rule of the AxonOps check does not apply.
+- The request follows the same rules as the AxonOps check: a bare `GET`, at most 5 seconds, at most one request per run for each URL and check host, `https` and `http` URLs only, no user name or password in the URL, and no redirects. The check host must be `localhost` or a host in the inventory. At most 10 MB of the answer is read. One request covers both projects.
+- Only release lines `x.y` with a newest release `x.y.z` reach the results, so no newline, terminal escape or template text from the answer reaches a message.
+
+### Messages
+
+```text
+WARNING: Apache Cassandra 4.1.10 is pinned (cassandra_version), but the latest 4.1 release is 4.1.12.
+INFO: A newer Apache Cassandra release line exists: 5.0 (latest 5.0.9).
+Could not check the latest Apache releases at <url>: <reason>. No Apache version hints are shown.
+```
+
+With `apache_version_check_fail_on_outdated: true`, the warning ends with `Set apache_version_check_fail_on_outdated: false to allow it.` and the play fails. The could-not-check line is printed once per run.
+
+### Report
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_apache_versions
+```
+
+The playbook changes nothing and never fails. It prints one line per component installed on each host:
+
+```text
+Apache Cassandra 4.1.10: latest 4.1 release 4.1.12: upgrade available; newer line 5.0 (5.0.9)
+Apache Kafka 4.4.0: latest 4.4 release 4.4.0: up to date
+```
+
+Cassandra is read from the `cassandra` package, otherwise from the target of the `<cassandra_install_root>/cassandra` symlink (default `/opt`). Kafka is read from the target of the `<kafka_install_root>/kafka` symlink. Folders are never picked by name, so older install folders do not count. A host with neither prints nothing. With the check off, the playbook prints `The latest Apache release check is turned off (apache_version_check_enabled is false).`
+
+### Results
+
+- `apache_latest_releases`: `checked`, `reason`, `url` and `releases`, the newest release of each line per project, for example `{cassandra: {"4.1": "4.1.12", "5.0": "5.0.9"}, kafka: {"4.4": "4.4.0"}}`.
+- `apache_version_check_results`: keyed by component, with `component`, `installed`, `pinned`, `line`, `latest_in_line`, `upgrade_available`, `newer_line` and `newer_line_latest`. With the check off, it is not changed.
+
+### Entry points
+
+| `tasks_from` | Purpose |
+|--------------|---------|
+| `apache` | Before an install: compare `version_check_pinned` for `version_check_component` (`cassandra` or `kafka`), warn and, when asked, fail |
+| `apache_report` | Report the installed Cassandra and Kafka versions |
+| `fetch_apache` | Only fetch the latest releases |
+| `apache_installed` | Only read the installed versions |
+
+```yaml
+- name: Check cassandra_version against the latest Apache release
+  ansible.builtin.include_role:
+    name: axonops.axonops.version_check
+    tasks_from: apache
+  vars:
+    version_check_component: cassandra
+    version_check_pinned: "{{ cassandra_version }}"
+```
+
+The `axonops.axonops.apache_releases` module does the request and the `axonops.axonops.apache_version_result` filter does the comparison.
+
 ## Dependencies
 
 None
