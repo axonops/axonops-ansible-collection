@@ -1,0 +1,45 @@
+---
+# One request per run for each URL and check host. The result is kept in the
+# facts of the check host, so later batches (serial) and later plays reuse it.
+- name: Fetch the latest AxonOps versions once per run
+  block:
+    - name: Fetch the latest AxonOps versions
+      axonops.axonops.latest_versions:
+        url: "{{ axonops_version_check_url }}"
+      delegate_to: "{{ axonops_version_check_host }}"
+      become: false
+      register: _version_check_axonops_fetch
+      # The check must never stop a play: a check host that cannot run the
+      # request counts as "could not check". The first host of the batch runs
+      # it instead of run_once, because an ignored unreachable host under
+      # run_once ends the play.
+      failed_when: false
+      ignore_unreachable: true
+      when:
+        - inventory_hostname == ansible_play_batch[0]
+        - _version_check_cache[axonops_version_check_url] is not defined
+
+    - name: Keep the result for the rest of the run
+      ansible.builtin.set_fact:
+        _version_check_axonops_cache: >-
+          {{ _version_check_cache | combine({axonops_version_check_url: {
+               'checked': _version_check_axonops_fetch.checked | default(false) | bool,
+               'reason': _version_check_axonops_fetch.reason
+                         | default('the request did not run on ' ~ axonops_version_check_host ~ ': '
+                                   ~ (_version_check_axonops_fetch.msg | default('no result') | string).splitlines()[:1] | join
+                                   | truncate(200, true)),
+               'versions': _version_check_axonops_fetch.versions | default({})}}) }}
+      delegate_to: "{{ axonops_version_check_host }}"
+      delegate_facts: true
+      run_once: true  # noqa: run-once[task] stores the result once for every batch
+      when: _version_check_axonops_fetch is not skipped
+
+    - name: Say that the latest versions could not be checked
+      ansible.builtin.debug:
+        msg: >-
+          Could not check the latest AxonOps versions at {{ axonops_version_check_url }}:
+          {{ _version_check_axonops_result.reason }}. No version hints are shown.
+      run_once: true  # noqa: run-once[task] the message is printed once per run
+      when:
+        - _version_check_axonops_fetch is not skipped
+        - not _version_check_axonops_result.checked

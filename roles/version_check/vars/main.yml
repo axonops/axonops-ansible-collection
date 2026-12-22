@@ -1,0 +1,7 @@
+---
+# Internal. The latest versions are kept per URL in the facts of the check host.
+_version_check_cache: >-
+  {{ (hostvars[axonops_version_check_host] | default({}))._version_check_axonops_cache | default({}) }}
+_version_check_axonops_result: >-
+  {{ _version_check_cache[axonops_version_check_url]
+     | default({'checked': false, 'reason': 'no result from ' ~ axonops_version_check_host, 'versions': {}}) }}

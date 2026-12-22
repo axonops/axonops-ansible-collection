@@ -1,0 +1,20 @@
+---
+# Report the AxonOps packages installed on each host against the latest releases.
+# It changes nothing and never fails.
+#
+#   ansible-playbook -i inventory axonops.axonops.check_versions
+#
+# Variables:
+#   axonops_version_check_hosts   hosts to report on (default: all)
+#   axonops_version_check_enabled false skips the request and the report
+#   axonops_version_check_url     an internal mirror of the version service
+#   axonops_version_check_host    the host the request runs from (default: localhost)
+- name: Check installed AxonOps versions against the latest releases
+  hosts: "{{ axonops_version_check_hosts | default('all') }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Report AxonOps versions
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: axonops_report
