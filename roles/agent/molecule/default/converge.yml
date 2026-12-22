@@ -164,4 +164,108 @@
           - axon_agent_pkg == 'axon-agent'
           - ansible_facts.packages['axon-cassandra5.0-agent-jdk17'][0].version == '1.0.10'
 
+    - name: Validate the sudoers file
+      ansible.builtin.command: /usr/sbin/visudo -cf /etc/sudoers.d/axonops
+      changed_when: false
+
+- name: Reject a broken sudoers rule
+  hosts: all
+  vars:
+    axon_agent_customer_name: molecule
+    axon_java_agent: "axon-cassandra5.0-agent-jdk17"
+    axon_java_agent_version: "1.0.10"
+    axon_agent_cassandra_config_directory: /opt/cassandra/conf
+    axon_agent_cassandra_config: '. /usr/share/axonops/axonops-jvm.options'
+    axon_agent_needrestart_exclude: ["cassandra", "cassandra@dc1"]
+  tasks:
+    - name: "Unbalanced parenthesis in axon_agent_sudoers"
+      block:
+        - name: Include the role with an unbalanced parenthesis in the rule
+          ansible.builtin.include_role:
+            name: agent
+          vars:
+            axon_agent_sudoers: "axonops ALL=NOPASSWD: ("
+        - name: Fail if the broken rule was written
+          ansible.builtin.fail:
+            msg: "Role wrote a broken sudoers rule"
+      rescue:
+        - name: Record the failure message
+          ansible.builtin.set_fact:
+            sudoers_paren_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: "Colon in a service name in axon_agent_sudoers"
+      block:
+        - name: Include the role with a colon in a service name
+          ansible.builtin.include_role:
+            name: agent
+          vars:
+            axon_agent_sudoers: "axonops ALL=NOPASSWD: /bin/systemctl restart cassandra:dc1\n"
+        - name: Fail if the broken rule was written
+          ansible.builtin.fail:
+            msg: "Role wrote a broken sudoers rule"
+      rescue:
+        - name: Record the failure message
+          ansible.builtin.set_fact:
+            sudoers_colon_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: Assert both broken rules were refused by visudo
+      ansible.builtin.assert:
+        that:
+          - "'failed to validate' in sudoers_paren_msg"
+          - "'failed to validate' in sudoers_colon_msg"
+        fail_msg: "Messages: {{ sudoers_paren_msg }} / {{ sudoers_colon_msg }}"
+
+    - name: Read the sudoers file after the refused rules
+      ansible.builtin.slurp:
+        src: /etc/sudoers.d/axonops
+      register: _sudoers_after_broken
+
+    - name: Assert the sudoers file still holds the default rule
+      ansible.builtin.assert:
+        that:
+          - "'/bin/systemctl start cassandra' in (_sudoers_after_broken.content | b64decode)"
+          - "'cassandra:dc1' not in (_sudoers_after_broken.content | b64decode)"
+
+    - name: Check the whole sudo configuration
+      ansible.builtin.command: /usr/sbin/visudo -c
+      changed_when: false
+
+- name: Skip the sudoers file when visudo is missing
+  hosts: all
+  vars:
+    axon_agent_customer_name: molecule
+    axon_java_agent: "axon-cassandra5.0-agent-jdk17"
+    axon_java_agent_version: "1.0.10"
+    axon_agent_cassandra_config_directory: /opt/cassandra/conf
+    axon_agent_cassandra_config: '. /usr/share/axonops/axonops-jvm.options'
+    axon_agent_needrestart_exclude: ["cassandra", "cassandra@dc1"]
+  tasks:
+    - name: "Run the role without /usr/sbin/visudo"
+      block:
+        - name: Move visudo aside
+          ansible.builtin.command: mv /usr/sbin/visudo /usr/sbin/visudo.molecule
+          changed_when: true
+
+        - name: Include the role with a rule that differs from the file
+          ansible.builtin.include_role:
+            name: agent
+          vars:
+            axon_agent_sudoers: "axonops ALL=NOPASSWD: /bin/systemctl restart cassandra:dc1\n"
+      always:
+        - name: Put visudo back
+          ansible.builtin.command: mv /usr/sbin/visudo.molecule /usr/sbin/visudo
+          args:
+            removes: /usr/sbin/visudo.molecule
+
+    - name: Read the sudoers file after the run without visudo
+      ansible.builtin.slurp:
+        src: /etc/sudoers.d/axonops
+      register: _sudoers_no_visudo
+
+    - name: Assert the sudoers file was not written without visudo
+      ansible.builtin.assert:
+        that:
+          - "'/bin/systemctl start cassandra' in (_sudoers_no_visudo.content | b64decode)"
+          - "'cassandra:dc1' not in (_sudoers_no_visudo.content | b64decode)"
+
 # code: language=ansible
