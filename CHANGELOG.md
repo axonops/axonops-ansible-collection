@@ -118,16 +118,6 @@ All notable changes to this collection are documented here. The format is based 
   that appeared in output that was shared or stored, for example in CI logs.
 
 - **`agent` role added the agent twice on method switch** (#148): the
-- **`axon-server.yml` was readable by every local user with access to its folder** (#204): the
-  file holds the search database, CQL and LDAP passwords and the license key, and the
-  `server` role wrote it with mode `0644`. The packages close the `/etc/axonops` folder to
-  other users, but the `kafka` role opens it. The mode of the file is now `0640`, also for
-  existing files after the next run. That run restarts `axon-server`. The role also no longer
-  shows a diff for this file, because `--diff` printed the passwords. Replace these passwords
-  if untrusted local users had access, or if the output of a run with `--diff` was shared or
-  stored.
-
-- **`agent` role added the agent twice on method switch** (ASB-4712): the
   `Add AxonOps agent config to cassandra-env.sh` task appended `axon_agent_cassandra_config`
   with no `regexp`, so switching an existing install from the old raw `-javaagent` line to
   `. /usr/share/axonops/axonops-jvm.options` left both lines and loaded the agent twice. The
