@@ -9,9 +9,11 @@ cassandra_dc: dc1
 cassandra_rack: rack1
 cassandra_max_heap_size: 512M
 
+# prepare.yml creates the keystores in the scenario's temporary folder on the control node.
+tls_settings_keystores: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/keystores"
 cassandra_ssl_files:
-  - node.p12
-  - trust.p12
+  - "{{ tls_settings_keystores }}/node.p12"
+  - "{{ tls_settings_keystores }}/trust.p12"
 
 cassandra_ssl_internode_protocol: TLSv1.3
 cassandra_cipher_suites_server_encryption:
