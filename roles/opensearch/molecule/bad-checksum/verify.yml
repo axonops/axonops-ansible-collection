@@ -1,0 +1,19 @@
+---
+- name: Verify
+  hosts: all
+  tasks:
+    - name: Check for the OpenSearch lib directory
+      ansible.builtin.stat:
+        path: /usr/share/opensearch/lib
+      register: lib_dir
+
+    - name: Check for the OpenSearch archive
+      ansible.builtin.stat:
+        path: "/tmp/opensearch-3.9.0-linux-{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'x64' }}.tar.gz"
+      register: archive
+
+    - name: Assert nothing was extracted or left behind
+      ansible.builtin.assert:
+        that:
+          - not lib_dir.stat.exists
+          - not archive.stat.exists

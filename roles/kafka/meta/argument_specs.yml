@@ -395,7 +395,7 @@ argument_specs:
         description: KRaft cluster UUID. Auto-generated and persisted to disk on first format when unset. Set to force a specific UUID.
       kafka_checksum:
         type: str
-        description: Checksum of the Kafka archive in C(algorithm:value) form. Fetched from the Apache download site when unset.
+        description: Checksum of the Kafka archive in C(algorithm:value) form. When not defined, the SHA-512 is read from the C(.sha512) file next to the tarball on C(archive.apache.org).
       kafka_axonops_org:
         type: str
         description: Organisation name in AxonOps. Required when O(kafka_axonops_agent_enabled=true). Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash.

@@ -134,6 +134,7 @@ Use `http://` and drop the credentials when `opensearch_security_enabled` is `fa
 - Third-party plugins are removed with `plugins/` and must be reinstalled. If you use `opensearch_snapshot_plugin_local_archive`, it must match the new `opensearch_version`.
 - Single-node clusters have no replicas to fall back on, so the node is offline while the upgrade runs.
 - Security certificates, internal users and the security index are kept. The role does not re-run `securityadmin` for an upgrade.
+- The archive is checked against the `.sha512` file next to it. If `opensearch_download_url` points to a mirror without `.sha512` files, set `opensearch_checksum` to the hash of the new version and architecture, or the download fails.
 
 ## Cassandra
 
@@ -203,6 +204,7 @@ nodetool upgradesstables
   - `cassandra_ssl_internode_require_client_auth` no longer has a default, and the unused
     variable `cassandra_server_encryption_options_require_client_auth` was removed. Playbooks
     that read them need their own default.
+- The tarball is checked against the `.sha512` file next to it. If `cassandra_download_url` points to a mirror without `.sha512` files, set `cassandra_checksum` to the hash of the new version, or the install fails.
 - For the `cassandra_data_directory` default change in 0.6.0, see "Upgrade Notes" in the [cassandra role README](../roles/cassandra/README.md).
 
 ## Kafka
@@ -216,6 +218,7 @@ The tar install extracts the new `kafka_version` to its own directory and update
 - Upgrade one broker at a time and wait until there are no under-replicated partitions before moving on.
 - For KRaft clusters, upgrade the controllers first, then the brokers, and finalise the metadata version at the end with `kafka-features.sh`.
 - Follow the upgrade notes in the Apache Kafka documentation for the target version.
+- The tarball is checked against the `.sha512` file next to it on `archive.apache.org`. When the hosts cannot reach it, set `kafka_checksum` to the hash of the new version.
 
 ## Recovery after a failed upgrade
 
