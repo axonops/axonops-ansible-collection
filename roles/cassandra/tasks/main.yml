@@ -159,6 +159,13 @@
 - name: Data directory migration safety check
   ansible.builtin.import_tasks: check-data-dir.yml
 
+# Runs before the install tasks: it looks at whether Cassandra was installed
+# before this run, which decides the jemalloc source when it is not set.
+- name: Check which jemalloc source to use
+  when: cassandra_jemalloc_enabled | bool
+  tags: jemalloc
+  ansible.builtin.import_tasks: jemalloc-source.yml
+
 - name: Install from pkg
   when: cassandra_install_format == "pkg"
   ansible.builtin.import_tasks: install-pkg.yml
@@ -239,44 +246,7 @@
 - name: Install jemalloc
   when: cassandra_jemalloc_enabled | bool
   tags: jemalloc
-  block:
-    - name: Install jemalloc package (Debian)
-      when: ansible_os_family == "Debian"
-      ansible.builtin.package:
-        name: libjemalloc2
-        state: present
-
-    - name: Install epel-release for jemalloc on RedHat
-      when:
-        - ansible_os_family == "RedHat"
-        - ansible_distribution != "Amazon"
-      ansible.builtin.yum:
-        name: epel-release
-        state: present
-
-    - name: Install jemalloc package (RedHat)
-      when: ansible_os_family == "RedHat"
-      ansible.builtin.package:
-        name: jemalloc
-        state: present
-
-    - name: Find jemalloc library path
-      when: cassandra_libjemalloc_path is not defined
-      ansible.builtin.find:
-        paths:
-          - /usr/lib
-          - /usr/lib64
-        patterns: "libjemalloc.so*"
-        recurse: true
-        file_type: file
-      register: _jemalloc_lib_find
-
-    - name: Set jemalloc library path
-      when:
-        - cassandra_libjemalloc_path is not defined
-        - _jemalloc_lib_find.files | length > 0
-      ansible.builtin.set_fact:
-        cassandra_libjemalloc_path: "{{ (_jemalloc_lib_find.files | sort(attribute='path') | first).path }}"
+  ansible.builtin.import_tasks: jemalloc.yml
 
 - name: Write TLS keystore/truststore password files (cassandra_use_password_files)
   ansible.builtin.import_tasks: password-files.yml

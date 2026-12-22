@@ -391,7 +391,25 @@ cassandra_transparent_data_encryption_options:
 
 # jemalloc
 cassandra_jemalloc_enabled: true
-# cassandra_libjemalloc_path: ""  # auto-detected when cassandra_jemalloc_enabled is true
+# Where jemalloc comes from: "github" builds the pinned release below into
+# /opt/jemalloc/<version>, "os" installs the OS package (libjemalloc2 on
+# Debian/Ubuntu, jemalloc from EPEL on the RedHat family).
+# Not set by default: the role uses "os" on a host where Cassandra is already
+# installed, so an upgrade of the collection does not restart running nodes,
+# and "github" on a new host. Set it to pin the choice.
+# cassandra_jemalloc_source: github
+# Changing cassandra_jemalloc_version needs the matching cassandra_jemalloc_checksum
+# (the sha256 of jemalloc-<version>.tar.bz2 on the GitHub release page).
+cassandra_jemalloc_version: "5.4.0"
+cassandra_jemalloc_checksum: "sha256:200776fac271093e7c2f21edd6d62657ecd2be578d9328633f2a86bfa6ef4f1d"
+# Point this at an internal mirror, or a file:// path on the node, for
+# air-gapped hosts.
+cassandra_jemalloc_url: "https://github.com/jemalloc/jemalloc/releases/download/\
+  {{ cassandra_jemalloc_version }}/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2"
+# Path written to CASSANDRA_LIBJEMALLOC in cassandra-env.sh. Set by the role
+# (the GitHub build, or the OS library it finds). A value set here wins, and
+# then nothing is downloaded or built.
+# cassandra_libjemalloc_path: ""
 
 # OS tuning
 # Host-level tuning (sysctl, swap, THP) is skipped inside containers: the kernel

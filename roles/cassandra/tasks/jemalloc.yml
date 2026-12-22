@@ -1,0 +1,245 @@
+---
+# jemalloc for Cassandra. main.yml imports this after jemalloc-source.yml,
+# which works out the source when cassandra_jemalloc_source is not set.
+#   github: build the pinned GitHub release into /opt/jemalloc/<version>
+#   os:     install the OS package (libjemalloc2, or jemalloc from EPEL)
+# Either way the result is cassandra_libjemalloc_path, which cassandra-env.sh
+# writes as CASSANDRA_LIBJEMALLOC. A path set by the user is kept as it is.
+
+- name: Check cassandra_jemalloc_source
+  vars:
+    _cassandra_jemalloc_source_given: "{{ cassandra_jemalloc_source | default(_cassandra_jemalloc_detected_source | default('github')) }}"
+  ansible.builtin.assert:
+    that:
+      - _cassandra_jemalloc_source_given in ['github', 'os']
+    fail_msg: >-
+      cassandra_jemalloc_source is '{{ _cassandra_jemalloc_source_given }}'.
+      Set it to 'github' or 'os'.
+    quiet: true
+
+# _cassandra_jemalloc_auto_path holds the path this role set earlier in the
+# same run, so applying the role again (for example with another source) does
+# not mistake it for a path set by the user.
+- name: Record the jemalloc source and whether the user set the library path
+  ansible.builtin.set_fact:
+    _cassandra_jemalloc_source: "{{ cassandra_jemalloc_source | default(_cassandra_jemalloc_detected_source | default('github')) }}"
+    _cassandra_jemalloc_user_path: >-
+      {{ cassandra_libjemalloc_path is defined
+         and (_cassandra_jemalloc_auto_path is not defined or cassandra_libjemalloc_path != _cassandra_jemalloc_auto_path) }}
+
+- name: Check cassandra_jemalloc_version and cassandra_jemalloc_checksum
+  when: _cassandra_jemalloc_source == 'github'
+  ansible.builtin.assert:
+    that:
+      # The version becomes part of the install path
+      - cassandra_jemalloc_version | string is match('^[0-9]+[.][0-9]+[.][0-9]+$')
+      - cassandra_jemalloc_checksum | string is match('^sha256:[0-9a-f]{64}$')
+    fail_msg: >-
+      cassandra_jemalloc_version must look like 5.4.0 (it is '{{ cassandra_jemalloc_version }}')
+      and cassandra_jemalloc_checksum like sha256:<64 lowercase hex digits>
+      (it is '{{ cassandra_jemalloc_checksum }}').
+    quiet: true
+
+- name: Show which jemalloc source is used
+  vars:
+    _reason: >-
+      {{ 'cassandra_jemalloc_source is set' if cassandra_jemalloc_source is defined
+         else (_cassandra_jemalloc_source_reason | default('cassandra_jemalloc_source is not set')) }}
+    _hint: >-
+      {{ '' if (cassandra_jemalloc_source is defined or _cassandra_jemalloc_user_path | bool)
+         else (' Set cassandra_jemalloc_source: github to build it from GitHub.' if _cassandra_jemalloc_source == 'os'
+         else ' Set cassandra_jemalloc_source: os to use the OS package.') }}
+  ansible.builtin.debug:
+    msg: >-
+      {{ ('jemalloc: using the OS package because ' ~ _reason ~ '.') if _cassandra_jemalloc_source == 'os'
+         else ('jemalloc: using ' ~ cassandra_libjemalloc_path ~ ' from cassandra_libjemalloc_path; nothing is downloaded or built.')
+         if _cassandra_jemalloc_user_path | bool
+         else ('jemalloc: using the GitHub release ' ~ cassandra_jemalloc_version ~ ' because ' ~ _reason ~ '.') }}{{ _hint }}
+  register: _cassandra_jemalloc_source_msg
+
+- name: Install jemalloc from the OS packages
+  when: _cassandra_jemalloc_source == 'os'
+  block:
+    - name: Install jemalloc package (Debian)
+      when: ansible_os_family == "Debian"
+      ansible.builtin.package:
+        name: libjemalloc2
+        state: present
+      register: _cassandra_jemalloc_pkg_debian
+
+    - name: Install epel-release for jemalloc on RedHat
+      when:
+        - ansible_os_family == "RedHat"
+        - ansible_distribution != "Amazon"
+      ansible.builtin.yum:
+        name: epel-release
+        state: present
+      register: _cassandra_jemalloc_epel
+
+    - name: Install jemalloc package (RedHat)
+      when: ansible_os_family == "RedHat"
+      ansible.builtin.package:
+        name: jemalloc
+        state: present
+      register: _cassandra_jemalloc_pkg_redhat
+
+    - name: Find jemalloc library path
+      when: not (_cassandra_jemalloc_user_path | bool)
+      ansible.builtin.find:
+        paths:
+          - /usr/lib
+          - /usr/lib64
+        patterns: "libjemalloc.so*"
+        recurse: true
+        file_type: file
+      register: _jemalloc_lib_find
+
+    - name: Set jemalloc library path
+      when:
+        - not (_cassandra_jemalloc_user_path | bool)
+        - _jemalloc_lib_find.files | length > 0
+      ansible.builtin.set_fact:
+        cassandra_libjemalloc_path: "{{ (_jemalloc_lib_find.files | sort(attribute='path') | first).path }}"
+        _cassandra_jemalloc_auto_path: "{{ (_jemalloc_lib_find.files | sort(attribute='path') | first).path }}"
+
+# The build runs only when the library of the pinned version is missing, so a
+# host that has it gets no download and no package changes. Earlier versions
+# under /opt/jemalloc are never removed: a running Cassandra may still map them.
+- name: Use jemalloc built from the GitHub release
+  when:
+    - _cassandra_jemalloc_source == 'github'
+    - not (_cassandra_jemalloc_user_path | bool)
+  vars:
+    _cassandra_jemalloc_prefix: "/opt/jemalloc/{{ cassandra_jemalloc_version }}"
+    _cassandra_jemalloc_lib: "/opt/jemalloc/{{ cassandra_jemalloc_version }}/lib/libjemalloc.so.2"
+    _cassandra_jemalloc_build_packages:
+      # libc6-dev is only a Recommends of gcc on Debian and Ubuntu
+      Debian: [gcc, make, bzip2, libc6-dev]
+      RedHat: [gcc, make, bzip2, tar]
+  block:
+    - name: Check for the jemalloc library of the pinned version
+      ansible.builtin.stat:
+        path: "{{ _cassandra_jemalloc_lib }}"
+      register: _cassandra_jemalloc_built
+
+    - name: Download and build jemalloc
+      when: not _cassandra_jemalloc_built.stat.exists
+      block:
+        - name: Reset the package list of an earlier build
+          ansible.builtin.set_fact:
+            _cassandra_jemalloc_pkgs_before: null
+
+        - name: Create a temp folder for the jemalloc build
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: cassandra-jemalloc.
+          register: _cassandra_jemalloc_tmp
+
+        - name: Download jemalloc
+          block:
+            - name: Download the jemalloc release and check its checksum
+              ansible.builtin.get_url:
+                url: "{{ cassandra_jemalloc_url }}"
+                dest: "{{ _cassandra_jemalloc_tmp.path }}/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2"
+                checksum: "{{ cassandra_jemalloc_checksum }}"
+                mode: "0600"
+          rescue:
+            - name: Fail with the download error
+              ansible.builtin.fail:
+                msg: >-
+                  Could not download jemalloc {{ cassandra_jemalloc_version }}:
+                  {{ ansible_failed_result.msg | default('unknown error') | regex_replace('[.]$', '') }}.
+                  Check cassandra_jemalloc_version, cassandra_jemalloc_checksum
+                  (it must be the sha256 of this release) and
+                  cassandra_jemalloc_url ({{ cassandra_jemalloc_url }}).
+
+        - name: Gather the installed packages before the build
+          ansible.builtin.package_facts:
+
+        - name: Record the installed packages before the build
+          ansible.builtin.set_fact:
+            _cassandra_jemalloc_pkgs_before: "{{ ansible_facts.packages.keys() | list }}"
+
+        - name: Install the jemalloc build packages
+          ansible.builtin.package:
+            name: "{{ _cassandra_jemalloc_build_packages[ansible_os_family] }}"
+            state: present
+
+        - name: Unpack jemalloc
+          ansible.builtin.unarchive:
+            src: "{{ _cassandra_jemalloc_tmp.path }}/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2"
+            dest: "{{ _cassandra_jemalloc_tmp.path }}"
+            remote_src: true
+
+        - name: Configure jemalloc
+          ansible.builtin.command:
+            cmd: "./configure --prefix={{ _cassandra_jemalloc_prefix }}"
+            chdir: "{{ _cassandra_jemalloc_tmp.path }}/jemalloc-{{ cassandra_jemalloc_version }}"
+            creates: "{{ _cassandra_jemalloc_lib }}"
+
+        - name: Build jemalloc
+          ansible.builtin.command:
+            cmd: "make -j{{ ansible_facts.processor_nproc | default(1) }}"
+            chdir: "{{ _cassandra_jemalloc_tmp.path }}/jemalloc-{{ cassandra_jemalloc_version }}"
+            creates: "{{ _cassandra_jemalloc_lib }}"
+
+        # Created here so the folders are 0755 whatever the umask of root is
+        - name: Create the jemalloc install folder
+          ansible.builtin.file:
+            path: "{{ _cassandra_jemalloc_prefix }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Install jemalloc into its folder
+          ansible.builtin.command:
+            cmd: make install
+            chdir: "{{ _cassandra_jemalloc_tmp.path }}/jemalloc-{{ cassandra_jemalloc_version }}"
+            creates: "{{ _cassandra_jemalloc_lib }}"
+
+        - name: Check the installed jemalloc library
+          ansible.builtin.stat:
+            path: "{{ _cassandra_jemalloc_lib }}"
+          register: _cassandra_jemalloc_installed
+
+        - name: Assert that make install wrote libjemalloc.so.2
+          ansible.builtin.assert:
+            that:
+              - _cassandra_jemalloc_installed.stat.exists
+            fail_msg: >-
+              make install of jemalloc {{ cassandra_jemalloc_version }} did not write
+              {{ _cassandra_jemalloc_lib }}. This release may use another soname;
+              the role expects libjemalloc.so.2.
+            quiet: true
+
+      always:
+        - name: Gather the installed packages after the build
+          when: _cassandra_jemalloc_pkgs_before | default(none) is not none
+          ansible.builtin.package_facts:
+
+        - name: Record the packages the build added
+          when: _cassandra_jemalloc_pkgs_before | default(none) is not none
+          ansible.builtin.set_fact:
+            _cassandra_jemalloc_pkgs_added: "{{ ansible_facts.packages.keys() | list | difference(_cassandra_jemalloc_pkgs_before) }}"
+
+        # Only the packages the build added; packages that were there before stay
+        - name: Remove the packages the build added
+          when:
+            - _cassandra_jemalloc_pkgs_before | default(none) is not none
+            - _cassandra_jemalloc_pkgs_before | length > 0
+            - _cassandra_jemalloc_pkgs_added | length > 0
+          ansible.builtin.package:
+            name: "{{ _cassandra_jemalloc_pkgs_added }}"
+            state: absent
+
+        - name: Remove the jemalloc temp folder
+          when: _cassandra_jemalloc_tmp.path is defined
+          ansible.builtin.file:
+            path: "{{ _cassandra_jemalloc_tmp.path }}"
+            state: absent
+
+    - name: Set jemalloc library path
+      ansible.builtin.set_fact:
+        cassandra_libjemalloc_path: "{{ _cassandra_jemalloc_lib }}"
+        _cassandra_jemalloc_auto_path: "{{ _cassandra_jemalloc_lib }}"
