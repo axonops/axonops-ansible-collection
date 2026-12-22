@@ -1,0 +1,33 @@
+---
+- name: Converge with only cassandra_jmx_password set
+  hosts: all
+  vars:
+    cassandra_cluster_name: jmx-password
+    cassandra_dc: dc1
+    cassandra_rack: rack1
+    cassandra_max_heap_size: 512M
+    cassandra_install_format: tar
+    # New 4.1 nodes do not start yet, see #200.
+    cassandra_start_on_install: "{{ not cassandra_version.startswith('4.1') }}"
+    cassandra_seeds: "{{ ansible_default_ipv4.address }}"
+    # The default scenario covers the cqlsh venv.
+    cassandra_cqlsh_venv_enabled: false
+    cassandra_jmx_password: molecule-jmx-password
+  pre_tasks:
+    - name: Workaround missing man1 dir in test containers
+      ansible.builtin.file:
+        path: /usr/share/man/man1
+        state: directory
+        mode: "0755"
+
+    - name: Create the access file that the operator manages
+      ansible.builtin.copy:
+        dest: "{{ cassandra_jmx_access_file }}"
+        content: "cassandra readwrite\n"
+        mode: "0644"
+      when: cassandra_jmx_access_file is defined
+  roles:
+    - role: java
+      vars:
+        java_use_zulu: true
+    - role: cassandra

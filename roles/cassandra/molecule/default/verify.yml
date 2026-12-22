@@ -377,3 +377,18 @@
     - name: No audit_logging_options block is written
       ansible.builtin.assert:
         that: "'audit_logging_options' not in (verify_default_yaml.content | b64decode | from_yaml)"
+
+- name: Verify that JMX needs no password by default
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read cassandra-env.sh
+      ansible.builtin.slurp:
+        src: /opt/apache-cassandra-5.0.9/conf/cassandra-env.sh
+      register: verify_jmx_env
+
+    - name: Nothing after the LOCAL_JMX block turns authentication on
+      ansible.builtin.assert:
+        that: "'\nJVM_OPTS=\"$JVM_OPTS -Dcom.sun.management.jmxremote.authenticate=true' not in _env"
+      vars:
+        _env: "{{ verify_jmx_env.content | b64decode }}"

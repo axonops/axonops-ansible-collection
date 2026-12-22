@@ -59,6 +59,27 @@
     - not cassandra_version.startswith('3.11')
   tags: always
 
+# On 3.11 the access file can be managed outside the role. Cassandra does not start if it is missing.
+- name: Check the JMX access file (3.11)
+  when:
+    - cassandra_version.startswith('3.11')
+    - cassandra_jmx_password | default('') != ''
+    - cassandra_jmx_access_file | default('') != ''
+    - cassandra_jmx_access | default('') == ''
+  tags: always
+  block:
+    - name: Look for the JMX access file
+      ansible.builtin.stat:
+        path: "{{ cassandra_jmx_access_file }}"
+      register: _cassandra_jmx_access_stat
+
+    - name: Require the JMX access file
+      ansible.builtin.assert:
+        that: _cassandra_jmx_access_stat.stat.exists
+        fail_msg: >-
+          {{ cassandra_jmx_access_file }} does not exist, so Cassandra would not start. Set its
+          content in cassandra_jmx_access, create the file, or remove cassandra_jmx_access_file.
+
 - name: Check the PEM settings
   ansible.builtin.include_tasks:
     file: pem-checks.yml
@@ -342,6 +363,9 @@
         owner: cassandra
         group: cassandra
         mode: "0640"
+      # The file holds the password: keep it out of --diff and verbose output.
+      no_log: true
+      diff: false
 
     - name: JMX Access config
       when:

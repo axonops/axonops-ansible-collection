@@ -171,6 +171,9 @@ After the role has run on the node, wait for it to be up and normal:
       changed_when: false
 ```
 
+If `cassandra_jmx_password` is set, `nodetool` needs `-u` and `-pwf` in both tasks. See
+[JMX Authentication](roles/cassandra.md#jmx-authentication).
+
 Once every node is on the new version, rewrite the SSTables on each node, one node at a time:
 
 ```bash

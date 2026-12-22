@@ -1,0 +1,29 @@
+---
+dependency:
+  name: galaxy
+  options:
+    ignore-errors: true
+driver:
+  name: docker
+platforms:
+  - name: ${MOLECULE_INSTANCE_NAME:-"cassandra"}
+    image: "geerlingguy/docker-${MOLECULE_DISTRO:-rockylinux9}-ansible:latest"
+    command: ${MOLECULE_DOCKER_COMMAND:-""}
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+provisioner:
+  name: ansible
+  options:
+    # Converge runs with --diff, so that CI can check the JMX password is not printed.
+    diff: true
+  # The playbooks are shared with the jmx-password scenario.
+  playbooks:
+    converge: ../jmx-password/converge.yml
+    verify: ../jmx-password/verify.yml
+  inventory:
+    group_vars:
+      all:
+        cassandra_version: "4.1.10"
