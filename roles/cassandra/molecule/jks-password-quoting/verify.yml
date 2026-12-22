@@ -135,3 +135,36 @@
       ansible.builtin.assert:
         that:
           - verify_config.client_encryption_options.truststore_password == 'ts #ss "q": 2'
+
+# The template with the role defaults and a few variables. Nothing is installed.
+- name: Verify the rendered template with other password values
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - ../../defaults/main.yml
+    - "../../vars/cassandra-{{ cassandra_version.split('.')[:2] | join('.') }}.yml"
+    - vars/main.yml
+  vars:
+    verify_template: "../../templates/{{ cassandra_version.split('.')[:2] | join('.') }}.x/cassandra.yaml.j2"
+  tasks:
+    # A number in the inventory, such as 123 without quotes, must still be written as a string.
+    - name: A password given as a number is written as a string
+      ansible.builtin.assert:
+        that:
+          - _server.keystore_password is string
+          - _server.keystore_password == '123'
+          - _server.truststore_password == '123'
+          - _client.keystore_password == '123'
+          - _client.truststore_password | default('123') == '123'
+        fail_msg: >-
+          Read back {{ [_server.keystore_password, _server.truststore_password,
+          _client.keystore_password, _client.truststore_password | default('absent')] | to_json }} for the number 123.
+      vars:
+        cassandra_ssl_internode_keystore_pass: 123
+        cassandra_ssl_keystore_pass: 123
+        cassandra_ssl_truststore_pass: 123
+        cassandra_ssl_client_keystore_pass: 123
+        cassandra_ssl_client_truststore_pass: 123
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options }}"
+        _client: "{{ _yaml.client_encryption_options }}"
