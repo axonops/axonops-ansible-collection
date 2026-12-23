@@ -2,23 +2,24 @@
 # One request per run for each URL and check host. The result is kept in the
 # facts of the check host, so later batches (serial) and later plays reuse it.
 # One request covers both Cassandra and Kafka. The fetching host is chosen as
-# in fetch_axonops.yml.
+# in fetch_axonops.yml, with marks of its own, so hosts that are still in the
+# AxonOps check under strategy free do not count.
 - name: Fetch the latest Apache releases once per run
   block:
     - name: Mark the hosts that reached the Apache version check
       ansible.builtin.set_fact:
-        _version_check_here: true
+        _version_check_apache_here: true
 
+    # A host that is already fetching wins, so with strategy free a host that
+    # arrives late does not fetch again. The chosen host marks itself as
+    # fetching in the same task.
     - name: Choose the host that runs the Apache fetch
       ansible.builtin.set_fact:
-        _version_check_apache_fetcher: >-
-          {%- set chosen = namespace(host='') -%}
-          {%- for host in ansible_play_batch -%}
-          {%- if not chosen.host and hostvars[host]._version_check_here | default(false) -%}
-          {%- set chosen.host = host -%}
-          {%- endif -%}
-          {%- endfor -%}
-          {{ chosen.host or inventory_hostname }}
+        _version_check_apache_fetcher: "{{ _version_check_apache_choice }}"
+        _version_check_apache_fetching: >-
+          {{ _version_check_apache_choice == inventory_hostname
+             and _version_check_apache_host_known | bool
+             and _version_check_apache_known[_version_check_apache_url_text] is not defined }}
 
     - name: Fetch the latest Apache releases
       axonops.axonops.apache_releases:
@@ -32,8 +33,7 @@
       ignore_unreachable: true
       when:
         - inventory_hostname == _version_check_apache_fetcher
-        - _version_check_apache_host_known | bool
-        - _version_check_apache_known[_version_check_apache_url_text] is not defined
+        - _version_check_apache_fetching | bool
 
     - name: Keep the Apache result for the rest of the run
       ansible.builtin.set_fact:
@@ -44,7 +44,8 @@
                          | default('the request did not run on ' ~ apache_version_check_host ~ ': '
                                    ~ (_version_check_apache_fetch.msg | default('no result') | string).splitlines()[:1] | join
                                    | truncate(200, true)),
-               'releases': _version_check_apache_fetch.releases | default({})}}) }}
+               'releases': _version_check_apache_fetch.releases | default({}),
+               'elapsed': _version_check_apache_fetch.elapsed | default(0)}}) }}
       delegate_to: "{{ apache_version_check_host }}"
       delegate_facts: true
       when:
@@ -61,6 +62,19 @@
         - (_version_check_apache_fetch is not skipped) or not (_version_check_apache_host_known | bool)
         - not _version_check_apache_result.checked
 
-    - name: Clear the mark for the next include
+    # With strategy free the other hosts do not wait for the fetch on their own.
+    # Under linear the result is already there and nothing waits.
+    - name: Wait for the result of the host that fetches the Apache releases
+      ansible.builtin.include_tasks: wait_apache.yml
+      when:
+        - inventory_hostname != _version_check_apache_fetcher
+        - _version_check_apache_host_known | bool
+        - _version_check_apache_known[_version_check_apache_url_text] is not defined
+
+  # Also after a failure that a caller rescues, so no host keeps a mark.
+  always:
+    - name: Clear the Apache marks for the next include
       ansible.builtin.set_fact:
-        _version_check_here: false
+        _version_check_apache_here: false
+        _version_check_apache_fetching: false
+        _version_check_apache_waited: 0

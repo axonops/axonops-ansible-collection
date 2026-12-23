@@ -21,6 +21,7 @@ description:
   - TLS certificates are always validated. Redirects are not followed. The C(http_proxy), C(https_proxy)
     and C(no_proxy) environment variables are honoured.
   - Only C(https) and C(http) URLs are used. A URL with a user name or password is refused and never shown.
+    Any URL that holds C(@) is kept out of the module result.
   - The whole request, DNS included, is limited to 5 seconds. At most 10 MB of the answer is read.
   - A timeout, a DNS, connection or TLS error, a redirect or any status other than 200, an answer that is
     not JSON, or JSON that is not an object sets RV(checked) to false with a short RV(reason). The module never fails for these.
@@ -60,6 +61,7 @@ attributes:
 notes:
   - The fetch runs where the task runs. Use C(delegate_to) to run it from a managed host that can reach the URL.
   - The request rules are those of M(axonops.axonops.latest_versions).
+  - A managed host that runs the fetch needs Python 3.6 or later.
 '''
 
 EXAMPLES = r'''
@@ -99,6 +101,13 @@ reason:
   returned: always
   type: str
   sample: ""
+elapsed:
+  description:
+    - Seconds the fetch took, measured in the module and rounded to 0.01. It is at most a little over 5.
+    - V(0) when O(enabled) is false.
+  returned: always
+  type: float
+  sample: 0.42
 releases:
   description:
     - For each requested project, the newest server release of each C(major.minor) line.
@@ -110,6 +119,8 @@ releases:
            "kafka": {"4.1": "4.1.2", "4.2": "4.2.2", "4.3": "4.3.2", "4.4": "4.4.0"}}
 '''
 
+import time
+
 from ansible.module_utils.basic import AnsibleModule
 
 from ansible_collections.axonops.axonops.plugins.module_utils.versions import (
@@ -118,7 +129,6 @@ from ansible_collections.axonops.axonops.plugins.module_utils.versions import (
     APACHE_RELEASES_URL,
     apache_release_lines,
     fetch_json,
-    url_problem,
 )
 
 
@@ -132,17 +142,20 @@ def main():
         ),
         supports_check_mode=True,
     )
-    if url_problem(module.params["url"]) == "the URL must not hold a user name or password":
-        # Keep the URL out of the result and of the logged module arguments.
+    if "@" in (module.params["url"] or ""):
+        # It can hold a user name or password, whatever the scheme: keep it out of
+        # the result and of the logged module arguments.
         module.no_log_values.add(module.params["url"])
     if not module.params["enabled"]:
-        module.exit_json(changed=False, checked=False, reason="the check is turned off", releases={})
+        module.exit_json(changed=False, checked=False, reason="the check is turned off", releases={}, elapsed=0.0)
+    started = time.monotonic()
     data, reason = fetch_json(module.params["url"], APACHE_MAX_BYTES)
+    elapsed = round(time.monotonic() - started, 2)
     if data is None:
-        module.exit_json(changed=False, checked=False, reason=reason, releases={})
+        module.exit_json(changed=False, checked=False, reason=reason, releases={}, elapsed=elapsed)
     releases = dict((project, apache_release_lines(data.get(project), APACHE_PREFIXES[project]))
                     for project in module.params["projects"])
-    module.exit_json(changed=False, checked=True, reason="", releases=releases)
+    module.exit_json(changed=False, checked=True, reason="", releases=releases, elapsed=elapsed)
 
 
 if __name__ == "__main__":
