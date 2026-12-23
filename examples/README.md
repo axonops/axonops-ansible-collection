@@ -208,7 +208,7 @@ ansible-playbook -i inventory examples/cassandra-4.1.yml
 ## Running from a container with ansible-navigator
 
 [ansible-navigator.yml](ansible-navigator.yml) runs these playbooks inside the AxonOps
-[Execution Environment](../ci/execution-environment/README.md), so the control node needs no
+[Execution Environment](https://github.com/axonops/axonops-ansible-collection/blob/main/ci/execution-environment/README.md), so the control node needs no
 Ansible install and no `ansible-galaxy` step — the collection and its dependencies are already in
 the image.
 
