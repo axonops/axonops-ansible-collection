@@ -8,6 +8,7 @@
       reason: the check is turned off
       url: "{{ _version_check_url_text }}"
       versions: {}
+      elapsed: 0
   when: not (axonops_version_check_enabled | bool)
 
 - name: Check AxonOps versions against the latest releases

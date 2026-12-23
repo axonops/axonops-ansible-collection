@@ -91,6 +91,13 @@ reason:
   returned: always
   type: str
   sample: ""
+elapsed:
+  description:
+    - Seconds the fetch took, measured in the module and rounded to 0.01. It is at most a little over 5.
+    - V(0) when O(enabled) is false.
+  returned: always
+  type: float
+  sample: 0.18
 versions:
   description:
     - The latest version of each component, by service key. Only the keys below are kept, and only
@@ -102,6 +109,8 @@ versions:
   sample: {"axon-agent": "2.0.36", "axon-dash": "2.1.0", "axon-server": "2.1.0",
            "cassandra-agent": "1.1.2", "kafka-agent": "1.1.0"}
 '''
+
+import time
 
 from ansible.module_utils.basic import AnsibleModule
 
@@ -126,11 +135,13 @@ def main():
         # the result and of the logged module arguments.
         module.no_log_values.add(module.params["url"])
     if not module.params["enabled"]:
-        module.exit_json(changed=False, checked=False, reason="the check is turned off", versions={})
+        module.exit_json(changed=False, checked=False, reason="the check is turned off", versions={}, elapsed=0.0)
+    started = time.monotonic()
     data, reason = fetch_json(module.params["url"], AXONOPS_MAX_BYTES)
+    elapsed = round(time.monotonic() - started, 2)
     if data is None:
-        module.exit_json(changed=False, checked=False, reason=reason, versions={})
-    module.exit_json(changed=False, checked=True, reason="", versions=clean_versions(data))
+        module.exit_json(changed=False, checked=False, reason=reason, versions={}, elapsed=elapsed)
+    module.exit_json(changed=False, checked=True, reason="", versions=clean_versions(data), elapsed=elapsed)
 
 
 if __name__ == "__main__":

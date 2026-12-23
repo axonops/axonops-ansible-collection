@@ -67,7 +67,7 @@ Set `axonops_version_check_hosts` to limit the hosts (default `all`). The same r
 
 Each host gets two facts:
 
-- `axonops_latest_versions`: `checked`, `reason`, `url` and `versions` (the service answer).
+- `axonops_latest_versions`: `checked`, `reason`, `url`, `versions` (the service answer) and `elapsed` (seconds the request took, `0` when no request ran).
 - `axonops_version_check_results`: one entry per package, keyed by package name, with `package`, `key`, `variable`, `installed`, `pinned`, `latest`, `upgrade_available` and `status` (`upgrade_available`, `up_to_date` or `unknown`).
 
 ## Entry points

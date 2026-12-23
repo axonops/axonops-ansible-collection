@@ -45,7 +45,8 @@
                          | default('the request did not run on ' ~ axonops_version_check_host ~ ': '
                                    ~ (_version_check_axonops_fetch.msg | default('no result') | string).splitlines()[:1] | join
                                    | truncate(200, true)),
-               'versions': _version_check_axonops_fetch.versions | default({})}}) }}
+               'versions': _version_check_axonops_fetch.versions | default({}),
+               'elapsed': _version_check_axonops_fetch.elapsed | default(0)}}) }}
       delegate_to: "{{ axonops_version_check_host }}"
       delegate_facts: true
       when:

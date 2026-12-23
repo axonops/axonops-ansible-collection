@@ -263,3 +263,37 @@ def test_fetch_deep_nesting_is_not_json(api):
 def test_no_six_imports():
     source = open(versions.__file__).read()
     assert "module_utils.six" not in source
+
+
+def test_fetch_deadline_covers_every_step():
+    # Each step stays under the 5 second socket timeout, but together they take
+    # 3 seconds to accept the request and send headers, then a body that drips
+    # one byte a second. The whole fetch must still end after 5 seconds.
+    import threading
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def serve():
+        connection, _ = server.accept()
+        with connection:
+            connection.recv(65536)
+            time.sleep(3)
+            connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 40\r\n\r\n")
+            try:
+                for _ in range(40):
+                    time.sleep(1)
+                    connection.sendall(b" ")
+            except OSError:
+                pass
+
+    threading.Thread(target=serve, daemon=True).start()
+    start = time.monotonic()
+    data, reason = versions.fetch_json("http://127.0.0.1:%d%s" % (port, PATH), versions.AXONOPS_MAX_BYTES)
+    seconds = time.monotonic() - start
+    server.close()
+    assert data is None
+    assert reason == "no answer within 5 seconds"
+    assert 4.9 <= seconds <= 5.5

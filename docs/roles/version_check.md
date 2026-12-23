@@ -127,6 +127,7 @@ axonops_latest_versions:
   reason: ""
   url: https://version.axonops.cloud/api/public/versions
   versions: {axon-agent: "2.0.36", axon-dash: "2.1.0", axon-server: "2.1.0", cassandra-agent: "1.1.2", kafka-agent: "1.1.0"}
+  elapsed: 0.18
 
 axonops_version_check_results:
   axon-agent:
@@ -140,7 +141,7 @@ axonops_version_check_results:
     status: upgrade_available
 ```
 
-`installed` is empty when the package is not installed. `pinned` is empty when the package is not pinned. `latest` is empty when it is unknown. Results from several roles on one host add up. With the check off, `axonops_version_check_results` is not changed.
+`elapsed` is the time the request took in seconds, measured on the check host, and `0` when no request ran. `installed` is empty when the package is not installed. `pinned` is empty when the package is not pinned. `latest` is empty when it is unknown. Results from several roles on one host add up. With the check off, `axonops_version_check_results` is not changed.
 
 ## Entry points
 

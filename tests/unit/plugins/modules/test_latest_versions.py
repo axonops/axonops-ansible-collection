@@ -132,7 +132,9 @@ def test_timeout(api, fetch):
 
     result, _ = fetch(serve(api, slow), {"axon-agent": "2.0.30"})
     assert_not_checked(result["fetched"], "no answer within 5 seconds")
-    assert result["seconds"] < 6
+    # The module's own time for the fetch. The wall clock also counts Ansible and the module start.
+    assert 4.9 <= result["fetched"]["elapsed"] <= 5.5
+    assert result["seconds"] < 15
     assert result["results"]["axon-agent"]["upgrade_available"] is False
 
 
@@ -232,3 +234,15 @@ def test_module_arguments_hide_a_url_with_an_at_sign(tmp_path, url):
         env={**os.environ, "PYTHONPATH": str(COLLECTIONS_ROOT)})
     assert '"checked": false' in result.stdout
     assert "pw-secret-9a8b" not in result.stdout + result.stderr
+
+
+def test_elapsed_is_returned(api, fetch):
+    result, _ = fetch(serve(api, BODY))
+    assert isinstance(result["fetched"]["elapsed"], float)
+    assert 0 <= result["fetched"]["elapsed"] < 5
+    assert result["fetched"]["elapsed"] == round(result["fetched"]["elapsed"], 2)
+
+
+def test_elapsed_is_zero_when_disabled(api, fetch):
+    result, _ = fetch(serve(api, BODY), enabled=False)
+    assert result["fetched"]["elapsed"] == 0

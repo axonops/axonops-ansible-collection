@@ -109,10 +109,13 @@
         version_check_packages:
           - {package: axon-agent, pinned: "2.0.30", variable: axon_agent_version}
 
-    - name: Assert the check gave up within 6 seconds and the play goes on
+    # The module's own time for the fetch. The wall clock around the include
+    # also counts role loading and the module start, so it only guards a hang.
+    - name: Assert the check gave up within 5 seconds and the play goes on
       ansible.builtin.assert:
         that:
-          - version_check_seconds | float < 6
+          - axonops_latest_versions.elapsed | float <= 5.5
+          - version_check_seconds | float < 15
           - not axonops_latest_versions.checked
           - axonops_latest_versions.reason == 'no answer within 5 seconds'
           - axonops_version_check_results['axon-agent'].status == 'unknown'

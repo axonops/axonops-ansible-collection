@@ -12,7 +12,7 @@ _version_check_axonops_result: >-
      | default({'checked': false,
                 'reason': ('no result from ' ~ axonops_version_check_host) if _version_check_host_known | bool
                           else ('axonops_version_check_host ' ~ axonops_version_check_host ~ ' is not in the inventory'),
-                'versions': {}}) }}
+                'versions': {}, 'elapsed': 0}) }}
 # The host that fetches: a host of the batch that is already fetching, otherwise
 # the first host of the batch that reached the check.
 _version_check_choice: >-
