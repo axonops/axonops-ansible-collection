@@ -11,16 +11,29 @@
       ansible.builtin.set_fact:
         _version_check_here: true
 
+    # A host that is already fetching wins, so with strategy free a host that
+    # arrives late does not fetch again.
     - name: Choose the host that runs the fetch
       ansible.builtin.set_fact:
         _version_check_fetcher: >-
-          {%- set chosen = namespace(host='') -%}
+          {%- set chosen = namespace(host='', fetching='') -%}
           {%- for host in ansible_play_batch -%}
+          {%- if not chosen.fetching and hostvars[host]._version_check_fetching | default(false) -%}
+          {%- set chosen.fetching = host -%}
+          {%- endif -%}
           {%- if not chosen.host and hostvars[host]._version_check_here | default(false) -%}
           {%- set chosen.host = host -%}
           {%- endif -%}
           {%- endfor -%}
-          {{ chosen.host or inventory_hostname }}
+          {{ chosen.fetching or chosen.host or inventory_hostname }}
+
+    - name: Mark the host that fetches
+      ansible.builtin.set_fact:
+        _version_check_fetching: true
+      when: &version_check_fetch_when
+        - inventory_hostname == _version_check_fetcher
+        - _version_check_host_known | bool
+        - _version_check_cache[_version_check_url_text] is not defined
 
     - name: Fetch the latest AxonOps versions
       axonops.axonops.latest_versions:
@@ -32,10 +45,7 @@
       # request counts as "could not check".
       failed_when: false
       ignore_unreachable: true
-      when:
-        - inventory_hostname == _version_check_fetcher
-        - _version_check_host_known | bool
-        - _version_check_cache[_version_check_url_text] is not defined
+      when: *version_check_fetch_when
 
     - name: Keep the result for the rest of the run
       ansible.builtin.set_fact:
@@ -63,6 +73,19 @@
         - (_version_check_axonops_fetch is not skipped) or not (_version_check_host_known | bool)
         - not _version_check_axonops_result.checked
 
-    - name: Clear the mark for the next include
+    # With strategy free the other hosts do not wait for the fetch on their own.
+    # Under linear the result is already there and nothing waits.
+    - name: Wait for the result of the host that fetches
+      ansible.builtin.include_tasks: wait_axonops.yml
+      when:
+        - inventory_hostname != _version_check_fetcher
+        - _version_check_host_known | bool
+        - _version_check_cache[_version_check_url_text] is not defined
+
+  # Also after a failure that a caller rescues, so no host keeps a mark.
+  always:
+    - name: Clear the marks for the next include
       ansible.builtin.set_fact:
         _version_check_here: false
+        _version_check_fetching: false
+        _version_check_waited: 0
