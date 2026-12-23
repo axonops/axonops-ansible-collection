@@ -51,22 +51,21 @@
         executable: python3
       changed_when: false
 
-    - name: Read both states
-      ansible.builtin.slurp:
-        src: "{{ item }}"
-      loop: [/root/before.json, /root/connected.json]
+    - name: Read the Cassandra process and cassandra-env.sh from both states
+      ansible.builtin.script:
+        cmd: files/summary.py /root/before.json /root/connected.json
+        executable: python3
       register: states
+      changed_when: false
 
     - name: Check that Cassandra was not restarted and that only one line was added to cassandra-env.sh
       ansible.builtin.assert:
         that:
-          - before.cassandra.started == connected.cassandra.started
-          - connected.cassandra.agents == 0
-          - changed_env | length == 1
+          - summary.before.started == summary.after.started
+          - summary.after.agents == 0
+          - summary.changed_env | length == 1
       vars:
-        before: "{{ states.results[0].content | b64decode | from_json }}"
-        connected: "{{ states.results[1].content | b64decode | from_json }}"
-        changed_env: "{{ connected.files | dict2items | selectattr('key', 'match', '.*/cassandra-env.sh$') | rejectattr('value', 'in', before.files.values() | list) | list }}"
+        summary: "{{ states.stdout | from_json }}"
 
 # libnss-extrausers stands in for LDAP or SSSD: its users and groups are not in /etc/passwd
 # and /etc/group, so usermod cannot change them.
@@ -210,16 +209,17 @@
         executable: python3
       changed_when: false
 
-    - name: Read the states
-      ansible.builtin.slurp:
-        src: "{{ item }}"
-      loop: [/root/refuse-before.json, /root/refuse-after.json]
+    - name: Read the Cassandra process from both states
+      ansible.builtin.script:
+        cmd: files/summary.py /root/refuse-before.json /root/refuse-after.json
+        executable: python3
       register: refuse_states
+      changed_when: false
 
     - name: Check that the refused runs restarted nothing
       ansible.builtin.assert:
         that:
-          - (refuse_states.results[0].content | b64decode | from_json).cassandra == (refuse_states.results[1].content | b64decode | from_json).cassandra
+          - (refuse_states.stdout | from_json).before == (refuse_states.stdout | from_json).after
 
     - name: Check the sudo rule
       ansible.builtin.command:
