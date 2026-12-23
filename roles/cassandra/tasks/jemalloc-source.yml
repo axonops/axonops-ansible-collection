@@ -1,0 +1,45 @@
+---
+# Reads the CASSANDRA_LIBJEMALLOC that Cassandra uses now. main.yml imports
+# this before the install tasks, so it sees the host as it was before this
+# run. jemalloc.yml uses the result to keep that exact library in os mode, and
+# to warn when os mode moves Cassandra off a GitHub build.
+
+- name: Check the CASSANDRA_LIBJEMALLOC that Cassandra uses now
+  vars:
+    # The folder the cassandra-env.sh template is written to. For tar the
+    # cassandra link is used: it points at the version that runs now, also
+    # when cassandra_version is raised in this run.
+    _cassandra_jemalloc_env: >-
+      {{ cassandra_conf_dir | default((cassandra_install_root ~ '/cassandra/conf') if cassandra_install_format == 'tar'
+         else ('/etc/cassandra' if ansible_os_family == 'Debian' else '/etc/cassandra/conf')) }}/cassandra-env.sh
+  block:
+    - name: Read CASSANDRA_LIBJEMALLOC from cassandra-env.sh
+      ansible.builtin.command:
+        argv: [grep, -E, '^CASSANDRA_LIBJEMALLOC=', "{{ _cassandra_jemalloc_env }}"]
+      register: _cassandra_jemalloc_env_line
+      changed_when: false
+      failed_when: _cassandra_jemalloc_env_line.rc > 2
+      check_mode: false
+
+    - name: Record the library in cassandra-env.sh
+      ansible.builtin.set_fact:
+        _cassandra_jemalloc_current: >-
+          {{ (_cassandra_jemalloc_env_line.stdout_lines | last | default('')
+              | regex_replace('^CASSANDRA_LIBJEMALLOC=', '') | regex_replace('\s+#.*$', '')
+              | trim | trim('"') | trim("'"))
+             if _cassandra_jemalloc_env_line.rc == 0 else '' }}
+
+    - name: Check the library in cassandra-env.sh
+      when: _cassandra_jemalloc_current is match('/')
+      ansible.builtin.stat:
+        path: "{{ _cassandra_jemalloc_current }}"
+      register: _cassandra_jemalloc_current_stat
+
+    # An existing library outside /opt/jemalloc, which the os mode keeps
+    - name: Record the OS library that Cassandra uses
+      ansible.builtin.set_fact:
+        _cassandra_jemalloc_os_path: >-
+          {{ _cassandra_jemalloc_current
+             if (_cassandra_jemalloc_current is match('/') and _cassandra_jemalloc_current is not match('/opt/jemalloc/')
+                 and (_cassandra_jemalloc_current_stat.stat.exists | default(false)))
+             else '' }}

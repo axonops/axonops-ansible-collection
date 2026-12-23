@@ -1,0 +1,34 @@
+---
+- name: Converge
+  hosts: all
+  vars:
+    cassandra_cluster_name: default
+    cassandra_dc: default
+    cassandra_rack: rack1
+    cassandra_max_heap_size: 512M
+    cassandra_version: "5.0.9"
+    cassandra_start_on_boot: false
+    cassandra_install_format: tar
+    # Exercise the AxonOps agent block in cassandra-env.sh
+    axon_java_agent: "axon-cassandra5.0-agent-jdk17"
+    # Exercise the temp-directory creation tasks (issue #146)
+    cassandra_java_tmp_dir: /var/lib/cassandra/tmp
+    cassandra_jna_tmp_dir: /var/lib/cassandra/jna-tmp
+    # Issue #271: cassandra_jemalloc_source is not set, so the default (os)
+    # applies. The cqlsh venv is off because on Debian and Ubuntu its
+    # python3-pip brings a compiler, and verify checks that jemalloc adds no
+    # build packages. The default scenario covers the cqlsh venv.
+    cassandra_cqlsh_venv_enabled: false
+  pre_tasks:
+    # bug in the container we use for testing
+    - name: "Create /usr/share/man/man1/"
+      ansible.builtin.file:
+        path: /usr/share/man/man1/
+        state: directory
+        mode: "0755"
+  roles:
+    - role: java
+      vars:
+        java_use_zulu: true
+        # java_pkg: openjdk-11-jre-headless
+    - role: cassandra
