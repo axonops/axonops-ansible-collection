@@ -19,3 +19,36 @@ dependencies:
   community.crypto: "*"
   community.docker: ">=3.0.0"
   kubernetes.core: ">=3.0.0"
+
+# Paths left out of the package that `ansible-galaxy collection build` makes for
+# Galaxy and the GitHub release. Patterns match the path relative to the
+# collection root, and `*` also matches `/`.
+build_ignore:
+  # Molecule scenarios and tests
+  - roles/*/molecule
+  - roles/elastic/test
+  - extensions/molecule
+  - tests
+  - cli/tests
+  - configurations_exporter/tests
+  # CI and development tooling
+  - .github
+  - ci
+  - .ansible
+  - .claude
+  - CLAUDE.md
+  - "*/CLAUDE.md"
+  - .devcontainer
+  - .git*
+  - .pre-commit-config.yaml
+  - .yamllint
+  - Pipfile
+  - Pipfile.lock
+  - pyproject.toml
+  # Build output and editor files
+  - "*.tar.gz"
+  - .vscode
+  - .idea
+  - "*.swp"
+  - "*.DS_Store"
+  - "*__pycache__"
