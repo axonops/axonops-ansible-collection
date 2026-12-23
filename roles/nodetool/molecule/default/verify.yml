@@ -118,7 +118,7 @@
           - nodetool_verify_own_file.rc == 0
           - "'UN ' in nodetool_verify_own_file.stdout"
           - "' added_login=no ' in nodetool_verify_own_file_record"
-          - nodetool_verify_own_file_record.split().count('-u') == 1
+          - (nodetool_verify_own_file_record.split(' args=') | last).split() | select('equalto', '-u') | list | length == 1
           # A wrong file fails, so the wrapper did not replace it with its own.
           - nodetool_verify_wrong_file.rc != 0
         fail_msg: "{{ nodetool_verify_own_file_record }} rc={{ nodetool_verify_own_file.rc }} wrong-file rc={{ nodetool_verify_wrong_file.rc }}"
@@ -362,19 +362,29 @@
       changed_when: false
       failed_when: false
 
+    # /tmp/molecule-other.credentials holds the old password.
+    - name: Run nodetool with the old password before a restart
+      ansible.builtin.command:
+        argv: [su, -l, molecule-member, -s, /bin/bash, -c, nodetool -u cassandra -pwf /tmp/molecule-other.credentials status]
+      register: nodetool_verify_old_before_restart
+      changed_when: false
+      failed_when: false
+
     - name: Record the result
       ansible.builtin.debug:
         msg: >-
           Cassandra restarted by the cassandra role: {{ nodetool_verify_pid_before.status.MainPID != nodetool_verify_pid_after.status.MainPID }}.
           New password works before a restart: {{ nodetool_verify_changed_before_restart.rc == 0 }}.
+          Old password works before a restart: {{ nodetool_verify_old_before_restart.rc == 0 }}.
 
     - name: The cassandra role did not restart Cassandra
       ansible.builtin.assert:
         that: nodetool_verify_pid_before.status.MainPID == nodetool_verify_pid_after.status.MainPID
 
-    - name: The new password works without a restart
+    - name: The new password works and the old one is refused without a restart
       ansible.builtin.assert:
         that:
           - nodetool_verify_changed_before_restart.rc == 0
           - "'UN ' in nodetool_verify_changed_before_restart.stdout"
+          - nodetool_verify_old_before_restart.rc != 0
         fail_msg: "rc={{ nodetool_verify_changed_before_restart.rc }} {{ nodetool_verify_changed_before_restart.stdout }} {{ nodetool_verify_changed_before_restart.stderr }}"

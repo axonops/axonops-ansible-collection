@@ -25,3 +25,26 @@
     - name: The file still holds the alias
       ansible.builtin.command: grep -c '^alias nodetool=' /etc/profile.d/cassandra.sh
       changed_when: false
+
+    # Measures what the alias does for a member of the group.
+    - name: Run nodetool through the alias as molecule-member
+      ansible.builtin.command:
+        argv: [su, -l, molecule-member, -s, /bin/bash, -c, bash -lic 'type nodetool; nodetool version']
+      register: nodetool_verify_alias_run
+      changed_when: false
+      failed_when: false
+
+    - name: Read the records of the wrapper
+      ansible.builtin.command: journalctl -t nodetool -o cat --no-pager
+      register: nodetool_verify_records
+      changed_when: false
+
+    - name: Show what the alias does
+      ansible.builtin.debug:
+        msg: "{{ nodetool_verify_alias_run.stdout_lines + nodetool_verify_alias_run.stderr_lines[-3:] + nodetool_verify_records.stdout_lines[-1:] }}"
+
+    - name: The alias reaches the wrapper with the password file of Cassandra
+      ansible.builtin.assert:
+        that:
+          - nodetool_verify_alias_run.rc != 0
+          - nodetool_verify_records.stdout_lines | last is search(' added_login=no args=-u cassandra -pwf /opt/\S+/jmxremote\.password version$')
