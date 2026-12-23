@@ -339,7 +339,8 @@
             mode: "0644"
 
         # The Azul signing key is not on the host; fetch-bundle.sh verifies
-        # the package against the checksum Azul publishes instead.
+        # the package against the checksum and the signature Azul publishes
+        # instead.
         - name: Install the Zulu RPM
           ansible.builtin.dnf:
             name: "{{ offline_target_dir }}/{{ offline_zulu_pkg | basename }}"
