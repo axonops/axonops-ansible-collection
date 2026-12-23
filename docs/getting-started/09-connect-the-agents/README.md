@@ -34,7 +34,7 @@ axon_agent_server_host: "{{ hostvars['axonops-01'].node_ip }}"
 axon_agent_tls_mode: disabled
 axon_agent_version: "2.0.36"
 axon_java_agent: axon-cassandra5.0-agent-jdk17
-axon_java_agent_version: "1.1.2"
+axon_java_agent_version: "1.1.3"
 ```
 
 `axon_java_agent` must match both the Cassandra version and the Java version. The [`agent` documentation](../../roles/agent.md) lists the choices.
