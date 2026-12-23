@@ -1,5 +1,9 @@
 ---
 # Each step reads the result of the steps before it, so the order matters.
+- name: Checks
+  ansible.builtin.import_tasks: validate.yml
+  tags: [nodetool, always]
+
 - name: Group and users
   ansible.builtin.import_tasks: users.yml
   tags: [nodetool, nodetool_users]

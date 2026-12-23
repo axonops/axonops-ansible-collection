@@ -22,20 +22,12 @@
 
     # The rule needs the real path: /opt/cassandra is a link to the folder of
     # the installed version.
-    - name: Read the path of nodetool
-      ansible.builtin.stat:
-        path: "{{ nodetool_cassandra_home }}/bin/nodetool"
-      register: _nodetool_binary
-
-    - name: Read the path of the Cassandra home
-      ansible.builtin.stat:
-        path: "{{ nodetool_cassandra_home }}"
-      register: _nodetool_home
-
-    - name: Fail when nodetool is missing
-      ansible.builtin.fail:
-        msg: "{{ nodetool_cassandra_home }}/bin/nodetool does not exist. Set nodetool_cassandra_home."
-      when: not _nodetool_binary.stat.exists
+    - name: Read the real path of nodetool
+      ansible.builtin.command:
+        argv: [readlink, -f, "{{ nodetool_cassandra_home }}/bin/nodetool"]
+      register: _nodetool_real_path
+      changed_when: false
+      check_mode: false
 
     - name: Write the audit rule
       ansible.builtin.template:
@@ -45,8 +37,5 @@
         group: root
         mode: "0640"
       vars:
-        nodetool_real_path: >-
-          {{ _nodetool_binary.stat.lnk_source if _nodetool_binary.stat.islnk
-          else (_nodetool_home.stat.lnk_source ~ '/bin/nodetool') if _nodetool_home.stat.islnk
-          else _nodetool_binary.stat.path }}
+        nodetool_real_path: "{{ _nodetool_real_path.stdout }}"
       notify: Load the audit rules
