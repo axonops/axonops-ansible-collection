@@ -5,8 +5,8 @@
     install_cassandra: true
     # Use the Cassandra 3.11-specific AxonOps agent JAR
     axon_java_agent: "axon-cassandra3.11-agent"
-    axon_agent_version: "2.0.21"
-    axon_java_agent_version: "1.0.14"
+    axon_agent_version: "2.0.36"
+    axon_java_agent_version: "1.1.3"
     # Cassandra 3.11 — legacy cassandra.yaml schema, requires Java 8.
     cassandra_version: 3.11.17
     cassandra_cluster_name: axonops
