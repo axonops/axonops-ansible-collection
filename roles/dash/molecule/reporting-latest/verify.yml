@@ -1,0 +1,21 @@
+---
+- name: Verify
+  hosts: all
+  tasks:
+    - name: Check axon-reporting after a fresh install
+      ansible.builtin.include_tasks: tasks/assert_reporting.yml
+
+    - name: Stop and disable axon-reporting
+      ansible.builtin.service:
+        name: axon-reporting
+        state: stopped
+        enabled: false
+
+    - name: Run the role again with axon_reporting_state latest  # noqa: var-naming[no-role-prefix]
+      ansible.builtin.include_role:
+        name: dash
+      vars:
+        axon_reporting_state: latest
+
+    - name: Check axon-reporting after a stopped service
+      ansible.builtin.include_tasks: tasks/assert_reporting.yml

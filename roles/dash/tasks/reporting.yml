@@ -44,7 +44,7 @@
 - name: Make sure the reporting service is started on boot
   when:
     - axon_reporting_start_at_boot
-    - axon_reporting_state == 'present'
+    - axon_reporting_state in ['present', 'latest']
   ansible.builtin.service:
     name: axon-reporting
     state: started
