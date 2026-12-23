@@ -16,7 +16,7 @@ This role gives people and services a `nodetool` group instead. Members run `nod
 ## Requirements
 
 - Ansible 2.15 or higher
-- Cassandra installed in `nodetool_cassandra_home` (default `/opt/cassandra`), for example with the [cassandra](cassandra.md) role
+- Cassandra installed from the tar archive in `nodetool_cassandra_home` (default `/opt/cassandra`), for example with the [cassandra](cassandra.md) role. The role needs `<nodetool_cassandra_home>/bin/nodetool` and `<nodetool_cassandra_home>/conf`, and fails before any change when `bin/nodetool` is missing. Package installs (`/usr/bin/nodetool`, `/etc/cassandra`) are not supported.
 - `logger` (part of `util-linux` or `bsdutils`) and syslog or the systemd journal for the records. The role does not install `logger`.
 - No other role is needed. The role does not depend on the `cassandra` role, but reads its variables when they are set.
 - Supported platforms: Rocky Linux / RHEL 9 and 10, Ubuntu 22.04 / 24.04 / 26.04, Debian 12 / 13
@@ -94,12 +94,32 @@ The wrapper is a POSIX `sh` script. For each call it:
 
 1. looks for `-u`, `--username`, `-pw`, `--password`, `-pwf` or `--password-file` in the arguments, alone or in the `=` form;
 2. adds `-u <nodetool_jmx_user> -pwf <nodetool_credentials_file>` before the other arguments when none of them is present and the credentials file exists. A login given by the caller passes through unchanged;
-3. writes one record with `logger`;
+3. writes one record with `logger`, and gives `logger` at most 5 seconds;
 4. runs `<nodetool_cassandra_home>/bin/nodetool` with `exec`, so the exit status is the status of `nodetool`.
 
-When `logger` fails, the wrapper prints a warning on stderr and still runs `nodetool`.
+When `logger` fails or takes longer than 5 seconds, for example with a stuck journal, the wrapper prints a warning on stderr and still runs `nodetool`.
 
-Users outside the group get `Permission denied`. `/usr/local/bin` comes before the Cassandra `bin` folder in `PATH`, so `nodetool` runs the wrapper.
+The login options are found anywhere in the arguments, also after the command name. A value such as a snapshot tag that is spelled like one of these options also stops the wrapper from adding its login. The call then fails with a JMX login error. It does not run with a wrong login.
+
+Users outside the group get `Permission denied`.
+
+### PATH and sudo
+
+`nodetool` runs the wrapper when `/usr/local/bin` comes before the Cassandra `bin` folder in `PATH`. This is true for login shells on the supported distributions. The `cassandra` role adds its `bin` folder at the end of `PATH`.
+
+It is not true under `sudo` on Rocky Linux and RHEL. There, `secure_path` in `/etc/sudoers` does not hold `/usr/local/bin`, so `sudo nodetool` and Ansible tasks with `become` fail with `command not found`. Use the full path of the wrapper in these cases:
+
+```sh
+sudo -u dba1 /usr/local/bin/nodetool status
+```
+
+```yaml
+- name: Read the ring
+  ansible.builtin.command: "{{ nodetool_wrapper_path }} status"
+  become: true
+  become_user: dba1
+  changed_when: false
+```
 
 ### Bash completion
 
@@ -131,10 +151,12 @@ Every member of the `nodetool` group can read the JMX password. Add only people 
 
 A new member of the group gets access at the next login. A running process keeps the groups it started with, so a service such as the AxonOps agent needs a restart.
 
+The example service checks in `examples/configurations` pick `nodetool` with `if type nodetool`. `type` also finds the wrapper for a user outside the group. Such a check, or an agent that was not restarted after it joined the group, then fails with `Permission denied` and does not fall back to `/opt/cassandra/bin/nodetool`. Checks run by members write one record for each run.
+
 ## The cassandra role's alias
 
 - With `cassandra_bash_profile: true` and a JMX password, the `cassandra` role writes `alias nodetool='nodetool -u cassandra -pwf <Cassandra password file>'` to `/etc/profile.d/cassandra.sh`.
-- `nodetool` in the alias still runs the wrapper, because `/usr/local/bin` comes first in `PATH`.
+- `nodetool` in the alias still runs the wrapper in a login shell, where `/usr/local/bin` comes before the Cassandra `bin` folder in `PATH`.
 - The alias passes a login, so the wrapper adds none.
 - Members of the `nodetool` group cannot read the password file of Cassandra, so their calls fail.
 
@@ -150,7 +172,15 @@ Each call through the wrapper writes one record with the facility `nodetool_log_
 user=<id -un> login=<SUDO_USER, else logname, else id -un> cwd=<folder> added_login=<yes|no> args=<arguments>
 ```
 
-The values after `-pw`, `--password`, `-pw=` and `--password=` show as `***`.
+The values after `-pw`, `--password`, `-pw=` and `--password=` show as `***`, and so do the values of JVM options such as `-Djavax.net.ssl.keyStorePassword=`. Control characters, such as a newline in an argument, show as `?`, so one call always gives one record.
+
+`user=` and `login=` come from the environment of the caller, so they are not proof of who ran the command. The journal stores the real sender of each record in `_UID`:
+
+```sh
+journalctl -t nodetool -o verbose
+```
+
+`auditd` also records the real user.
 
 | Place | Distributions |
 |-------|---------------|
@@ -178,6 +208,13 @@ Change `cassandra_jmx_password` and run the `cassandra` role and this role in th
 No restart is needed. Measured on Cassandra 5.0.9 in the `default` test scenario: after both roles ran, `nodetool status` through the wrapper worked with the new password, and a call with the old password was refused, with the same Cassandra process. Cassandra reads its JMX password file at each login.
 
 Between the run of the `cassandra` role and the run of this role, calls through the wrapper still send the old password and fail.
+
+## Limitations
+
+- The role checks users with `getent passwd`. Users that exist only in LDAP or SSSD pass this check, but adding them to the local group with `usermod` fails.
+- Completion of `removenode` runs `nodetool status`, so it writes a record for each completion.
+- The role does not remove old files. A changed `nodetool_wrapper_path` leaves the old wrapper in place, and a client options file that Cassandra no longer ships stays in `nodetool_conf_dir`.
+- The JMX user and password must not contain whitespace, because the credentials file separates them with a space. The role fails otherwise.
 
 ## Compatibility
 
@@ -240,7 +277,7 @@ MOLECULE_DISTRO=rockylinux9 molecule test -s rejected
 
 - `default` installs Cassandra 5.0.9 with a JMX password, runs the role and checks the wrapper, the files, the group, the records, the completion and the alias. It also changes the JMX password and checks whether `nodetool` works before a restart.
 - `alias-warning` checks the warning about the alias of the `cassandra` role and that the role leaves `/etc/profile.d/cassandra.sh` unchanged.
-- `rejected` checks that a missing user in `nodetool_users` stops the role.
+- `rejected` checks that a missing user in `nodetool_users`, a missing `nodetool`, and whitespace in the JMX user or password each stop the role before it changes anything.
 
 The `auditd` rule is not tested in CI, because `auditd` does not run in containers.
 

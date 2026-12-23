@@ -28,7 +28,8 @@ After the next login, `dba1` runs `nodetool status` with no `-u` and no `-pw`.
 
 ## Requirements
 
-- Cassandra installed in `nodetool_cassandra_home` (default `/opt/cassandra`), for example with the `cassandra` role
+- Cassandra installed from the tar archive in `nodetool_cassandra_home` (default `/opt/cassandra`), for example with the `cassandra` role. Package installs are not supported.
+- Under `sudo` on Rocky Linux and RHEL, `/usr/local/bin` is not in `PATH`: use the full path of the wrapper there.
 - `logger` and syslog or the systemd journal for the records
 - Rocky Linux / RHEL 9 or 10, Ubuntu 22.04 / 24.04 / 26.04, Debian 12 / 13
 

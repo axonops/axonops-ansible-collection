@@ -24,7 +24,8 @@ nodetool_cassandra_log_dir: "{{ cassandra_log_dir | default('/var/log/cassandra'
 nodetool_conf_dir: /etc/nodetool
 # File with "<user> <password>", passed to nodetool with -pwf.
 nodetool_credentials_file: /etc/nodetool/jmx.credentials
-# The wrapper. /usr/local/bin comes before the Cassandra bin folder in PATH.
+# The wrapper. In login shells /usr/local/bin comes before the Cassandra bin
+# folder in PATH. sudo on Rocky Linux and RHEL needs the full path.
 nodetool_wrapper_path: /usr/local/bin/nodetool
 
 # Syslog facility and tag of the record that the wrapper writes for each call.
