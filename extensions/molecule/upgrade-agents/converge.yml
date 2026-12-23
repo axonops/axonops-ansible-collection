@@ -37,7 +37,8 @@
         executable: python3
       changed_when: false
 
-    # Only the files of the axon-agent package may change, not the Java agent in /usr/share/axonops.
+    # Only the files of the axon-agent package may change. The owner of the other files in
+    # /usr/share/axonops may change with the package scripts; their content is checked below.
     - name: List the files of axon-agent
       ansible.builtin.shell:
         cmd: dpkg-query -L axon-agent 2>/dev/null || rpm -ql axon-agent
@@ -52,7 +53,7 @@
         content: >-
           {{ {'packages': ['axon-agent'],
               'files': agent_files.stdout_lines + agent_files.stdout_lines | select('match', '/lib/') | map('regex_replace', '^', '/usr') | list
-                       + ['/usr/lib/systemd/system/axon-agent.service', '/etc/axonops/*.dpkg-*', '/etc/axonops/*.rpmnew',
+                       + ['/usr/share/axonops/*', '/usr/lib/systemd/system/axon-agent.service', '/etc/axonops/*.dpkg-*', '/etc/axonops/*.rpmnew',
                           '/var/lib/axonops/*', '/var/log/axonops/*']} | to_json }}
 
     - name: Check that only axon-agent changed
@@ -60,6 +61,20 @@
         cmd: ../existing-cluster/files/compare.py /root/upgrade-before.json /root/upgrade-converged.json /root/allowed-converge.json
         executable: python3
       changed_when: false
+
+    - name: Check that the other files in /usr/share/axonops kept their content
+      ansible.builtin.command:
+        argv: "{{ ['python3', '-c', same_content, '/root/upgrade-before.json', '/root/upgrade-converged.json'] + agent_files.stdout_lines }}"
+      changed_when: false
+      vars:
+        same_content: |
+          import json, sys
+          own = set(sys.argv[3:])
+          def digests(path):
+              files = json.load(open(path))["files"]
+              return {k: v.split()[-1] for k, v in files.items() if k.startswith("/usr/share/axonops/") and k not in own}
+          before, after = digests(sys.argv[1]), digests(sys.argv[2])
+          sys.exit(0 if before == after else "changed: %s" % sorted(set(before.items()) ^ set(after.items())))
 
     - name: Read the states and the process of axon-agent before the upgrade
       ansible.builtin.slurp:
