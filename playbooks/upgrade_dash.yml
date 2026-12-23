@@ -63,20 +63,7 @@
       ansible.builtin.debug:
         msg: "{{ item }} {{ _dash_before[item] | default('not installed', true) }} -> {{ _targets[item] | default('latest', true) }}"
       loop: "{{ _packages }}"
-
-    # Optional: warn when a newer release exists than the target. The AxonOps version check
-    # (issue #272) sets axonops_version_check_results; without it this step does nothing.
-    - name: Warn about newer releases
-      ansible.builtin.debug:
-        msg: "WARNING: {{ item }} {{ _targets[item] }} is the target, but the latest release is {{ _check[item].latest }}."
-      loop: "{{ _packages }}"
-      vars:
-        _check: "{{ axonops_version_check_results | default({}) }}"
-      when:
-        - _check is mapping
-        - _targets[item] | length > 0
-        - _check[item].latest | default('') | length > 0
-        - _check[item].latest is version(_targets[item] | split('-') | first, '>')
+    # The warnings about newer releases come from the AxonOps version check (issue #272).
 
   roles:
     - role: axonops.axonops.dash
