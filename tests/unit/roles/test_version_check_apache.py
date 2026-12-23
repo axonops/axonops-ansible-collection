@@ -4,6 +4,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -130,8 +131,8 @@ def test_url_with_a_password_is_not_used_or_shown(api, run_plays):
     code, output, results = run_plays([check(apache_version_check_url=url)])
     assert code == 0, output
     assert api.requests == []
-    assert output.count("Could not check the latest Apache releases at %s: the URL must not hold a user name or "
-                        "password. No Apache version hints are shown." % (api.url + PATH)) == 1
+    assert output.count("Could not check the latest Apache releases at the configured URL: the URL must not hold "
+                        "a user name or password. No Apache version hints are shown.") == 1
     assert "pw-secret-4c5d" not in output
     assert "pw-secret-4c5d" not in json.dumps(results)
 
@@ -146,3 +147,61 @@ def test_turned_off_makes_no_request_and_prints_nothing(api, run_plays):
     assert "INFO: A newer Apache" not in output
     assert "Could not check the latest Apache releases" not in output
     assert all(results[host]["results"] == {} for host in HOSTS)
+
+
+def test_free_strategy_with_a_late_first_host(api, run_plays):
+    # h2 arrives first and fetches. h3 arrives while the request runs, h1 after it.
+    def slow(request):
+        time.sleep(2)
+        return BODY
+
+    api.responses[PATH] = (200, slow)
+    play = check(apache_version_check_url=api.url + PATH)
+    play["strategy"] = "free"
+    play["tasks"].insert(0, {"name": "Stagger the hosts", "ansible.builtin.wait_for": {
+        "timeout": "{{ {'h1': 4, 'h2': 0, 'h3': 1}[inventory_hostname] }}"}})
+    code, output, results = run_plays([play])
+    assert code == 0, output
+    assert len(api.requests) == 1
+    assert all(results[host]["latest"]["checked"] is True for host in HOSTS), results
+    assert output.count('"msg": "%s"' % WARNING) == 3
+
+
+def test_free_strategy_with_the_axonops_check_alongside(api, run_plays):
+    # Under strategy free, h1 is still in the AxonOps check while h2 and h3 reach
+    # the Apache check. Only hosts in the Apache check choose its fetching host.
+    api.responses[PATH] = (200, BODY)
+    api.responses["/api/public/versions"] = (200, {"axon-agent": "2.0.36"})
+    axonops = {"name": "AxonOps check", "ansible.builtin.include_role": {
+        "name": "axonops.axonops.version_check", "tasks_from": "axonops", "apply": {"tags": ["always"]}},
+        "vars": {"version_check_packages": [{"package": "axon-agent", "pinned": "2.0.30",
+                                             "variable": "axon_agent_version"}],
+                 "axonops_version_check_url": api.url + "/api/public/versions"},
+        "when": "inventory_hostname == 'h1'"}
+    play = check(apache_version_check_url=api.url + PATH)
+    play["strategy"] = "free"
+    play["tasks"].insert(0, axonops)
+    code, output, results = run_plays([play])
+    assert code == 0, output
+    assert len([r for r in api.requests if r["path"] == PATH]) == 1, api.requests
+    assert all(results[host]["latest"]["checked"] is True for host in HOSTS), results
+
+
+def test_rescued_failure_leaves_no_mark(api, run_plays):
+    # The first include fails on h1 inside the fetch tasks and the play rescues it.
+    # The next include skips h1. It must still make the request.
+    api.responses[PATH] = (200, BODY)
+    first = check(apache_version_check_url=api.url + PATH)["tasks"][0]
+    first["vars"]["_version_check_apache_host_known"] = (
+        "{{ not_defined_anywhere if inventory_hostname == 'h1' else true }}")
+    play = {"vars": {"apache_version_check_url": api.url + PATH}, "tasks": [
+        {"name": "First include", "block": [first],
+         "rescue": [{"name": "Rescued", "ansible.builtin.debug": {"msg": "rescued"}}]},
+        check(when="inventory_hostname != 'h1'")["tasks"][0],
+    ]}
+    code, output, results = run_plays([play])
+    assert code == 0, output
+    assert "rescued" in output
+    assert len(api.requests) == 1
+    assert results["h2"]["latest"]["checked"] is True
+    assert results["h3"]["latest"]["checked"] is True

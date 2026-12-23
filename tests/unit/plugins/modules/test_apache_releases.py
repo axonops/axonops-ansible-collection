@@ -121,7 +121,9 @@ def test_timeout(api, fetch):
 
     result, _ = fetch(serve(api, slow))
     assert_not_checked(result["fetched"], "no answer within 5 seconds")
-    assert result["seconds"] < 6
+    # The module's own time for the fetch. The wall clock also counts Ansible and the module start.
+    assert 4.9 <= result["fetched"]["elapsed"] <= 5.5
+    assert result["seconds"] < 15
 
 
 def test_unreachable(fetch):
@@ -202,3 +204,45 @@ def test_unexpected_values_dropped(api, fetch):
     result, output = fetch(serve(api, body))
     assert result["fetched"]["releases"] == {"cassandra": {"5.0": "5.0.9"}, "kafka": {"4.4": "4.4.0"}}
     assert "fake line" not in json.dumps(result["fetched"]["releases"])
+
+
+@pytest.mark.parametrize("url", ["ftp://someone:pw-secret-7e6f@127.0.0.1/x", "someone:pw-secret-7e6f@127.0.0.1/x",
+                                 "file://someone:pw-secret-7e6f@localhost/etc/hosts"])
+def test_any_url_with_an_at_sign_is_not_shown(fetch, url):
+    result, output = fetch(url)
+    assert result["fetched"]["checked"] is False
+    assert result["fetched"]["releases"] == {}
+    assert "pw-secret-7e6f" not in output
+    assert "pw-secret-7e6f" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("url", ["ftp://someone:pw-secret-7e6f@127.0.0.1/x", "someone:pw-secret-7e6f@127.0.0.1/x",
+                                 "https://someone:pw-secret-7e6f@127.0.0.1/x"])
+def test_module_arguments_hide_a_url_with_an_at_sign(tmp_path, url):
+    # Run the module file directly: ansible-core before 2.19 returns the module arguments as "invocation".
+    import os
+    import subprocess
+    import sys
+
+    from conftest import COLLECTIONS_ROOT
+
+    args = tmp_path / "args.json"
+    args.write_text(json.dumps({"ANSIBLE_MODULE_ARGS": {"url": url}}))
+    result = subprocess.run(
+        [sys.executable, "-m", "ansible_collections.axonops.axonops.plugins.modules.apache_releases", str(args)],
+        capture_output=True, text=True, check=False, timeout=60,
+        env={**os.environ, "PYTHONPATH": str(COLLECTIONS_ROOT)})
+    assert '"checked": false' in result.stdout
+    assert "pw-secret-7e6f" not in result.stdout + result.stderr
+
+
+def test_elapsed_is_returned(api, fetch):
+    result, _ = fetch(serve(api, BODY))
+    assert isinstance(result["fetched"]["elapsed"], float)
+    assert 0 <= result["fetched"]["elapsed"] < 5
+    assert result["fetched"]["elapsed"] == round(result["fetched"]["elapsed"], 2)
+
+
+def test_elapsed_is_zero_when_disabled(api, fetch):
+    result, _ = fetch(serve(api, BODY), enabled=False)
+    assert result["fetched"]["elapsed"] == 0
