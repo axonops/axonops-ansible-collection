@@ -3,6 +3,25 @@
 # facts of the check host, so later batches (serial) and later plays reuse it.
 - name: Fetch the latest AxonOps versions once per run
   block:
+    # The fetch runs on one of the hosts that reached this file: the first
+    # host of the batch may have skipped the include, or failed earlier.
+    # run_once is not used: an ignored unreachable delegate under run_once ends
+    # the play, and with strategy free run_once runs on every host.
+    - name: Mark the hosts that reached the version check
+      ansible.builtin.set_fact:
+        _version_check_here: true
+
+    - name: Choose the host that runs the fetch
+      ansible.builtin.set_fact:
+        _version_check_fetcher: >-
+          {%- set chosen = namespace(host='') -%}
+          {%- for host in ansible_play_batch -%}
+          {%- if not chosen.host and hostvars[host]._version_check_here | default(false) -%}
+          {%- set chosen.host = host -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ chosen.host or inventory_hostname }}
+
     - name: Fetch the latest AxonOps versions
       axonops.axonops.latest_versions:
         url: "{{ axonops_version_check_url }}"
@@ -10,19 +29,18 @@
       become: false
       register: _version_check_axonops_fetch
       # The check must never stop a play: a check host that cannot run the
-      # request counts as "could not check". The first host of the batch runs
-      # it instead of run_once, because an ignored unreachable host under
-      # run_once ends the play.
+      # request counts as "could not check".
       failed_when: false
       ignore_unreachable: true
       when:
-        - inventory_hostname == ansible_play_batch[0]
-        - _version_check_cache[axonops_version_check_url] is not defined
+        - inventory_hostname == _version_check_fetcher
+        - _version_check_host_known | bool
+        - _version_check_cache[_version_check_url_text] is not defined
 
     - name: Keep the result for the rest of the run
       ansible.builtin.set_fact:
         _version_check_axonops_cache: >-
-          {{ _version_check_cache | combine({axonops_version_check_url: {
+          {{ _version_check_cache | combine({_version_check_url_text: {
                'checked': _version_check_axonops_fetch.checked | default(false) | bool,
                'reason': _version_check_axonops_fetch.reason
                          | default('the request did not run on ' ~ axonops_version_check_host ~ ': '
@@ -31,15 +49,20 @@
                'versions': _version_check_axonops_fetch.versions | default({})}}) }}
       delegate_to: "{{ axonops_version_check_host }}"
       delegate_facts: true
-      run_once: true  # noqa: run-once[task] stores the result once for every batch
-      when: _version_check_axonops_fetch is not skipped
+      when:
+        - inventory_hostname == _version_check_fetcher
+        - _version_check_axonops_fetch is not skipped
 
     - name: Say that the latest versions could not be checked
       ansible.builtin.debug:
         msg: >-
-          Could not check the latest AxonOps versions at {{ axonops_version_check_url }}:
+          Could not check the latest AxonOps versions at {{ _version_check_url_text }}:
           {{ _version_check_axonops_result.reason }}. No version hints are shown.
-      run_once: true  # noqa: run-once[task] the message is printed once per run
       when:
-        - _version_check_axonops_fetch is not skipped
+        - inventory_hostname == _version_check_fetcher
+        - (_version_check_axonops_fetch is not skipped) or not (_version_check_host_known | bool)
         - not _version_check_axonops_result.checked
+
+    - name: Clear the mark for the next include
+      ansible.builtin.set_fact:
+        _version_check_here: false

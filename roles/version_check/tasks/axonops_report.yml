@@ -26,7 +26,7 @@
              | sort
              | axonops.axonops.axonops_version_results(_version_check_latest.versions, ansible_facts.packages | default({})) }}
       vars:
-        _version_check_latest: "{{ _version_check_axonops_result | combine({'url': axonops_version_check_url}) }}"
+        _version_check_latest: "{{ _version_check_axonops_result | combine({'url': _version_check_url_text}) }}"
 
     - name: Record the version check results
       ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks

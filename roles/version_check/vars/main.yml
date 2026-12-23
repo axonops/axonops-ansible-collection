@@ -1,7 +1,15 @@
 ---
 # Internal. The latest versions are kept per URL in the facts of the check host.
+# The URL is used without any user name or password, in messages and results.
+_version_check_url_text: "{{ axonops_version_check_url | axonops.axonops.axonops_safe_url }}"
+_version_check_host_known: >-
+  {{ axonops_version_check_host in ['localhost', '127.0.0.1'] or axonops_version_check_host in hostvars }}
 _version_check_cache: >-
-  {{ (hostvars[axonops_version_check_host] | default({}))._version_check_axonops_cache | default({}) }}
+  {{ ((hostvars[axonops_version_check_host] | default({}))._version_check_axonops_cache | default({}))
+     if _version_check_host_known | bool else {} }}
 _version_check_axonops_result: >-
-  {{ _version_check_cache[axonops_version_check_url]
-     | default({'checked': false, 'reason': 'no result from ' ~ axonops_version_check_host, 'versions': {}}) }}
+  {{ _version_check_cache[_version_check_url_text]
+     | default({'checked': false,
+                'reason': ('no result from ' ~ axonops_version_check_host) if _version_check_host_known | bool
+                          else ('axonops_version_check_host ' ~ axonops_version_check_host ~ ' is not in the inventory'),
+                'versions': {}}) }}
