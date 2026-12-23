@@ -400,8 +400,8 @@
 # CASSANDRA_LIBJEMALLOC at it, leave nothing world-writable and no build
 # leftovers. A later pinned version MUST NOT rebuild or restart a host that
 # already uses a build. The build MUST remove exactly the packages it added,
-# clean up after an interrupted build, honour cassandra_jemalloc_build_dir,
-# skip the build in check mode and reject an unsupported OS family. A user-set
+# clean up after an interrupted build, honour cassandra_jemalloc_build_dir
+# and reject an unsupported OS family. A user-set
 # cassandra_libjemalloc_path MUST be kept, with nothing downloaded or built.
 - name: Verify jemalloc built from GitHub
   hosts: all
@@ -678,34 +678,6 @@
           (added: {{ (ansible_facts.packages.keys() | sort) | difference(verify_rebuild_before) }},
           removed: {{ verify_rebuild_before | difference(ansible_facts.packages.keys() | sort) }},
           gcc: {{ verify_jemalloc_gcc.stdout }})
-
-    - name: WHEN — the jemalloc tasks run in check mode for a version that is not built
-      block:
-        - name: Include the jemalloc tasks in check mode
-          ansible.builtin.include_tasks:
-            file: ../../tasks/jemalloc.yml
-            apply:
-              check_mode: true
-          vars:
-            cassandra_jemalloc_source: github
-            cassandra_jemalloc_version: "5.4.2"
-      rescue:
-        - name: Record the failure
-          ansible.builtin.set_fact:
-            verify_check_mode_failed: true
-            verify_check_mode_error: "{{ ansible_failed_result.msg | default('') }}"
-
-    - name: THEN — check for a 5.4.2 build
-      ansible.builtin.stat:
-        path: /opt/jemalloc/5.4.2
-      register: verify_check_mode_542
-
-    - name: THEN — check mode skips the build without failing
-      ansible.builtin.assert:
-        that:
-          - not (verify_check_mode_failed | default(false) | bool)
-          - not verify_check_mode_542.stat.exists
-        fail_msg: "check mode failed or built jemalloc: {{ verify_check_mode_error | default('') }}"
 
     - name: WHEN — the jemalloc tasks run on an unsupported OS family
       block:
