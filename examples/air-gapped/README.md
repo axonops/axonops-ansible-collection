@@ -64,6 +64,7 @@ export OPENLDAP_ADMIN_PASSWORD LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD 
 | [`axon-server.yml`](axon-server.yml) | The playbook. It installs the whole stack from the bundle |
 | [`vars/RedHat.yml`](vars/RedHat.yml), [`vars/Debian.yml`](vars/Debian.yml) | OS family settings, loaded by the playbook |
 | [`fetch-bundle.sh`](fetch-bundle.sh) | Run on a connected machine. Downloads every artifact, checks it against the publisher's checksum and signature and writes `SHA256SUMS` |
+| [`keys/`](keys) | The Search Guard public key, read by `fetch-bundle.sh`. See [The Search Guard Key](#the-search-guard-key) |
 | [`simulate-airgap.sh`](simulate-airgap.sh) | Testing only. Blocks outbound traffic on a disposable host so you can prove the install works offline |
 | [`inventory`](inventory) | Sample inventory with one `axonops_server` host |
 
@@ -96,7 +97,7 @@ export OPENLDAP_ADMIN_PASSWORD LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD 
 
 - `bash`, `curl`, `python3` and `sha256sum`, `sha512sum` or `shasum`. Linux and macOS both work.
 - `gpgv` or `gpg` from GnuPG. The script uses `gpgv` when it is installed and falls back to `gpg`. It runs both with an empty temporary home directory, so settings in `~/.gnupg`, such as `use-keyboxd`, have no effect. Debian and Ubuntu ship `gpgv`. On RHEL, install `gnupg2`. On macOS, install `gnupg` with Homebrew.
-- Without `gpgv` or `gpg`, the script stops. `--skip-signatures` checks the checksums only and prints a warning at the start and at the end. The signatures and keys are still saved in the bundle, so they can be checked later. See [Re-check Signatures Offline](#re-check-signatures-offline).
+- Without `gpgv` or `gpg`, the script stops. `--skip-signatures` checks the checksums only and prints a warning at the start and at the end. It also skips the key checks. The signatures and keys are still saved in the bundle, so they can be checked later. See [Re-check Signatures Offline](#re-check-signatures-offline).
 
 ## Examples
 
@@ -201,17 +202,36 @@ Each OS family needs one more workaround:
 | AxonOps apt `Packages` indexes and debs | sha256 from the signed `Release`, then from `Packages` | None, apt checks the chain | Chain from the signed `Release` | As above |
 | Apache Cassandra tarball | `.sha256` from the Apache server | `.asc` from the Apache server | `KEYS` from the same base URL (`downloads.apache.org` or `archive.apache.org`) | None. Any key in `KEYS` is accepted, and the script logs the signer |
 | OpenSearch tarball | `.sha512` from `artifacts.opensearch.org` | `.sig` from `artifacts.opensearch.org` | `https://artifacts.opensearch.org/publickeys/opensearch-release.pgp` | `A8B2D9E04CD51FEF6AA2DB53BA81D99981191457` |
-| Search Guard TLS tool | sha256 pinned in the script | `.asc` from Maven Central | `https://keys.openpgp.org/vks/v1/by-fingerprint/<pin>` | `31DD60A4C9762C29D2C85407750268B651EDB2FE` |
+| Search Guard TLS tool | sha256 pinned in the script | `.asc` from Maven Central | [`keys/search-guard-31DD60A4C9762C29D2C85407750268B651EDB2FE.asc`](keys) in this directory | `31DD60A4C9762C29D2C85407750268B651EDB2FE` |
 | Zulu 17 JRE | sha256 from the Azul package metadata | `signatures[0].url` in the Azul package metadata | `https://repos.azul.com/azul-repo.key` | `27BC0C8CB3D81623F59BDADCB1998361219BD9C9` |
 
 Notes:
 
+- **Key files hold only the pinned key.** The script stops if a downloaded key file holds any other primary key. The playbook installs the AxonOps apt key on every target, so an extra key there would be trusted on every host. Cassandra `KEYS` is the exception: it holds the keys of all release managers by design.
 - **AxonOps RPMs are not signed.** The chain from the signed `repomd.xml` to the sha256 of each RPM still holds.
 - **apt reads `InRelease` first.** The script checks that `InRelease` and `Release` list the same package indexes.
 - **Cassandra `KEYS` comes from the same server as the tarball.** The signature catches a broken mirror or a corrupt download. It does not protect against a compromise of the Apache server.
-- **Expired keys.** A signature from an expired key counts only if it was made before the key expired. The OpenSearch signing subkey expires on 2027-03-06. Releases signed before that date still pass. If the script stops because a key expired, check the publisher for a new key, or rerun with `--skip-signatures`.
-- **Failures.** The script stops at the first failed check and names the file. It deletes a downloaded file that fails its signature check. It writes `SHA256SUMS` only at the end of a complete run.
-- **Mirrors and other keys.** Every download URL and every pin can be overridden with an environment variable: `AXONOPS_YUM`, `AXONOPS_APT`, `AXONOPS_APT_SUITE`, `APACHE_DOWNLOADS`, `APACHE_ARCHIVE`, `OPENSEARCH_DOWNLOADS`, `TLSTOOL_URL`, `TLSTOOL_SHA256`, `AZUL_API`, `AXONOPS_KEY_FINGERPRINT`, `OPENSEARCH_KEY_URL`, `OPENSEARCH_KEY_FINGERPRINT`, `TLSTOOL_KEY_URL`, `TLSTOOL_KEY_FINGERPRINT`, `AZUL_KEY_URL` and `AZUL_KEY_FINGERPRINT`. The defaults are at the top of `fetch-bundle.sh`.
+- **Expired keys.** A signature from an expired key counts only if it was made before the key expired. The script reads the expiry of the subkey that made the signature from the key file, so an older subkey that expired earlier does not matter. The OpenSearch signing subkey expires on 2027-03-06. Releases signed before that date still pass. If the script stops because a key expired, check the publisher for a new key, or rerun with `--skip-signatures`.
+- **Azul metadata is not signed.** The script accepts a Zulu package name only if it matches `zulu17[A-Za-z0-9._-]+.rpm` or `.deb`, and a URL only if it starts with `https://`.
+- **https only.** Every download uses https, also after a redirect. curl retries a timeout, an HTTP 429 or a 5xx error 3 times.
+- **Failures.** The script stops at the first failed check and names the file. A file enters the bundle only after its checksum and signature checks pass. A file already in the bundle that fails its signature check is deleted. The script writes `SHA256SUMS` only at the end of a complete run.
+- **What `SHA256SUMS` lists.** It lists only the files that this run downloaded and checked, or found in the bundle with the right checksum. The script prints a warning that names every other file in the bundle, for example a package from an earlier run with other versions. Use a new output directory for a clean bundle.
+- **Mirrors and other keys.** Every download URL and every pin can be overridden with an environment variable: `AXONOPS_YUM`, `AXONOPS_APT`, `AXONOPS_APT_SUITE`, `APACHE_DOWNLOADS`, `APACHE_ARCHIVE`, `OPENSEARCH_DOWNLOADS`, `TLSTOOL_URL`, `TLSTOOL_SHA256`, `AZUL_API`, `AXONOPS_KEY_FINGERPRINT`, `OPENSEARCH_KEY_URL`, `OPENSEARCH_KEY_FINGERPRINT`, `TLSTOOL_KEY_FILE`, `TLSTOOL_KEY_URL`, `TLSTOOL_KEY_FINGERPRINT`, `AZUL_KEY_URL` and `AZUL_KEY_FINGERPRINT`. The defaults are at the top of `fetch-bundle.sh`. A pin must be a fingerprint of 40 upper-case hex digits. The script logs every pin that is set from the environment.
+
+### The Search Guard Key
+
+`keys/search-guard-31DD60A4C9762C29D2C85407750268B651EDB2FE.asc` is the Search Guard public key. It was downloaded from `https://keys.openpgp.org/vks/v1/by-fingerprint/31DD60A4C9762C29D2C85407750268B651EDB2FE` on 2026-12-23. The script ships it because keys.openpgp.org rate-limits shared addresses, such as CI runners, with HTTP 429. The pin still applies to the file.
+
+To refresh the key, download it again and check that the primary key fingerprint is still the pin:
+
+```bash
+cd examples/air-gapped
+curl -fsSL -o keys/search-guard-31DD60A4C9762C29D2C85407750268B651EDB2FE.asc \
+  https://keys.openpgp.org/vks/v1/by-fingerprint/31DD60A4C9762C29D2C85407750268B651EDB2FE
+gpg --show-keys --with-colons keys/search-guard-31DD60A4C9762C29D2C85407750268B651EDB2FE.asc | grep -A1 '^pub' | grep '^fpr'
+```
+
+To download the key on every run instead, set `TLSTOOL_KEY_URL` to that URL. To use another file, set `TLSTOOL_KEY_FILE`.
 
 ## Bundle Layout
 
@@ -328,6 +348,9 @@ grep 'Successfully subscribed' /var/log/axonops/axon-agent.log
 | `<file> is signed by <fingerprint>, not by the pinned key <pin>` | The file is signed by a different key. Check with the publisher whether the key changed. To use another key, set the matching `*_KEY_FINGERPRINT` variable, as described in [What the Bundle Script Verifies](#what-the-bundle-script-verifies) |
 | `... that key expired on <date>, before the file was signed` | The publisher signed the file with an expired key. Check the publisher for a new key, or rerun with `--skip-signatures` |
 | `gpgv or gpg is required to check signatures` | Install GnuPG on the bundle machine, or rerun with `--skip-signatures` |
+| `<file> holds keys other than the pinned key <pin>: <fingerprints>` | A downloaded key file holds an extra key. Do not use it. Check with the publisher |
+| `download failed: <url>` | curl could not download the URL. An HTTP 429 means the server rate-limits this address: wait and run the script again |
+| `this run did not download or check these files` | A warning. The files are left over from an earlier run and are not in `SHA256SUMS`. Remove them, or use a new output directory |
 | `Missing from .../bundle: [...]` | The bundle does not match the playbook versions or the OS family. Rerun `fetch-bundle.sh` with the same versions and the right `--os` |
 | `... reached packages.axonops.com` | The host is not air-gapped. Block egress, or set `offline_assert_no_internet=false` |
 | `Failed to validate GPG signature for axon-...` | RHEL: a role installed a local RPM without the `module_defaults` from this playbook. Keep the `module_defaults` blocks when you copy the roles section |
