@@ -255,6 +255,8 @@
         mode: '0640'
       loop: "{{ cassandra_ssl_files }}"
       when: item is defined
+      # The files can be PEM private keys: keep their content out of --diff output.
+      diff: false
 
 - name: Install jemalloc
   when: cassandra_jemalloc_enabled | bool
@@ -285,6 +287,18 @@
         tmpl_dir: 3.11.x
       when: cassandra_version.startswith('3.11')
 
+    - name: Ensure cassandra.yaml configured
+      ansible.builtin.template:
+        src: "{{ tmpl_dir }}/cassandra.yaml.j2"
+        dest: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/cassandra.yaml"
+        mode: "0640"
+        owner: cassandra
+        group: cassandra
+      # cassandra.yaml holds keystore, truststore and PEM key passwords: keep them
+      # out of --diff output. The other config files keep their diffs.
+      diff: false
+      notify: Restart Cassandra
+
     - name: Ensure Cassandra node configured (3.11 only — legacy schema, single jvm.options)
       when: cassandra_version.startswith('3.11')
       ansible.builtin.template:
@@ -296,7 +310,6 @@
       loop:
         - cassandra-env.sh
         - cassandra-rackdc.properties
-        - cassandra.yaml
         - logback.xml
         - jvm.options
       notify: Restart Cassandra
@@ -312,7 +325,6 @@
       loop:
         - cassandra-env.sh
         - cassandra-rackdc.properties
-        - cassandra.yaml
         - logback.xml
         - jvm-server.options
         - jvm11-server.options

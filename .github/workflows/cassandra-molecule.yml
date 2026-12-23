@@ -64,6 +64,7 @@ jobs:
           - pem-files-4.1
           - version_check
           - jemalloc-os
+          - diff-secrets
         exclude:
           # cassandra-3.11-pkg exercises the RedHat yum pkg-install path only —
           # Debian/Ubuntu don't have a 3.11 apt repo (tar install only, see README).
@@ -117,8 +118,17 @@ jobs:
         if: startsWith(matrix.scenario, 'jmx-')
         run: "! grep -F molecule-jmx-password converge.log"
 
+      # Two steps: in a multi-line script, bash -e does not stop on a failed "! grep".
+      - name: Check that converge with --diff did not print a TLS secret
+        if: matrix.scenario == 'diff-secrets'
+        run: "! grep -F -e molecule-keystore-secret -e molecule-pem-key-marker converge.log"
+
+      - name: Check that converge with --diff still printed the other config diffs
+        if: matrix.scenario == 'diff-secrets'
+        run: "grep -F 'before: /opt/apache-cassandra-5.0.9/conf/cassandra-env.sh' converge.log"
+
       - name: Run Molecule verify
-        if: matrix.scenario == 'version_check' || contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'shenandoah' || matrix.scenario == 'g1' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-') || matrix.scenario == 'jemalloc-os'
+        if: matrix.scenario == 'version_check' || contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'shenandoah' || matrix.scenario == 'g1' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-') || matrix.scenario == 'jemalloc-os' || matrix.scenario == 'diff-secrets'
         run: molecule -v verify -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
@@ -128,7 +138,7 @@ jobs:
           MOLECULE_INSTANCE_NAME: cassandra-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule idempotence
-        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-') || matrix.scenario == 'jemalloc-os'
+        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-') || matrix.scenario == 'jemalloc-os' || matrix.scenario == 'diff-secrets'
         run: molecule -v idempotence -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
