@@ -1,0 +1,184 @@
+---
+# Upgrades the AxonOps dashboard (axon-dash) and its reporting service (axon-reporting), one
+# host at a time. It refuses a downgrade, prints the versions before and after, and waits
+# until axon-dash listens again.
+#
+#   ansible-playbook axonops.axonops.upgrade_dash -i inventory
+#
+# Use the same inventory as the install: the dash role runs again with every setting from
+# it. An empty axon_dash_version or axon_reporting_version installs the newest version in
+# the repository; a set one must be in the repository. Upgrade axon-dash before axon-server: axon-server 2.1.0 or later needs
+# axon-dash 2.1.0 or later. Each host gets upgrade_wait_timeout seconds (default 300) for
+# axon-dash to listen again; after that the run stops.
+- name: Upgrade the AxonOps dashboard one host at a time
+  hosts: "{{ axon_dash_hosts | default('axonops_server') }}"
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  environment:
+    # needrestart on Ubuntu only lists the services to restart, it does not ask.
+    NEEDRESTART_MODE: l
+  vars:
+    _reporting: "{{ axon_dash_reporting_enabled | default(true) | bool }}"
+    _dash_target: "{{ axon_dash_version | default('', true) }}"
+    _reporting_target: "{{ axon_reporting_version | default('', true) }}"
+    _packages: "{{ ['axon-dash'] + (['axon-reporting'] if _reporting | bool else []) }}"
+    _targets:
+      axon-dash: "{{ _dash_target }}"
+      axon-reporting: "{{ _reporting_target }}"
+    _variables:
+      axon-dash: axon_dash_version
+      axon-reporting: axon_reporting_version
+    # Without internet access the role installs from local files, not from the repository.
+    _online: "{{ has_internet_access | default(true) | bool }}"
+    # The installed version of each package, without the package revision.
+    _installed:
+      axon-dash: "{{ (ansible_facts.packages['axon-dash'] | default([{'version': ''}]))[0].version | split('-') | first }}"
+      axon-reporting: "{{ (ansible_facts.packages['axon-reporting'] | default([{'version': ''}]))[0].version | split('-') | first }}"
+    _listen: "{{ axon_dash_listen_address | default('127.0.0.1', true) }}"
+    _wait: "{{ upgrade_wait_timeout | default(300, true) | int }}"
+  pre_tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Remember the installed versions
+      ansible.builtin.set_fact:
+        _dash_before: "{{ _installed }}"
+
+    - name: Check that axon-dash is installed
+      ansible.builtin.assert:
+        that: _dash_before['axon-dash'] | length > 0
+        fail_msg: >-
+          axon-dash is not installed on {{ inventory_hostname }}, so there is nothing to upgrade.
+          Nothing was changed. Install it with the dash role first.
+        quiet: true
+
+    - name: Refuse latest as a version
+      ansible.builtin.assert:
+        that: _targets[item] != 'latest'
+        fail_msg: >-
+          {{ _variables[item] }} is latest on {{ inventory_hostname }}. Leave it empty to install
+          the newest version. Nothing was changed.
+        quiet: true
+      loop: "{{ _packages }}"
+
+    - name: Refuse a downgrade
+      ansible.builtin.assert:
+        that: >-
+          _targets[item] | length == 0 or _dash_before[item] | length == 0
+          or _targets[item] | split('-') | first is version(_dash_before[item], '>=')
+        fail_msg: >-
+          Refusing to downgrade {{ item }} on {{ inventory_hostname }} from {{ _dash_before[item] }}
+          to {{ _targets[item] }}. Nothing was changed.
+        quiet: true
+      loop: "{{ _packages }}"
+
+    # So that latest installs the newest version and pins are checked against current lists.
+    - name: Refresh the package lists
+      ansible.builtin.apt:
+        update_cache: true
+      check_mode: false
+      changed_when: false
+      when: _online | bool and ansible_facts['os_family'] == 'Debian'
+
+    - name: Refresh the package metadata
+      ansible.builtin.dnf:
+        update_cache: true
+      check_mode: false
+      changed_when: false
+      when: _online | bool and ansible_facts['os_family'] == 'RedHat'
+
+    - name: Read the versions of the pinned packages in the repository
+      ansible.builtin.command:
+        argv: >-
+          {{ ['apt-cache', 'madison', item] if ansible_facts['os_family'] == 'Debian' else
+             ['dnf', 'repoquery', '--quiet', '--showduplicates', '--queryformat', _format, item] }}
+      vars:
+        # One version and release per line.
+        _format: "%{version}-%{release}\n"
+      register: _dash_repo
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      loop: "{{ _packages }}"
+      when: _online | bool and _targets[item] | length > 0
+
+    # apt-cache madison prints "package | version | source"; dnf prints only the version.
+    - name: Check that the pinned versions are in the repository
+      ansible.builtin.assert:
+        that: >-
+          item.stdout_lines | map('regex_replace', '^[^|]*[|]\\s*([^|\\s]+)\\s*[|].*$', '\\1') | map('trim')
+          | select('match', '^' ~ (_targets[item.item] | regex_escape) ~ '(-|$)') | list | length > 0
+        fail_msg: >-
+          {{ item.item }} {{ _targets[item.item] }} was not found in the AxonOps repository on
+          {{ inventory_hostname }}. Nothing was changed.
+        quiet: true
+      loop: "{{ _dash_repo.results | selectattr('stdout_lines', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Print the planned versions
+      ansible.builtin.debug:
+        msg: "{{ item }} {{ _dash_before[item] | default('not installed', true) }} -> {{ _targets[item] | default('latest', true) }}"
+      loop: "{{ _packages }}"
+    # The warnings about newer releases come from the AxonOps version check (issue #272).
+
+  roles:
+    - role: axonops.axonops.dash
+      vars:
+        axon_dash_state: "{{ 'present' if axon_dash_version | default('', true) else 'latest' }}"
+        axon_reporting_state: "{{ 'present' if axon_reporting_version | default('', true) else 'latest' }}"
+
+  post_tasks:
+    - name: Restart the services that changed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check the upgraded services
+      when: not ansible_check_mode
+      block:
+        # The dash role starts axon-reporting only when axon_reporting_state is present.
+        - name: Start axon-reporting
+          ansible.builtin.service:
+            name: axon-reporting
+            state: started
+            enabled: "{{ axon_reporting_start_at_boot | default(true) | bool }}"
+          when: _reporting | bool
+
+        - name: Read the state of the services
+          ansible.builtin.command:
+            argv: [systemctl, is-active, "{{ item }}"]
+          register: _dash_state
+          changed_when: false
+          failed_when: false
+          until: _dash_state.stdout | trim == 'active'
+          retries: 6
+          delay: 5
+          loop: "{{ _packages }}"
+
+        - name: Check that the services are active
+          ansible.builtin.assert:
+            that: item.stdout | trim == 'active'
+            fail_msg: >-
+              {{ item.item }} on {{ inventory_hostname }} is {{ item.stdout | trim | default('unknown', true) }}
+              after the upgrade, not active. Check journalctl -u {{ item.item }}.
+            quiet: true
+          loop: "{{ _dash_state.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+
+        - name: Wait until axon-dash listens
+          ansible.builtin.wait_for:
+            host: "{{ '127.0.0.1' if _listen == '0.0.0.0' else _listen }}"
+            port: "{{ axon_dash_listen_port | default(3000, true) | int }}"
+            timeout: "{{ _wait | int }}"
+            msg: >-
+              axon-dash on {{ inventory_hostname }} did not listen on port
+              {{ axon_dash_listen_port | default(3000, true) }} within {{ _wait }} seconds.
+
+        - name: Read the installed packages after the upgrade
+          ansible.builtin.package_facts:
+
+        - name: Print the versions before and after
+          ansible.builtin.debug:
+            msg: "{{ item }} {{ _dash_before[item] | default('not installed', true) }} -> {{ _installed[item] | default('not installed', true) }}"
+          loop: "{{ _packages }}"
