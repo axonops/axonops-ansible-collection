@@ -113,6 +113,57 @@ LDAP needs a license key in `axon_server_license_key`. Without one, AxonOps Serv
 
 No directory yet? The optional [openldap](openldap.md) role installs one.
 
+### SAML Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `axon_server_saml_enabled` | `false` | Enable SAML single sign-on. Cannot be combined with LDAP |
+| `axon_server_saml_setting` | not set | SAML settings, written to `auth.settings` with the same keys and values |
+| `axon_server_saml_certificate_src` | not set | Service certificate on the control node, copied to the path in `serviceCertificate` |
+| `axon_server_saml_key_src` | not set | Private key on the control node, copied to the path in `serviceKey` |
+| `axon_server_saml_idp_metadata_src` | not set | Identity provider metadata on the control node, copied to the path in `idpMetadataFile` |
+
+SAML needs an AxonOps Enterprise license. Without one, AxonOps Server runs without authentication. The keys of `axon_server_saml_setting` and the steps at the identity provider are in [SAML single sign-on for self-hosted AxonOps](https://axonops.com/docs/authentication/saml-self-hosted/).
+
+```yaml
+axon_server_saml_enabled: true
+axon_server_saml_setting:
+  idpMetadataFile: saml_idp_metadata.xml
+  entityId: http://axonops/
+  serviceCertificate: axonops-saml.crt
+  serviceKey: axonops-saml.key
+  dashboardUrl: https://axonops.example.com/
+  groupsAttribute: Role
+  nameAttribute: name
+  emailAttribute: email
+  rolesMapping:
+    _global_:
+      superUserRole: axonops-superusers
+      adminRole: axonops-admins
+      backupAdminRole: axonops-backupadmins
+      readOnlyRole: axonops-readonly
+
+axon_server_saml_certificate_src: files/axonops-saml.crt
+axon_server_saml_key_src: files/axonops-saml.key
+axon_server_saml_idp_metadata_src: files/saml_idp_metadata.xml
+```
+
+The service key must be an RSA key, because AxonOps Server does not support EC keys for SAML. Create the key and certificate, then encrypt the key with Ansible Vault before it goes into version control. The role decrypts it when it copies the file:
+
+```bash
+openssl req -new -newkey rsa:3072 -sha256 -days 3650 -nodes -x509 \
+  -subj "/CN=axonops-saml" -keyout files/axonops-saml.key -out files/axonops-saml.crt
+ansible-vault encrypt files/axonops-saml.key
+```
+
+A relative path in the settings is relative to `/etc/axonops`. Any other folder must exist. Files that are already on the server only need their path in `axon_server_saml_setting`, and the `axonops` user must be able to read them. The role restarts AxonOps Server when one of the copied files changes.
+
+`serviceCertificate`, `serviceKey` and `idpMetadataFile` also accept the content itself. File paths are the better choice for the key: an inline key is stored in `axon-server.yml`, and an unencrypted key in a variables file can appear in Ansible error messages.
+
+The role stops before it changes anything when a required setting is missing, a source file is not found, `dashboardUrl` does not end with a slash, the `_global_` scope is missing, or a scope does not have all four roles. Use `""` for a role without a group.
+
+After the first run every user signs in through the identity provider, so test with one user from each group. Users in no mapped group can sign in but have no access to any cluster.
+
 ### Retention Configuration
 
 | Variable | Default | Description |
@@ -488,6 +539,7 @@ The role has no `server` tag. Use `tags: server` on the role entry in your play 
 - **Backup**: Regularly backup the Cassandra cluster storing AxonOps data
 - **Monitoring**: Monitor the AxonOps Server itself for health and performance
 - **Security**: Configure TLS and authentication for production deployments
+- **Configuration file permissions**: `/etc/axonops/axon-server.yml` holds the search database, CQL and LDAP passwords and the license key. It has mode `0640` and belongs to `axonops:axonops`, so only root and members of the `axonops` group can read it. The role does not show a diff for this file
 - **High Availability**: For HA deployments, consider running multiple AxonOps Server instances behind a load balancer
 
 ## Firewall Configuration

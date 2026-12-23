@@ -1,0 +1,30 @@
+---
+- name: "Check that {{ saml_case.name }} is validated"
+  block:
+    - name: Include the role with a wrong setting
+      ansible.builtin.include_role:
+        name: server
+      vars:
+        axon_server_org_name: test-org
+        axon_server_saml_enabled: true
+        axon_server_saml_setting: "{{ saml_valid | combine(saml_case.set | default({})) }}"
+        axon_server_saml_certificate_src: "{{ saml_case.certificate_src | default('') }}"
+        axon_server_saml_key_src: "{{ saml_case.key_src | default('') }}"
+        axon_server_saml_idp_metadata_src: "{{ saml_case.metadata_src | default('') }}"
+        axon_server_ldap_enabled: "{{ saml_case.ldap | default(false) }}"
+
+    - name: Fail if the setting was accepted
+      ansible.builtin.fail:
+        msg: The role accepted a wrong setting.
+  rescue:
+    - name: The error names the setting and does not print the key
+      ansible.builtin.assert:
+        that:
+          - saml_case.name in _messages
+          - "'molecule-secret-key' not in (ansible_failed_result | string)"
+        quiet: true
+      vars:
+        # A failed loop has one message for each item.
+        _messages: >-
+          {{ ansible_failed_result.results | default([ansible_failed_result])
+             | selectattr('failed', 'defined') | selectattr('failed') | map(attribute='msg') | join(' ') }}
