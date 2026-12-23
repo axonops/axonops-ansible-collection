@@ -50,6 +50,9 @@ jobs:
           - jks-inline-password
           - jks-tls-disabled
           - jks-empty-passwords
+          - jks-password-quoting
+          - jks-password-quoting-4.1
+          - jks-password-quoting-3.11
           - cassandra-3.11
           - cassandra-3.11-pkg
           - audit-logging

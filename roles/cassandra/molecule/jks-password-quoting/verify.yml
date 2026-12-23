@@ -1,0 +1,259 @@
+---
+# The passwords in vars/main.yml contain " #", ": " and double quotes. cassandra.yaml must
+# hold them exactly, and on 5.0 Cassandra must open the stores with them.
+#
+# On 5.0 Cassandra is started first: a wrong value shows as a node that does not start.
+- name: Start Cassandra with stores that use the passwords (5.0)
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Start Cassandra and connect with TLS
+      when: jks_password_quoting_start | bool
+      block:
+        - name: Install openssl for the TLS checks
+          ansible.builtin.package:
+            name: openssl
+            state: present
+
+        # keytool comes with the Java that the java role installed. The peer certificate
+        # is for the openssl client below; both truststores hold it.
+        - name: Replace the placeholders with real JKS stores
+          ansible.builtin.shell:
+            cmd: |
+              set -eu
+              keytool="$(dirname "$(readlink -f "$(command -v java)")")/keytool"
+              cd /etc/cassandra
+              rm -f keystore.jks truststore.jks client-keystore.jks client-truststore.jks
+              "$keytool" -genkeypair -storetype JKS -keystore keystore.jks -storepass:env KS -keypass:env KS \
+                -alias node -keyalg RSA -keysize 2048 -validity 2 -dname CN=jks-password-quoting-node
+              "$keytool" -genkeypair -storetype JKS -keystore client-keystore.jks -storepass:env CKS -keypass:env CKS \
+                -alias client -keyalg RSA -keysize 2048 -validity 2 -dname CN=jks-password-quoting-client
+              openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=jks-password-quoting-peer \
+                -keyout /tmp/peer.key -out /tmp/peer.crt
+              "$keytool" -importcert -noprompt -storetype JKS -keystore truststore.jks -storepass:env TS \
+                -alias peer -file /tmp/peer.crt
+              "$keytool" -importcert -noprompt -storetype JKS -keystore client-truststore.jks -storepass:env CTS \
+                -alias peer -file /tmp/peer.crt
+              chown cassandra:cassandra keystore.jks truststore.jks client-keystore.jks client-truststore.jks
+              chmod 0640 keystore.jks truststore.jks client-keystore.jks client-truststore.jks
+          environment:
+            KS: "{{ jks_password_quoting_passwords.server_keystore }}"
+            TS: "{{ jks_password_quoting_passwords.server_truststore }}"
+            CKS: "{{ jks_password_quoting_passwords.client_keystore }}"
+            CTS: "{{ jks_password_quoting_passwords.client_truststore }}"
+          changed_when: true
+
+        - name: Start Cassandra
+          ansible.builtin.systemd:
+            name: cassandra
+            state: started
+
+        - name: Wait for the encrypted ports
+          block:
+            - name: Wait for the native transport port
+              ansible.builtin.wait_for:
+                host: 127.0.0.1
+                port: 9042
+                timeout: 240
+          rescue:
+            - name: Read the startup errors
+              ansible.builtin.command: grep -m 5 -E 'ERROR|Exception' /var/log/cassandra/system.log
+              register: verify_startup_errors
+              changed_when: false
+              failed_when: false
+
+            - name: Cassandra did not start
+              ansible.builtin.fail:
+                msg: "Cassandra did not open port 9042. {{ verify_startup_errors.stdout_lines | default([]) }}"
+
+        - name: Wait for the storage port
+          ansible.builtin.wait_for:
+            host: 127.0.0.1
+            port: 7000
+            timeout: 60
+
+        - name: Connect to the native transport port with a client certificate
+          ansible.builtin.shell: >-
+            openssl s_client -connect 127.0.0.1:9042 -cert /tmp/peer.crt -key /tmp/peer.key </dev/null
+          register: verify_client_tls
+          changed_when: false
+
+        - name: Connect to the storage port with a client certificate
+          ansible.builtin.shell: >-
+            openssl s_client -connect 127.0.0.1:7000 -cert /tmp/peer.crt -key /tmp/peer.key </dev/null
+          register: verify_internode_tls
+          changed_when: false
+
+        - name: Cassandra uses the certificates from the keystores
+          ansible.builtin.assert:
+            that:
+              - verify_client_tls.stdout is search('subject=\s*CN\s*=\s*jks-password-quoting-client')
+              - verify_internode_tls.stdout is search('subject=\s*CN\s*=\s*jks-password-quoting-node')
+
+# The expected values come from vars/main.yml. Written here as literals, the " #" in them
+# would start a YAML comment.
+- name: Verify the passwords in cassandra.yaml
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Read cassandra.yaml
+      ansible.builtin.slurp:
+        src: "/opt/apache-cassandra-{{ cassandra_version }}/conf/cassandra.yaml"
+      register: verify_yaml
+      no_log: true
+
+    - name: Parse cassandra.yaml
+      ansible.builtin.set_fact:
+        verify_config: "{{ verify_yaml.content | b64decode | from_yaml }}"
+      no_log: true
+
+    - name: The server passwords are written exactly
+      ansible.builtin.assert:
+        that:
+          - verify_config.server_encryption_options.keystore_password == jks_password_quoting_passwords.server_keystore
+          - verify_config.server_encryption_options.truststore_password == jks_password_quoting_passwords.server_truststore
+
+    - name: The client keystore password is written exactly
+      ansible.builtin.assert:
+        that:
+          - verify_config.client_encryption_options.keystore_password == jks_password_quoting_passwords.client_keystore
+
+    - name: The client truststore password is written exactly (5.0)
+      when: cassandra_version is version('5.0', '>=')
+      ansible.builtin.assert:
+        that:
+          - verify_config.client_encryption_options.truststore_password == jks_password_quoting_passwords.client_truststore
+
+    - name: The 4.1 template writes no client truststore password
+      when: cassandra_version is version('4.1', '>=') and cassandra_version is version('5.0', '<')
+      ansible.builtin.assert:
+        that:
+          - "'truststore_password' not in verify_config.client_encryption_options"
+
+    - name: The 3.11 template writes the server truststore password for clients
+      when: cassandra_version is version('4.0', '<')
+      ansible.builtin.assert:
+        that:
+          - verify_config.client_encryption_options.truststore_password == jks_password_quoting_passwords.server_truststore
+
+# The template with the role defaults and a few variables. Nothing is installed.
+- name: Verify the rendered template with other password values
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - ../../defaults/main.yml
+    - "../../vars/cassandra-{{ jks_password_quoting_version.split('.')[:2] | join('.') }}.yml"
+    - vars/main.yml
+  vars:
+    verify_template: "../../templates/{{ jks_password_quoting_version.split('.')[:2] | join('.') }}.x/cassandra.yaml.j2"
+  tasks:
+    # Each template has a key that the others do not have. This shows that the play renders
+    # the template of the version that the scenario sets.
+    - name: The template of the scenario version is rendered
+      ansible.builtin.assert:
+        that:
+          - _markers[jks_password_quoting_version.split('.')[:2] | join('.')] in _yaml
+          - _markers.values() | select('in', _yaml) | list | length == 1
+        fail_msg: "Rendered {{ verify_template }} for version {{ jks_password_quoting_version }}."
+      vars:
+        _markers:
+          "3.11": back_pressure_enabled
+          "4.1": compaction_large_partition_warning_threshold
+          "5.0": cidr_authorizer
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+
+    # A number in the inventory, such as 123 without quotes, must still be written as a string.
+    - name: A password given as a number is written as a string
+      ansible.builtin.assert:
+        that:
+          - _server.keystore_password is string
+          - _server.keystore_password == '123'
+          - _server.truststore_password == '123'
+          - _client.keystore_password == '123'
+          - _client.truststore_password | default('123') == '123'
+        fail_msg: >-
+          Read back {{ [_server.keystore_password, _server.truststore_password,
+          _client.keystore_password, _client.truststore_password | default('absent')] | to_json }} for the number 123.
+      vars:
+        cassandra_ssl_internode_keystore_pass: 123
+        cassandra_ssl_keystore_pass: 123
+        cassandra_ssl_truststore_pass: 123
+        cassandra_ssl_client_keystore_pass: 123
+        cassandra_ssl_client_truststore_pass: 123
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options }}"
+        _client: "{{ _yaml.client_encryption_options }}"
+
+    # 0 and false are written as text, as on the lines that have no default.
+    - name: A password given as 0 is written as "0"
+      ansible.builtin.assert:
+        that:
+          - _values | map('type_debug') | unique | list == ['str']
+          - _values | unique | list == ['0']
+        fail_msg: "Read back {{ _values | to_json }} for 0."
+      vars:
+        cassandra_ssl_internode_keystore_pass: 0
+        cassandra_ssl_keystore_pass: 0
+        cassandra_ssl_truststore_pass: 0
+        cassandra_ssl_client_keystore_pass: 0
+        cassandra_ssl_client_truststore_pass: 0
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options }}"
+        _client: "{{ _yaml.client_encryption_options }}"
+        # The 4.1 template writes no client truststore password.
+        _values: >-
+          {{ [_server.keystore_password, _server.truststore_password, _client.keystore_password]
+          + ([_client.truststore_password] if 'truststore_password' in _client else []) }}
+
+    - name: A password given as false is written as "False"
+      ansible.builtin.assert:
+        that:
+          - _values | map('type_debug') | unique | list == ['str']
+          - _values | unique | list == ['False']
+        fail_msg: "Read back {{ _values | to_json }} for false."
+      vars:
+        cassandra_ssl_internode_keystore_pass: false
+        cassandra_ssl_keystore_pass: false
+        cassandra_ssl_truststore_pass: false
+        cassandra_ssl_client_keystore_pass: false
+        cassandra_ssl_client_truststore_pass: false
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options }}"
+        _client: "{{ _yaml.client_encryption_options }}"
+        # The 4.1 template writes no client truststore password.
+        _values: >-
+          {{ [_server.keystore_password, _server.truststore_password, _client.keystore_password]
+          + ([_client.truststore_password] if 'truststore_password' in _client else []) }}
+
+    # A password left blank in the inventory is null. It is written as before: no value,
+    # or "" for the 5.0 client truststore, and never as the text None.
+    - name: A password left blank is written as before
+      ansible.builtin.assert:
+        that:
+          - "'keystore_password' in _server"
+          - _server.keystore_password is none
+          - _server.truststore_password is none
+          - _client.keystore_password is none
+          - cassandra_version is version('5.0', '<') or _client.truststore_password == ''
+          - cassandra_version is version('4.0', '>=') or _client.truststore_password is none
+          - >-
+            cassandra_version is version('4.1', '<') or cassandra_version is version('5.0', '>=')
+            or 'truststore_password' not in _client
+          - _values | select('equalto', 'None') | list | length == 0
+        fail_msg: "Read back {{ _values | to_json }} for a blank password."
+      vars:
+        cassandra_ssl_internode_keystore_pass: null
+        cassandra_ssl_keystore_pass: null
+        cassandra_ssl_truststore_pass: null
+        cassandra_ssl_client_keystore_pass: null
+        cassandra_ssl_client_truststore_pass: null
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options }}"
+        _client: "{{ _yaml.client_encryption_options }}"
+        _values: >-
+          {{ [_server.keystore_password | default('absent'), _server.truststore_password | default('absent'),
+          _client.keystore_password | default('absent'), _client.truststore_password | default('absent')] }}

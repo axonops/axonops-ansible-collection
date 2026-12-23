@@ -347,9 +347,13 @@ The task that copies `cassandra_ssl_files` and the task that renders `cassandra.
 | `cassandra_ssl_internode_encryption` | `none` | Internode encryption: `none`, `all`, `dc`, or `rack` |
 | `cassandra_ssl_client_encryption_enabled` | `false` | Enable client-to-node encryption |
 | `cassandra_ssl_internode_keystore_file` | `conf/.keystore` | Keystore file path |
-| `cassandra_ssl_internode_keystore_pass` | `cassandra` | Keystore password. Read by the role to write the password file or render the inline value. Alias `cassandra_ssl_keystore_pass` is also accepted. |
+| `cassandra_ssl_internode_keystore_pass` | `cassandra` | Keystore password. Read by the role to write the password file or render the inline value. Alias `cassandra_ssl_keystore_pass` is also accepted. Any characters. The role quotes the value. |
 | `cassandra_ssl_truststore_file` | `conf/.truststore` | Truststore file path |
-| `cassandra_ssl_truststore_pass` | `cassandra` | Truststore password |
+| `cassandra_ssl_truststore_pass` | `cassandra` | Truststore password. Any characters. The role quotes the value. |
+| `cassandra_ssl_client_keystore_pass` | `cassandra` | Client keystore password. Any characters. The role quotes the value. |
+| `cassandra_ssl_client_truststore_pass` | not set | Client truststore password, written on 5.0 when `cassandra_ssl_client_truststore_file` is set. When it is not set, the role writes `cassandra`. Any characters. The role quotes the value. |
+
+The role writes these passwords as quoted strings. Quotes or escapes added to the value become part of the password. Quote values that YAML reads as a number or boolean, such as `012345` or `yes`, so they reach the role as written.
 
 ##### Password files (not supported on Cassandra 4.1 / 5.0)
 
