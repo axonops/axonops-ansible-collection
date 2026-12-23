@@ -1,0 +1,68 @@
+---
+name: Upgrade Server Playbook Molecule
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'playbooks/upgrade_server.yml'
+      - 'playbooks/upgrade_dash.yml'
+      - 'roles/server/**'
+      - 'roles/dash/**'
+      - 'roles/opensearch/**'
+      - 'extensions/molecule/upgrade-server/**'
+      - '.github/workflows/upgrade-server-molecule.yml'
+  pull_request:
+    paths:
+      - 'playbooks/upgrade_server.yml'
+      - 'playbooks/upgrade_dash.yml'
+      - 'roles/server/**'
+      - 'roles/dash/**'
+      - 'roles/opensearch/**'
+      - 'extensions/molecule/upgrade-server/**'
+      - '.github/workflows/upgrade-server-molecule.yml'
+
+jobs:
+  molecule:
+    name: Molecule upgrade server (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same platforms as server-molecule.yml.
+        distro:
+          - rockylinux9
+          - rockylinux10
+          - ubuntu2204
+          - ubuntu2404
+          - ubuntu2604
+          - debian12
+          - debian13
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+        with:
+          path: ansible_collections/axonops/axonops
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install test dependencies.
+        run: |
+          pip3 install ansible molecule molecule-plugins[docker] docker
+          ansible-galaxy collection install community.docker ansible.posix
+        working-directory: .
+
+      - name: Run Molecule test
+        run: molecule -v test -s upgrade-server
+        working-directory: ansible_collections/axonops/axonops/extensions
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: upgrade-server-${{ matrix.distro }}
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}:~/.ansible/collections
