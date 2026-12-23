@@ -162,3 +162,91 @@ def test_fetch_request_is_bare(api, tmp_path, monkeypatch):
     assert "cookie" not in headers
     assert "authorization" not in headers
     assert headers["user-agent"] == "ansible-httpget"
+
+
+def test_fetch_redirect_is_not_followed(api):
+    api.responses[PATH] = (302, "", {"Location": api.url + "/landed"})
+    api.responses["/landed"] = (200, {"axon-agent": "2.0.36"})
+    assert versions.fetch_json(api.url + PATH, versions.AXONOPS_MAX_BYTES) == (None, "HTTP 302")
+    assert [request["path"] for request in api.requests] == [PATH]
+
+
+@pytest.mark.parametrize("url", ["ftp://127.0.0.1/versions", "file:///etc/hosts", "127.0.0.1/versions",
+                                 "gopher://127.0.0.1/", ""])
+def test_fetch_refuses_other_schemes(url):
+    assert versions.fetch_json(url, versions.AXONOPS_MAX_BYTES) == (
+        None, "the URL must start with https:// or http://")
+
+
+def test_fetch_scheme_is_checked_before_the_request(api):
+    url = api.url.replace("http://", "ftp://") + PATH
+    assert versions.fetch_json(url, versions.AXONOPS_MAX_BYTES)[0] is None
+    assert api.requests == []
+
+
+@pytest.mark.parametrize("userinfo", ["someone:pw-secret-9a8b@", "someone@", ":pw-secret-9a8b@"])
+def test_fetch_refuses_userinfo(api, userinfo):
+    url = api.url.replace("http://", "http://" + userinfo) + PATH
+    data, reason = versions.fetch_json(url, versions.AXONOPS_MAX_BYTES)
+    assert data is None
+    assert reason == "the URL must not hold a user name or password"
+    assert api.requests == []
+
+
+@pytest.mark.parametrize("url, problem", [
+    ("https://version.example.com/api/public/versions", ""),
+    ("HTTP://mirror.example.com:8080/versions.json", ""),
+    ("https:///versions", "the URL has no host name"),
+    ("https://user:pw@mirror.example.com/v", "the URL must not hold a user name or password"),
+    ("ftp://mirror.example.com/v", "the URL must start with https:// or http://"),
+    (None, "the URL must start with https:// or http://"),
+])
+def test_url_problem(url, problem):
+    assert versions.url_problem(url) == problem
+
+
+@pytest.mark.parametrize("url, text", [
+    ("https://mirror.example.com/v", "https://mirror.example.com/v"),
+    ("https://user:pw-secret-9a8b@mirror.example.com:8443/v?x=1", "https://mirror.example.com:8443/v?x=1"),
+    ("http://user@[::1]:80/v", "http://[::1]:80/v"),
+])
+def test_safe_url(url, text):
+    assert versions.safe_url(url) == text
+
+
+def test_clean_versions_keeps_only_service_keys():
+    assert versions.clean_versions({
+        "axon-agent": "2.0.36", "cassandra-agent": "1.1.2", "kafka-agent": "1.1.0",
+        "axon-server": "2.1.1", "axon-dash": "2.1.0", "other": "1.2.3", "axon-agent ": "9.9.9"}) == {
+        "axon-agent": "2.0.36", "cassandra-agent": "1.1.2", "kafka-agent": "1.1.0",
+        "axon-server": "2.1.1", "axon-dash": "2.1.0"}
+
+
+@pytest.mark.parametrize("value", [
+    "9.9.9\n\x1b[31mWARNING: fake line\x1b[0m",
+    "2.0.36\nWARNING: fake line",
+    "2.0.36 extra words",
+    "{{ lookup('pipe', 'id') }}",
+    "2.0.36{{ 7 * 7 }}",
+    "1234567.0.0",
+    "2.0.36-" + "a" * 32,
+    "latest",
+    "2.0",
+])
+def test_clean_versions_drops_unexpected_values(value):
+    assert versions.clean_versions({"axon-agent": value}) == {}
+
+
+@pytest.mark.parametrize("value", ["2.0.36", "v2.0.36", "2.0.36-1.el9", "2.1.0+build~1", "2.0.36-" + "a" * 31])
+def test_clean_versions_keeps_version_shapes(value):
+    assert versions.clean_versions({"axon-agent": value}) == {"axon-agent": value}
+
+
+def test_fetch_deep_nesting_is_not_json(api):
+    api.responses[PATH] = (200, "[" * 200000 + "]" * 200000)
+    assert versions.fetch_json(api.url + PATH, versions.AXONOPS_MAX_BYTES) == (None, "response is not JSON")
+
+
+def test_no_six_imports():
+    source = open(versions.__file__).read()
+    assert "module_utils.six" not in source

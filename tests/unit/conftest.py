@@ -29,7 +29,10 @@ sys.path.insert(0, str(COLLECTIONS_ROOT))
 
 
 class StubApi:
-    """HTTP server that gives the answer set for a path, or 404."""
+    """HTTP server that gives the answer set for a path, or 404.
+
+    An answer is (status, body) or (status, body, extra headers).
+    """
 
     def __init__(self):
         self.responses = {}
@@ -42,14 +45,18 @@ class StubApi:
                 body = self.rfile.read(length).decode()
                 stub.requests.append({
                     "method": self.command, "path": self.path, "headers": dict(self.headers), "body": body})
-                status, answer = stub.responses.get(
+                entry = stub.responses.get(
                     (self.command, self.path), stub.responses.get(self.path, (404, "not found")))
+                status, answer = entry[:2]
+                extra = entry[2] if len(entry) > 2 else {}
                 if callable(answer):
                     answer = answer(stub.requests[-1])
                 if not isinstance(answer, str):
                     answer = json.dumps(answer)
                 self.send_response(status)
                 self.send_header("X-Stub", "response-header-value")
+                for name, value in extra.items():
+                    self.send_header(name, value)
                 self.send_header("Content-Length", str(len(answer.encode())))
                 self.end_headers()
                 self.wfile.write(answer.encode())

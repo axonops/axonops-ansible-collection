@@ -88,7 +88,7 @@ def test_dev_build_version(api, fetch, version):
 
 def test_malformed_version(api, fetch):
     result, _ = fetch(serve(api, {"axon-agent": "latest"}), {"axon-agent": "2.0.30"})
-    assert result["fetched"]["versions"] == {"axon-agent": "latest"}
+    assert result["fetched"]["versions"] == {}
     assert result["results"]["axon-agent"]["upgrade_available"] is False
     assert result["results"]["axon-agent"]["status"] == "unknown"
 
@@ -174,3 +174,32 @@ def test_check_mode(api, fetch):
     assert result["fetched"]["checked"] is True
     assert result["fetched"]["changed"] is False
     assert len(api.requests) == 1
+
+
+def test_redirect_is_not_followed(api, fetch):
+    api.responses[PATH] = (301, "", {"Location": api.url + "/landed"})
+    api.responses["/landed"] = (200, BODY)
+    result, _ = fetch(api.url + PATH)
+    assert_not_checked(result["fetched"], "HTTP 301")
+    assert [request["path"] for request in api.requests] == [PATH]
+
+
+def test_other_scheme_refused(fetch):
+    result, _ = fetch("file:///etc/hosts")
+    assert_not_checked(result["fetched"], "the URL must start with https:// or http://")
+
+
+def test_userinfo_url_refused_and_not_shown(api, fetch):
+    url = api.url.replace("http://", "http://someone:pw-secret-9a8b@") + PATH
+    result, output = fetch(url)
+    assert_not_checked(result["fetched"], "the URL must not hold a user name or password")
+    assert api.requests == []
+    assert "pw-secret-9a8b" not in output
+    assert "pw-secret-9a8b" not in json.dumps(result)
+
+
+def test_unexpected_values_dropped(api, fetch):
+    result, output = fetch(serve(api, {"axon-agent": "9.9.9\n\x1b[31mWARNING: fake line\x1b[0m",
+                                       "axon-server": "2.1.1", "other": "1.0.0"}), {"axon-agent": "2.0.30"})
+    assert result["fetched"]["versions"] == {"axon-server": "2.1.1"}
+    assert result["results"]["axon-agent"]["status"] == "unknown"

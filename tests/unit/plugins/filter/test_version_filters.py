@@ -108,3 +108,16 @@ def test_pinned_warning():
     entry = results([package("axon-agent", "2.0.30", "axon_agent_version")], LATEST, {})["axon-agent"]
     assert FILTERS["axonops_pinned_warning"](entry) == (
         "WARNING: axon-agent 2.0.30 is pinned (axon_agent_version), but the latest release is 2.0.36.")
+
+
+@pytest.mark.parametrize("latest", ["9.9.9\n\x1b[31mWARNING: fake line\x1b[0m", "{{ lookup('pipe', 'id') }}",
+                                    "2.0.36 extra"])
+def test_unexpected_latest_value_is_unknown(latest):
+    [entry] = results([package("axon-agent", "2.0.30")], {"axon-agent": latest}, {}).values()
+    assert entry["latest"] == ""
+    assert entry["status"] == "unknown"
+    assert entry["upgrade_available"] is False
+
+
+def test_safe_url_filter():
+    assert FILTERS["axonops_safe_url"]("https://user:pw@mirror.example.com/v") == "https://mirror.example.com/v"
