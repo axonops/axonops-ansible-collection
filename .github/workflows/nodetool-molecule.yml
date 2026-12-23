@@ -88,7 +88,8 @@ jobs:
 
       - name: Check that converge warned about the alias of the cassandra role
         if: matrix.scenario == 'alias-warning'
-        run: grep -F 'The alias bypasses the wrapper' converge.log
+        # Molecule wraps long lines, so look for one word of the warning.
+        run: grep -F cassandra_bash_profile converge.log
 
       - name: Run Molecule idempotence
         if: matrix.scenario == 'default'

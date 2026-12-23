@@ -58,7 +58,8 @@
   ansible.builtin.debug:
     msg: >-
       WARNING: /etc/profile.d/cassandra.sh has alias nodetool=. The alias
-      bypasses the wrapper: it passes the JMX password file of Cassandra, which
-      members of the {{ nodetool_group }} group cannot read. Set
-      cassandra_bash_profile: false for the cassandra role.
+      bypasses the login of the wrapper: it passes the JMX password file of
+      Cassandra, which members of the {{ nodetool_group }} group cannot read,
+      so their calls fail. Set cassandra_bash_profile: false for the cassandra
+      role.
   when: _nodetool_cassandra_alias.rc == 0

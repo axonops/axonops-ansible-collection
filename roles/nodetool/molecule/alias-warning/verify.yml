@@ -27,6 +27,14 @@
       changed_when: false
 
     # Measures what the alias does for a member of the group.
+    - name: Wait until Cassandra answers on JMX
+      ansible.builtin.command: /opt/cassandra/bin/nodetool -u cassandra -pwf /etc/nodetool/jmx.credentials status
+      register: nodetool_verify_ready
+      changed_when: false
+      until: nodetool_verify_ready.rc == 0 and 'UN ' in nodetool_verify_ready.stdout
+      retries: 30
+      delay: 5
+
     - name: Run nodetool through the alias as molecule-member
       ansible.builtin.command:
         argv: [su, -l, molecule-member, -s, /bin/bash, -c, bash -lic 'type nodetool; nodetool version']
@@ -43,7 +51,7 @@
       ansible.builtin.debug:
         msg: "{{ nodetool_verify_alias_run.stdout_lines + nodetool_verify_alias_run.stderr_lines[-3:] + nodetool_verify_records.stdout_lines[-1:] }}"
 
-    - name: The alias reaches the wrapper with the password file of Cassandra
+    - name: The alias reaches the wrapper with the password file of Cassandra and fails
       ansible.builtin.assert:
         that:
           - nodetool_verify_alias_run.rc != 0
