@@ -37,8 +37,8 @@
         executable: python3
       changed_when: false
 
-    # Only the files of the axon-agent package may change. The owner of the other files in
-    # /usr/share/axonops may change with the package scripts; their content is checked below.
+    # Only the files of the axon-agent package may change. For the other files in
+    # /usr/share/axonops, the content is checked below.
     - name: List the files of axon-agent
       ansible.builtin.shell:
         cmd: dpkg-query -L axon-agent 2>/dev/null || rpm -ql axon-agent
