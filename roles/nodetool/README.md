@@ -4,7 +4,7 @@ Installs a `nodetool` wrapper for Cassandra nodes with JMX authentication. The w
 
 Full documentation: [docs/roles/nodetool.md](../../docs/roles/nodetool.md).
 
-## Quick start
+## Example playbook
 
 ```yaml
 - name: Cassandra with JMX authentication and the nodetool wrapper

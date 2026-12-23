@@ -17,10 +17,11 @@ This role gives people and services a `nodetool` group instead. Members run `nod
 
 - Ansible 2.15 or higher
 - Cassandra installed in `nodetool_cassandra_home` (default `/opt/cassandra`), for example with the [cassandra](cassandra.md) role
-- `logger` (part of `util-linux` or `bsdutils`) and syslog or the systemd journal for the records
+- `logger` (part of `util-linux` or `bsdutils`) and syslog or the systemd journal for the records. The role does not install `logger`.
+- No other role is needed. The role does not depend on the `cassandra` role, but reads its variables when they are set.
 - Supported platforms: Rocky Linux / RHEL 9 and 10, Ubuntu 22.04 / 24.04 / 26.04, Debian 12 / 13
 
-## Quick start
+## Example playbook
 
 ```yaml
 - name: Cassandra with JMX authentication and the nodetool wrapper
@@ -59,17 +60,20 @@ journalctl -t nodetool -n 1 -o cat
 | Wrapper | `nodetool_wrapper_path` (`/usr/local/bin/nodetool`) | `root:nodetool` `0750` |
 | Bash completion | `/etc/bash_completion.d/nodetool` | `root:root` `0644` |
 | `tailcass` alias | `/etc/profile.d/nodetool.sh` | `root:root` `0644` |
+| Client files | `cassandra-env.sh`, `jvm*-clients.options` and `logback-tools.xml` in `nodetool_conf_dir` | `root:nodetool` `0640` |
 | `auditd` rule (optional) | `/etc/audit/rules.d/nodetool.rules` | `root:root` `0640` |
 
 ### Group
 
-The role creates `nodetool_group` and adds each user of `nodetool_system_users` (default `axonops` and `cassandra`) that exists. Missing system users are skipped, and the role lists them. Each user in `nodetool_users` must exist. Otherwise the role fails before it changes anything, and the message names the user and the variable.
+- The role creates `nodetool_group`.
+- It adds each user of `nodetool_system_users` (default `axonops` and `cassandra`) that exists. Missing system users are skipped, and the role lists them.
+- Each user in `nodetool_users` must exist. Otherwise the role fails before it changes anything, and the message names the user and the variable.
 
 The role adds users with `append: true`. It never removes a user from a group.
 
 ### JMX credentials file
 
-When `nodetool_jmx_password` is set, the role writes `<nodetool_jmx_user> <nodetool_jmx_password>` to `nodetool_credentials_file`. The task hides the content from `--diff` and verbose output. When `nodetool_jmx_password` is empty, the role removes the file.
+When `nodetool_jmx_password` is set, the role writes `<nodetool_jmx_user> <nodetool_jmx_password>` to `nodetool_credentials_file`. The task hides the content from `--diff` and verbose output. When `nodetool_jmx_password` is empty, the role removes the file. Without the file, the wrapper adds no login and `nodetool` runs as the caller gave it.
 
 This file is separate from the password file that Cassandra reads. Members of the group get read access to this file only. They get no write access to the file of Cassandra and no read access to the `conf` folder of Cassandra.
 
@@ -107,7 +111,7 @@ Keyspace and table completion runs `cqlsh`, which can be slow or ask for a login
 
 With `nodetool_tailcass_enabled: true` (default), `/etc/profile.d/nodetool.sh` holds `alias tailcass='tail -100f <nodetool_cassandra_log_dir>/system.log'`. It changes no permissions, so reading the log still needs access to the log folder.
 
-Files in `/etc/profile.d` are read by login shells. On Debian and Ubuntu a shell started with plain `bash` from a login shell does not have the alias.
+Login shells read `/etc/profile.d`. On Debian and Ubuntu, interactive shells that are not login shells do not read it, so the alias is missing there.
 
 ### auditd (optional)
 
@@ -125,11 +129,16 @@ Every member of the `nodetool` group can read the JMX password. Add only people 
 
 ## Group membership
 
-A new member of the group gets access at the next login. Running services, such as the AxonOps agent, get it at their next restart.
+A new member of the group gets access at the next login. A running process keeps the groups it started with, so a service such as the AxonOps agent needs a restart.
 
 ## The cassandra role's alias
 
-With `cassandra_bash_profile: true` and a JMX password, the `cassandra` role writes `alias nodetool='nodetool -u cassandra -pwf <Cassandra password file>'` to `/etc/profile.d/cassandra.sh`. The alias bypasses the login of the wrapper. `nodetool` in the alias still runs the wrapper, because `/usr/local/bin` comes first in `PATH`, but the wrapper sees a login from the caller and adds none. Members of the `nodetool` group cannot read the password file of Cassandra, so their calls fail. Measured on Cassandra 5.0.9 in the `alias-warning` test scenario.
+- With `cassandra_bash_profile: true` and a JMX password, the `cassandra` role writes `alias nodetool='nodetool -u cassandra -pwf <Cassandra password file>'` to `/etc/profile.d/cassandra.sh`.
+- `nodetool` in the alias still runs the wrapper, because `/usr/local/bin` comes first in `PATH`.
+- The alias passes a login, so the wrapper adds none.
+- Members of the `nodetool` group cannot read the password file of Cassandra, so their calls fail.
+
+Measured on Cassandra 5.0.9 in the `alias-warning` test scenario.
 
 Set `cassandra_bash_profile: false` for the `cassandra` role. When the role finds the alias, it prints a warning. It does not change the file of the `cassandra` role.
 
@@ -178,7 +187,7 @@ Between the run of the `cassandra` role and the run of this role, calls through 
 | 4.1 | Untested |
 | 3.11 | Untested |
 
-## Variables
+## Role Variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -200,11 +209,22 @@ Between the run of the `cassandra` role and the run of this role, calls through 
 | `nodetool_completion_keyspaces` | `false` | Complete keyspace and table names with `cqlsh`. |
 | `nodetool_tailcass_enabled` | `true` | Add the `tailcass` alias. |
 
+## Tags
+
+| Tag | Runs |
+|-----|------|
+| `nodetool` | All tasks |
+| `nodetool_users` | Group and members |
+| `nodetool_config` | Configuration folder and credentials file |
+| `nodetool_wrapper` | Wrapper |
+| `nodetool_shell` | Completion, profile and alias warning |
+| `nodetool_auditd` | `auditd` rule |
+
 ## Opinions
 
 These choices are opinions of the role, not rules of Cassandra:
 
-- A `nodetool` group, a wrapper and a JMX password file are better than an alias or `-pw`.
+- A `nodetool` group, a wrapper and a JMX password file, instead of an alias or `-pw`: they keep the password off the command line, work in scripts and leave a record.
 - `auditd` is off by default, because it installs a package and does not work in containers.
 - The wrapper runs `nodetool` even when the log record fails. Availability of `nodetool` during an incident comes before the record.
 - The examples set `cassandra_bash_profile: false`.
@@ -223,3 +243,11 @@ MOLECULE_DISTRO=rockylinux9 molecule test -s rejected
 - `rejected` checks that a missing user in `nodetool_users` stops the role.
 
 The `auditd` rule is not tested in CI, because `auditd` does not run in containers.
+
+## License
+
+See the main collection LICENSE file.
+
+## Author
+
+AxonOps Limited
