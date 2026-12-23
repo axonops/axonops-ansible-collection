@@ -226,11 +226,14 @@
           - "'/bin/systemctl start cassandra' in (_sudoers_after_broken.content | b64decode)"
           - "'cassandra:dc1' not in (_sudoers_after_broken.content | b64decode)"
 
-    - name: Check the whole sudo configuration
-      ansible.builtin.command: /usr/sbin/visudo -c
+    # sudo -n true reads every sudoers file and fails on a parse error.
+    # visudo -c is not used here: it also checks modes and expects 0440,
+    # while the role writes 0600, which sudo accepts.
+    - name: Check that sudo still parses its configuration
+      ansible.builtin.command: sudo -n true
       changed_when: false
 
-- name: Skip the sudoers file when visudo is missing
+- name: Write the sudoers file unchecked when visudo is missing
   hosts: all
   vars:
     axon_agent_customer_name: molecule
@@ -240,6 +243,11 @@
     axon_agent_cassandra_config: '. /usr/share/axonops/axonops-jvm.options'
     axon_agent_needrestart_exclude: ["cassandra", "cassandra@dc1"]
   tasks:
+    - name: Save the sudoers file before the run without visudo
+      ansible.builtin.slurp:
+        src: /etc/sudoers.d/axonops
+      register: _sudoers_before_no_visudo
+
     - name: "Run the role without /usr/sbin/visudo"
       block:
         - name: Move visudo aside
@@ -250,22 +258,36 @@
           ansible.builtin.include_role:
             name: agent
           vars:
-            axon_agent_sudoers: "axonops ALL=NOPASSWD: /bin/systemctl restart cassandra:dc1\n"
+            axon_agent_sudoers: |
+              # written without visudo
+              axonops ALL=NOPASSWD: /bin/systemctl status cassandra
+
+        - name: Read the sudoers file after the run without visudo
+          ansible.builtin.slurp:
+            src: /etc/sudoers.d/axonops
+          register: _sudoers_no_visudo
+
+        - name: Assert the file was written and the message was printed
+          ansible.builtin.assert:
+            that:
+              - "'# written without visudo' in (_sudoers_no_visudo.content | b64decode)"
+              - "'without a syntax check' in (_axon_agent_sudoers_unchecked.msg | default(''))"
       always:
         - name: Put visudo back
           ansible.builtin.command: mv /usr/sbin/visudo.molecule /usr/sbin/visudo
           args:
             removes: /usr/sbin/visudo.molecule
 
-    - name: Read the sudoers file after the run without visudo
-      ansible.builtin.slurp:
-        src: /etc/sudoers.d/axonops
-      register: _sudoers_no_visudo
+        - name: Put back the sudoers file saved before the run
+          ansible.builtin.copy:
+            dest: /etc/sudoers.d/axonops
+            content: "{{ _sudoers_before_no_visudo.content | b64decode }}"
+            mode: "0600"
+            owner: root
+            group: root
 
-    - name: Assert the sudoers file was not written without visudo
-      ansible.builtin.assert:
-        that:
-          - "'/bin/systemctl start cassandra' in (_sudoers_no_visudo.content | b64decode)"
-          - "'cassandra:dc1' not in (_sudoers_no_visudo.content | b64decode)"
+    - name: Check the restored sudoers file
+      ansible.builtin.command: /usr/sbin/visudo -cf /etc/sudoers.d/axonops
+      changed_when: false
 
 # code: language=ansible
