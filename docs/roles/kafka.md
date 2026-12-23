@@ -176,7 +176,7 @@ kafka_topics:
 - **Security** — TLS, SASL (SCRAM-SHA-512 / PLAIN) and ACL are opt-in via `kafka_security_enabled`. With the master switch off the role's behaviour is unchanged from previous versions. See the Security sections above for details.
 - **Base64 intrinsics mitigation** — `-XX:-UseBASE64Intrinsics` is added to `KAFKA_OPTS` by default (CVE-2026-114938). Set `kafka_jvm_disable_base64_intrinsics: false` to opt out.
 - **AxonOps agent** — the role adds the `axonops` user to the `kafka` group and the `kafka` user to the `axonops` group so that `axon-agent` can access Kafka files without requiring root.
-- **Latest version check**: the AxonOps agent is installed through the `agent` role, which checks `axon-agent` and the Kafka Java agent (`kafka_axonops_java_agent`, checked under the `kafka-agent` service key) against the latest AxonOps releases. See [Latest version check](agent.md#latest-version-check). Set `axonops_version_check_enabled: false` to turn it off.
+- **Latest version check**: the AxonOps agent is installed through the `agent` role, which checks `axon-agent` and the Kafka Java agent (`kafka_axonops_java_agent`, checked under the `kafka-agent` service key) against the latest AxonOps releases. See [Latest version check](agent.md#latest-version-check). The `kafka` role installs Java and Kafka before it runs the `agent` role, so with `axonops_version_check_fail_on_outdated: true` an old pin fails the play after those changes, before the agent packages. Set `axonops_version_check_enabled: false` to turn it off.
 
 ## License
 

@@ -76,14 +76,14 @@ The `agent` role installs and configures the AxonOps Agent on Cassandra nodes. T
 
 ## Latest version check
 
-Before the package install, the role compares `axon-agent` with the latest release from the public AxonOps version service, through the [version_check](version_check.md) role. The rules are the same as the "upgrade available" hints in the AxonOps dashboard. The request runs from the control node by default, at most once per run. The request itself gives up after 5 seconds, and the check never stops the install on its own.
+Before the package install, the role compares `axon-agent` with the latest release from the public AxonOps version service, through the [version_check](version_check.md) role. The request runs from the control node by default, at most once per run. The request itself gives up after 5 seconds, and the check never stops the install on its own.
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
 | `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object |
 | `axonops_version_check_host` | str | `localhost` | The host the request runs from |
-| `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before any package changes |
+| `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before the agent role changes any package |
 
 The Java agent in `axon_java_agent` is checked too: Cassandra Java agents against `cassandra-agent`, Kafka Java agents against `kafka-agent`. DSE Java agents, Java agents whose releases stopped at 1.0.x (`axon-cassandra3.0-agent`, `axon-cassandra2.2-agent`, `axon-kafka2-agent`) and an empty `axon_java_agent` get no hint. The full list is in [version_check](version_check.md#packages-and-service-keys). `axon_agent_version` and `axon_java_agent_version` are pins when they are not empty. A pinned version older than the latest release prints:
 
@@ -91,7 +91,7 @@ The Java agent in `axon_java_agent` is checked too: Cassandra Java agents agains
 WARNING: axon-agent 2.0.30 is pinned (axon_agent_version), but the latest release is 2.0.36.
 ```
 
-With `axonops_version_check_fail_on_outdated: true` the play fails with the same line, followed by `Set axonops_version_check_fail_on_outdated: false to allow it.` It never fails when the service could not be checked.
+With `axonops_version_check_fail_on_outdated: true` the play fails with the same line, followed by `Set axonops_version_check_fail_on_outdated: false to allow it.` It never fails when the service could not be checked. The failure comes before the agent role changes any package. When the `kafka` role runs the agent role, Java and Kafka are already installed by then, so the failure comes after those changes.
 
 A version that is not pinned gives no warning. After the install the role prints:
 
@@ -101,7 +101,7 @@ axon-agent 2.0.36 installed (latest release: 2.0.36).
 
 When the service cannot be checked, the play prints `Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.` once and goes on.
 
-To turn the check off, set `axonops_version_check_enabled: false`, or skip it for one run with `--skip-tags version_check`. The results are kept in the `axonops_version_check_results` fact. `ansible-playbook axonops.axonops.check_versions` reports the installed versions and installs nothing.
+To turn the check off, set `axonops_version_check_enabled: false`. The results are kept in the `axonops_version_check_results` fact. `ansible-playbook axonops.axonops.check_versions` reports the installed versions and installs nothing.
 
 ## Dependencies
 

@@ -46,7 +46,7 @@ A pinned version older than the latest release prints a `WARNING:` line. See
 axonops_version_check_enabled: true            # false: no request, no hints
 axonops_version_check_url: https://version.axonops.cloud/api/public/versions  # or an internal mirror
 axonops_version_check_host: localhost          # host the request runs from
-axonops_version_check_fail_on_outdated: false  # true: fail on an old pin before any package changes
+axonops_version_check_fail_on_outdated: false  # true: fail on an old pin before the role changes any package
 ```
 
 ## Running

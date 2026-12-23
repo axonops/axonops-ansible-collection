@@ -1,6 +1,6 @@
 # AxonOps Version Check Ansible Role
 
-Compares installed and pinned AxonOps versions with the latest releases from the public AxonOps version service. The rules are the same as the "upgrade available" hints in the AxonOps dashboard.
+Compares installed and pinned AxonOps versions with the latest releases from the public AxonOps version service.
 
 The `agent`, `server` and `dash` roles run this check before their package install. The `kafka` role installs the agent through the `agent` role, so it is checked too. The role can also run on its own as a report.
 
@@ -11,11 +11,13 @@ The check never stops an install unless `axonops_version_check_fail_on_outdated`
 | Variable | Type | Default | Description |
 |---|---|---|---|
 | `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
-| `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object |
-| `axonops_version_check_host` | str | `localhost` | The host the request runs from. It needs Python and access to the URL |
-| `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before any package changes. It never fails when the service could not be checked |
+| `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object. It must start with `https://` or `http://` and must not hold a user name or password |
+| `axonops_version_check_host` | str | `localhost` | The host the request runs from: `localhost` or a host in the inventory. It needs Python and access to the URL |
+| `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before the calling role changes any package. It never fails when the service could not be checked |
 
 Set these in inventory or play variables, so the `agent`, `server` and `dash` roles see them too.
+
+Plain `http` has no integrity protection: anyone on the network path can change the answer. Prefer `https`, also for an internal mirror. Redirects are not followed.
 
 ## Turning the check off
 

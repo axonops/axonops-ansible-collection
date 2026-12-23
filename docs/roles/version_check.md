@@ -2,7 +2,7 @@
 
 ## Overview
 
-The `version_check` role compares installed and pinned AxonOps versions with the latest releases. It reads them from the public AxonOps version service, the same service behind the "upgrade available" hints in the AxonOps dashboard, and applies the same rules. A play and the dashboard therefore agree.
+The `version_check` role compares installed and pinned AxonOps versions with the latest releases. It reads them from the public AxonOps version service.
 
 The `agent`, `server` and `dash` roles include this role before their package install task. The `kafka` role installs the agent through the `agent` role, so its Java agent is checked too. The role also runs on its own, as a read-only report.
 
@@ -18,9 +18,9 @@ The check never stops an install unless `axonops_version_check_fail_on_outdated`
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
-| `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object |
-| `axonops_version_check_host` | str | `localhost` | The host the request runs from. It needs Python and access to the URL |
-| `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before any package changes. It never fails when the service could not be checked |
+| `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object. It must start with `https://` or `http://` and must not hold a user name or password |
+| `axonops_version_check_host` | str | `localhost` | The host the request runs from: `localhost` or a host in the inventory. It needs Python and access to the URL |
+| `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before the calling role changes any package. It never fails when the service could not be checked |
 
 Set these in inventory or play variables, so every role that runs the check sees them.
 
@@ -37,7 +37,9 @@ No request is made and the `agent`, `server` and `dash` roles print nothing. The
 ## The request
 
 - A bare `GET` to `axonops_version_check_url`. No query string, body, cookies or `Authorization` header, and nothing about the hosts or the organisation. The User-Agent is the generic `ansible-httpget`.
-- TLS certificates are always validated. The `http_proxy`, `https_proxy` and `no_proxy` environment variables of the check host are honoured.
+- TLS certificates are always validated. Redirects are not followed: a `3xx` answer counts as "could not check" with the reason `HTTP 301`, `HTTP 302` and so on. The `http_proxy`, `https_proxy` and `no_proxy` environment variables of the check host are honoured.
+- Only `https://` and `http://` URLs are used. Plain `http` has no integrity protection: anyone on the network path can change the answer, for example on the way to an internal mirror. Prefer `https` for a mirror too.
+- A URL with a user name or password (`https://user:password@host/...`) is refused with the reason `the URL must not hold a user name or password`. No request is made, and messages and results show the URL without the user name and password.
 - At most 5 seconds in total, DNS included. At most 1 MB of the answer is read.
 - At most one request per run for each URL and check host. With `serial`, later batches reuse the first result. Later plays in the same `ansible-playbook` run reuse it too. Nothing is kept for the next run.
 - The request runs from the check host with `become: false`.
@@ -54,7 +56,7 @@ A timeout, a DNS, connection or TLS error, a status other than 200, an answer th
 Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.
 ```
 
-Only string values are used, trimmed. A missing key means that component is unknown.
+Only the keys `axon-server`, `axon-dash`, `axon-agent`, `cassandra-agent` and `kafka-agent` are used. A value is kept only when it looks like a version: up to three numbers of at most 6 digits, an optional leading `v`, and at most 32 more letters, digits or `.`, `+`, `~`, `-` (for example `2.0.36` or `v2.0.36-1.el9`), after leading and trailing spaces are trimmed. Any other value is dropped, so no newline, terminal escape or template text from the answer reaches a message. A missing or dropped key means that component is unknown.
 
 ## Comparison rules
 
@@ -62,7 +64,7 @@ Only string values are used, trimmed. A missing key means that component is unkn
 - A version without a leading `x.y.z` is unknown and gives no hint.
 - Each part is compared as a number, so `2.0.10` is newer than `2.0.9`.
 - A hint needs a newer latest release. An older one gives no hint.
-- An installed or pinned `0.0.0` or `1.0.0` marks a development build and never gives a hint. `1.0.0` is also a real past release of some Java agents (for example `axon-cassandra4.1-agent` and `axon-kafka3-agent`); those never get a hint at `1.0.0` either, as in the dashboard.
+- An installed or pinned `0.0.0` or `1.0.0` marks a development build and never gives a hint. This also applies to a Java agent at a real `1.0.0` release.
 - The pinned version is compared when set, otherwise the installed one.
 
 ## Packages and service keys
@@ -87,7 +89,7 @@ A pinned version older than the latest release:
 WARNING: axon-agent 2.0.30 is pinned (axon_agent_version), but the latest release is 2.0.36.
 ```
 
-With `axonops_version_check_fail_on_outdated: true` the play fails instead, before any package changes:
+With `axonops_version_check_fail_on_outdated: true` the play fails instead, before the calling role changes any package. The `kafka` role installs Java and Kafka before it runs the `agent` role, so there the failure comes after those changes:
 
 ```text
 WARNING: axon-agent 2.0.30 is pinned (axon_agent_version), but the latest release is 2.0.36. Set axonops_version_check_fail_on_outdated: false to allow it.
@@ -167,7 +169,7 @@ The `axonops.axonops.latest_versions` module does the request and the `axonops.a
 ## Limits
 
 - With `strategy: free` the hosts do not wait for the request. Hosts that reach the comparison before the first host has fetched report `unknown`.
-- The check host must be `localhost` or a host in the inventory. A check host that cannot run the request counts as "could not check".
+- The check host must be `localhost` or a host in the inventory. Any other name gives the reason `axonops_version_check_host <name> is not in the inventory`, with no request. A check host that cannot run the request counts as "could not check".
 - `meta: clear_facts` drops the kept result, so the next check makes a new request.
 - On ansible-core 2.12 and 2.13 the request can carry an `Authorization` header from `~/.netrc` on the check host, if that file has an entry for the service host. ansible-core 2.14 and later turn netrc off for this request.
 - The service lists only the latest release of each component. A hint does not say whether the newer release is a major upgrade.
