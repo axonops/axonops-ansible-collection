@@ -238,9 +238,10 @@ or later` when it would install such an `axon-server` next to an older `axon-das
 |----------|------|---------|-------------|
 | `axon_dash_hosts` | string | `axonops_server` | Inventory group or host pattern to upgrade |
 | `upgrade_wait_timeout` | integer | `300` | Seconds to wait for `axon-dash` to listen again on each host |
-| `axon_dash_version` | string | `""` | Version of `axon-dash` to install. Empty installs the newest version in the repository |
-| `axon_reporting_version` | string | `""` | Version of `axon-reporting` to install. Empty installs the newest version in the repository |
+| `axon_dash_version` | string | `""` | Version of `axon-dash` to install. Empty installs the newest version in the repository. `latest` is refused; leave it empty instead |
+| `axon_reporting_version` | string | `""` | Version of `axon-reporting` to install. Empty installs the newest version in the repository. `latest` is refused; leave it empty instead |
 | `axon_dash_reporting_enabled` | boolean | `true` | Upgrade and check `axon-reporting` as well |
+| `axon_reporting_start_at_boot` | boolean | `true` | Enable `axon-reporting` at boot when the playbook starts it |
 | `axon_dash_listen_address` | string | `127.0.0.1` | Address the port check connects to. `0.0.0.0` is checked on `127.0.0.1` |
 | `axon_dash_listen_port` | integer | `3000` | Port the port check connects to |
 
@@ -258,10 +259,19 @@ On each host, before any change:
    versions are compared.
 2. Stops when `axon-dash` is not installed:
    `axon-dash is not installed on <host>, so there is nothing to upgrade. Nothing was changed. Install it with the dash role first.`
-3. Stops when `axon_dash_version` is lower than the installed version:
+3. Stops when `axon_dash_version` is `latest`:
+   `axon_dash_version is latest on <host>. Leave it empty to install the newest version. Nothing was changed.`
+   The same check applies to `axon_reporting_version`.
+4. Stops when `axon_dash_version` is lower than the installed version:
    `Refusing to downgrade axon-dash on <host> from <installed> to <target>. Nothing was changed.`
    The same check applies to `axon_reporting_version` and an installed `axon-reporting`.
-4. Prints `axon-dash <installed> -> <target>`, where the target is `axon_dash_version` or
+5. Refreshes the package lists (`apt` on Debian and Ubuntu, `dnf` on Rocky Linux and RHEL), so
+   that an empty version installs the newest release. A set version must then be in the
+   AxonOps repository, otherwise the run stops with
+   `<package> <version> was not found in the AxonOps repository on <host>. Nothing was changed.`
+   A version matches a repository version with or without the package revision, so `2.1.0`
+   matches `2.1.0-1`. With `has_internet_access: false` both steps are skipped.
+6. Prints `axon-dash <installed> -> <target>`, where the target is `axon_dash_version` or
    `latest`, and the same for `axon-reporting`.
 
 Then it runs the `dash` role with `axon_dash_state: latest` when `axon_dash_version` is empty
@@ -270,14 +280,16 @@ and `present` when it is set, and the same for `axon_reporting_state` and
 
 After the role, unless the run is in check mode:
 
-1. `systemctl is-active` must print `active` for `axon-dash`, and for `axon-reporting` when
+1. When reporting is enabled, starts `axon-reporting`, and enables it at boot when
+   `axon_reporting_start_at_boot` is `true`. The `dash` role does not start it when it
+   installs the newest version.
+2. `systemctl is-active` must print `active` for `axon-dash`, and for `axon-reporting` when
    reporting is enabled. The playbook waits up to 30 seconds for this.
-2. `axon-dash` must accept connections on `axon_dash_listen_port` within
+3. `axon-dash` must accept connections on `axon_dash_listen_port` within
    `upgrade_wait_timeout` seconds. Otherwise the run stops with
    `axon-dash on <host> did not listen on port <port> within <timeout> seconds.`
-   `axon-dash` listens only once it reaches `axon-server` at `axon_dash_server_endpoint`, so
-   `axon-server` must be running during the upgrade.
-3. Prints `axon-dash <before> -> <after>`, and the same for `axon-reporting`.
+   `axon-server` must be running and reachable during the upgrade.
+4. Prints `axon-dash <before> -> <after>`, and the same for `axon-reporting`.
 
 With `any_errors_fatal: true`, a failure on one host stops the run before the next host. A
 second run with the same versions changes nothing.
