@@ -12,28 +12,15 @@
         _version_check_here: true
 
     # A host that is already fetching wins, so with strategy free a host that
-    # arrives late does not fetch again.
+    # arrives late does not fetch again. The chosen host marks itself as
+    # fetching in the same task.
     - name: Choose the host that runs the fetch
       ansible.builtin.set_fact:
-        _version_check_fetcher: >-
-          {%- set chosen = namespace(host='', fetching='') -%}
-          {%- for host in ansible_play_batch -%}
-          {%- if not chosen.fetching and hostvars[host]._version_check_fetching | default(false) -%}
-          {%- set chosen.fetching = host -%}
-          {%- endif -%}
-          {%- if not chosen.host and hostvars[host]._version_check_here | default(false) -%}
-          {%- set chosen.host = host -%}
-          {%- endif -%}
-          {%- endfor -%}
-          {{ chosen.fetching or chosen.host or inventory_hostname }}
-
-    - name: Mark the host that fetches
-      ansible.builtin.set_fact:
-        _version_check_fetching: true
-      when: &version_check_fetch_when
-        - inventory_hostname == _version_check_fetcher
-        - _version_check_host_known | bool
-        - _version_check_cache[_version_check_url_text] is not defined
+        _version_check_fetcher: "{{ _version_check_choice }}"
+        _version_check_fetching: >-
+          {{ _version_check_choice == inventory_hostname
+             and _version_check_host_known | bool
+             and _version_check_cache[_version_check_url_text] is not defined }}
 
     - name: Fetch the latest AxonOps versions
       axonops.axonops.latest_versions:
@@ -45,7 +32,9 @@
       # request counts as "could not check".
       failed_when: false
       ignore_unreachable: true
-      when: *version_check_fetch_when
+      when:
+        - inventory_hostname == _version_check_fetcher
+        - _version_check_fetching | bool
 
     - name: Keep the result for the rest of the run
       ansible.builtin.set_fact:
