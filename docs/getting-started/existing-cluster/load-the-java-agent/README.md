@@ -135,6 +135,7 @@ The Java agent loads at every start of Cassandra, as long as the line stays in `
 
 - A configuration management tool, or a package upgrade, that writes its own `cassandra-env.sh` drops the line. Cassandra then starts without the Java agent at its next restart, and AxonOps gets no more metrics from it. Add the line to the copy that the tool manages, or run `connect_existing_cluster` again after each such change.
 - A Cassandra upgrade or a Java upgrade needs the Java agent package for the new versions. Run `inspect_cluster` again after the upgrade: it prints the package for the versions that run. Put it in `axon_java_agent` and run `connect_existing_cluster`.
+- New releases of the agents come from the AxonOps repository. `axonops.axonops.upgrade_agents` installs them one node at a time with the same inventory. A new Java agent loads only at the next restart of Cassandra. See [AxonOps agents](../../../upgrading.md#axonops-agents) in the upgrade guide.
 
 <!-- TODO(owner): check and add the order of the steps for a Cassandra or Java upgrade on a connected cluster (when to install the new Java agent package, and whether Cassandra starts with the old one). -->
 

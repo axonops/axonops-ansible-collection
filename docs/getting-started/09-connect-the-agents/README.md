@@ -162,6 +162,7 @@ The project now builds a monitored cluster from empty servers. Next steps:
 |---|---|
 | Manage alerts and notifications as code | [`configurations`](../../roles/configurations.md) |
 | Change the version of a running cluster | [Upgrading existing deployments](../../upgrading.md) |
+| Upgrade the AxonOps dashboard, server and agents | The `upgrade_dash`, `upgrade_server` and `upgrade_agents` playbooks, in that order. See [Upgrading existing deployments](../../upgrading.md#axonops-dashboard) |
 | Deploy Apache Kafka | [`kafka`](../../roles/kafka.md). Read [issue 210](https://github.com/axonops/axonops-ansible-collection/issues/210) first: the collection does not yet set up Kafka monitoring completely |
 | Separate servers for the AxonOps databases | [`examples/self-hosted-example`](../../../examples/self-hosted-example/). Set `cassandra_start_on_install: true`, as in this course |
 | Servers without internet access | [`examples/air-gapped`](../../../examples/air-gapped/) |
