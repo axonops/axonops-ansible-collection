@@ -1,0 +1,86 @@
+---
+- name: Verify the requests the stub releases.json got
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the stub request log
+      ansible.builtin.slurp:
+        src: "{{ version_stub_log }}"
+      register: kafka_stub_log
+
+    - name: Parse the stub request log
+      ansible.builtin.set_fact:
+        kafka_requests: "{{ kafka_stub_log.content | b64decode | split('\n') | select | map('from_json') | list }}"
+
+    - name: Assert one request for each case with the check on, and none with it off
+      ansible.builtin.assert:
+        that:
+          - kafka_requests | selectattr('port', 'equalto', item.port) | list | length == item.count
+        fail_msg: "Port {{ item.port }} ({{ item.case }}) got {{ kafka_requests | selectattr('port', 'equalto', item.port) | list | length }} requests"
+      loop:
+        - {port: 38381, count: 1, case: "(a) fail on outdated"}
+        - {port: 38382, count: 1, case: "(b) full run"}
+        - {port: 38384, count: 0, case: "(d) turned off"}
+        - {port: 38385, count: 1, case: "report after the install"}
+      loop_control:
+        label: "{{ item.case }}"
+
+    - name: Assert every request is a bare GET of the configured path
+      ansible.builtin.assert:
+        that:
+          - item.method == 'GET'
+          - item.path == '/json/foundation/releases.json'
+          - item.body == ''
+          - item.headers.keys() | map('lower') | select('in', ['cookie', 'authorization']) | list == []
+          - item.headers['User-Agent'] == 'ansible-httpget'
+      loop: "{{ kafka_requests }}"
+      loop_control:
+        label: "{{ item.port }} {{ item.method }} {{ item.path }}"
+
+- name: Verify the messages of the converge run
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _could_not: "Could not check the latest Apache releases at "
+  tasks:
+    # Read once: the log grows with the output of this play.
+    - name: Read the log of the converge run
+      ansible.builtin.set_fact:
+        kafka_log: >-
+          {{ (lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'ANSIBLE_LOG_PATH'))
+              .split('PLAY [Apache version check (a)'))[-1] }}
+      no_log: true
+
+    - name: Assert each message is printed as expected
+      ansible.builtin.assert:
+        that:
+          - kafka_log.count(item.text) == item.count
+        fail_msg: "Expected {{ item.count }} of {{ item.text }}, found {{ kafka_log.count(item.text) }}"
+      loop:
+        # (b): the warning, once.
+        - text: '"msg": "WARNING: Apache Kafka 4.4.0 is pinned (kafka_version), but the latest 4.4 release is 4.4.1."'
+          count: 1
+        # 4.4 is the highest line; the release candidate does not count.
+        - text: "INFO: A newer Apache"
+          count: 0
+        # (c): the could-not-check message, once, and for no other case.
+        - text: "{{ _could_not }}http://127.0.0.1:38383/json/foundation/releases.json: "
+          count: 1
+        - text: "{{ _could_not }}"
+          count: 1
+        # The report after the install.
+        - text: '"msg": "Apache Kafka 4.4.0: latest 4.4 release 4.4.1: upgrade available"'
+          count: 1
+        - text: '"msg": "Apache Cassandra '
+          count: 0
+      loop_control:
+        label: "{{ item.text }}"
+
+    - name: Assert (a) failed with the fail-on-outdated message
+      ansible.builtin.assert:
+        that:
+          - kafka_log.count(_text) >= 1
+      vars:
+        _text: >-
+          WARNING: Apache Kafka 4.4.0 is pinned (kafka_version), but the latest 4.4 release is 4.4.1.
+          Set apache_version_check_fail_on_outdated: false to allow it.

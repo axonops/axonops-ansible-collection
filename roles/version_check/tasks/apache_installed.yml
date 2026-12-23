@@ -1,0 +1,38 @@
+---
+# Read the installed Apache Cassandra and Kafka versions, without changing anything.
+# Cassandra: the cassandra package, otherwise the target of the
+# <cassandra_install_root>/cassandra symlink. Kafka: the target of the
+# <kafka_install_root>/kafka symlink. Folders are never picked by name, because
+# an upgrade leaves the older ones behind.
+- name: Gather installed packages for the Apache version check
+  ansible.builtin.package_facts:
+    manager: auto
+  # The check must never stop an install: without package facts the symlink is still read.
+  failed_when: false
+
+- name: Read the Cassandra and Kafka symlinks
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+    get_mime: false
+  loop:
+    - "{{ cassandra_install_root | default('/opt') }}/cassandra"
+    - "{{ kafka_install_root | default('/opt') }}/kafka"
+  register: _version_check_apache_links
+  failed_when: false
+
+- name: Record the installed Apache versions
+  ansible.builtin.set_fact:
+    _version_check_apache_installed:
+      cassandra: "{{ _package or (_cassandra_dir | regex_replace('^apache-cassandra-', '') if _cassandra_dir is match(_cassandra_pattern) else '') }}"
+      kafka: "{{ _kafka_dir | regex_replace('^kafka_[^-]+-', '') if _kafka_dir is match(_kafka_pattern) else '' }}"
+  vars:
+    _links: "{{ _version_check_apache_links.results }}"
+    _package: "{{ ((ansible_facts.packages | default({}))['cassandra'] | default([]) | map(attribute='version') | list + [''])[0] }}"
+    _cassandra_link: "{{ _links[0].stat | default({}) }}"
+    _kafka_link: "{{ _links[1].stat | default({}) }}"
+    _cassandra_dir: "{{ (_cassandra_link.lnk_source | default('') | basename) if (_cassandra_link.islnk | default(false)) else '' }}"
+    _kafka_dir: "{{ (_kafka_link.lnk_source | default('') | basename) if (_kafka_link.islnk | default(false)) else '' }}"
+    # Only plain version characters reach the results and the messages.
+    _cassandra_pattern: '^apache-cassandra-[0-9A-Za-z.+~_-]+$'
+    _kafka_pattern: '^kafka_[^-]+-[0-9A-Za-z.+~_-]+$'

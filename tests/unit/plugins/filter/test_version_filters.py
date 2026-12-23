@@ -122,3 +122,43 @@ def test_unexpected_latest_value_is_unknown(latest):
 def test_safe_url_filter():
     assert FILTERS["axonops_safe_url"]("https://mirror.example.com/v") == "https://mirror.example.com/v"
     assert FILTERS["axonops_safe_url"]("https://user:pw@mirror.example.com/v") == "the configured URL"
+
+
+# Apache Cassandra and Kafka against their release lines.
+
+
+def apache_result(*args):
+    return FILTERS["apache_version_result"](*args)
+
+APACHE_LINES = {"4.0": "4.0.21", "4.1": "4.1.12", "5.0": "5.0.9"}
+
+
+def test_apache_entry_shape():
+    assert apache_result("cassandra", "4.1.10", "4.1.9", APACHE_LINES) == {
+        "component": "cassandra", "installed": "4.1.9", "pinned": "4.1.10", "line": "4.1",
+        "latest_in_line": "4.1.12", "upgrade_available": True, "newer_line": "5.0", "newer_line_latest": "5.0.9"}
+
+
+def test_apache_pinned_wins_over_installed():
+    entry = apache_result("cassandra", "4.1.12", "4.1.9", APACHE_LINES)
+    assert entry["upgrade_available"] is False
+    assert entry["line"] == "4.1"
+
+
+def test_apache_installed_without_pin():
+    entry = apache_result("kafka", "", "4.3.1", {"4.3": "4.3.2", "4.4": "4.4.0"})
+    assert entry["pinned"] == ""
+    assert (entry["line"], entry["latest_in_line"], entry["upgrade_available"]) == ("4.3", "4.3.2", True)
+    assert (entry["newer_line"], entry["newer_line_latest"]) == ("4.4", "4.4.0")
+
+
+@pytest.mark.parametrize("lines", [{}, None])
+def test_apache_unknown_lines(lines):
+    entry = apache_result("cassandra", "5.0.9", "", lines)
+    assert entry["installed"] == ""
+    assert (entry["latest_in_line"], entry["upgrade_available"], entry["newer_line"]) == ("", False, "")
+
+
+def test_apache_values_trimmed_and_stringified():
+    entry = apache_result("cassandra", " 5.0.8 ", None, APACHE_LINES)
+    assert (entry["pinned"], entry["installed"], entry["upgrade_available"]) == ("5.0.8", "", True)

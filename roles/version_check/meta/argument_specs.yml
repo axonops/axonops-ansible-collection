@@ -81,3 +81,70 @@ argument_specs:
     description:
       - Refreshes C(axonops_version_check_results) and prints one line for each unpinned package.
     options: *package_options
+  # Apache Cassandra and Kafka against the latest release of their line.
+  apache_report:
+    short_description: Report installed Apache Cassandra and Kafka versions against the latest releases
+    description:
+      - Prints one line per component installed on the host. It changes nothing and never fails.
+    options: &apache_options
+      apache_version_check_enabled:
+        type: bool
+        default: true
+        description: With V(false) no request is made and no hint is shown.
+      apache_version_check_url:
+        type: str
+        default: https://projects.apache.org/json/foundation/releases.json
+        description: The Apache release list, or an internal mirror that serves the same JSON object.
+      apache_version_check_host:
+        type: str
+        default: localhost
+        description: The host the request runs from.
+      apache_version_check_fail_on_outdated:
+        type: bool
+        default: false
+        description:
+          - With V(true) a pin behind the latest release of its line fails before any download or package change.
+          - It never fails when the release list could not be checked, or for a newer line alone.
+  fetch_apache:
+    short_description: Fetch the latest Apache releases once per run
+    description:
+      - Runs the request once per run for each URL and check host, and keeps the result in the facts of that host.
+    options: *apache_options
+  apache_installed:
+    short_description: Read the installed Apache Cassandra and Kafka versions
+    description:
+      - Sets the internal fact C(_version_check_apache_installed). It changes nothing.
+    options: *apache_options
+  apache:
+    short_description: Compare a pinned Apache Cassandra or Kafka version before an install
+    description:
+      - Sets C(apache_latest_releases) and C(apache_version_check_results), warns about a pin behind the latest
+        release of its line, shows a newer line and, with O(apache_version_check_fail_on_outdated), fails.
+    options:
+      apache_version_check_enabled:
+        type: bool
+        default: true
+        description: With V(false) no request is made and no hint is shown.
+      apache_version_check_url:
+        type: str
+        default: https://projects.apache.org/json/foundation/releases.json
+        description: The Apache release list, or an internal mirror that serves the same JSON object.
+      apache_version_check_host:
+        type: str
+        default: localhost
+        description: The host the request runs from.
+      apache_version_check_fail_on_outdated:
+        type: bool
+        default: false
+        description:
+          - With V(true) a pin behind the latest release of its line fails before any download or package change.
+          - It never fails when the release list could not be checked, or for a newer line alone.
+      version_check_component:
+        type: str
+        required: true
+        choices: [cassandra, kafka]
+        description: The component the calling role installs.
+      version_check_pinned:
+        type: raw
+        required: true
+        description: The pinned version, for example the value of C(cassandra_version).
