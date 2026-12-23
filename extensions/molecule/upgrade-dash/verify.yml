@@ -65,6 +65,24 @@
           messages:
             - "Refusing to downgrade axon-dash on {{ inventory_hostname }} from {{ installed }} to {{ older }}. Nothing was changed."
 
+    # Case "pin not in the repository": a version newer than any release.
+    - name: Run upgrade_dash with a version that does not exist
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          extra: {axon_dash_version: "99.0.0"}
+          messages:
+            - "axon-dash 99.0.0 was not found in the AxonOps repository on {{ inventory_hostname }}. Nothing was changed."
+
+    # Case "latest as a pin": an empty axon_dash_version means the newest version.
+    - name: Run upgrade_dash with axon_dash_version set to latest
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          extra: {axon_dash_version: latest}
+          messages:
+            - "axon_dash_version is latest on {{ inventory_hostname }}. Leave it empty to install the newest version. Nothing was changed."
+
     - name: Read the installed packages again
       ansible.builtin.package_facts:
 
