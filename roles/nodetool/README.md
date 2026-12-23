@@ -1,0 +1,74 @@
+# nodetool
+
+Installs a `nodetool` wrapper for Cassandra nodes with JMX authentication. The wrapper adds the JMX login from a password file, writes one syslog record for each call and then runs the real `nodetool`. Only members of the `nodetool` group can run the wrapper and read the password file. They do not need the `cassandra` group.
+
+Full documentation: [docs/roles/nodetool.md](../../docs/roles/nodetool.md).
+
+## Quick start
+
+```yaml
+- name: Cassandra with JMX authentication and the nodetool wrapper
+  hosts: cassandra
+  become: true
+  vars:
+    # vault_* variables come from an ansible-vault encrypted vars file.
+    cassandra_jmx_password: "{{ vault_cassandra_jmx_password }}"
+    # The alias of the cassandra role bypasses the login of the wrapper.
+    cassandra_bash_profile: false
+  roles:
+    - axonops.axonops.java
+    - axonops.axonops.cassandra
+    - role: axonops.axonops.nodetool
+      vars:
+        nodetool_users:
+          - dba1
+```
+
+After the next login, `dba1` runs `nodetool status` with no `-u` and no `-pw`.
+
+## Requirements
+
+- Cassandra installed in `nodetool_cassandra_home` (default `/opt/cassandra`), for example with the `cassandra` role
+- `logger` and syslog or the systemd journal for the records
+- Rocky Linux / RHEL 9 or 10, Ubuntu 22.04 / 24.04 / 26.04, Debian 12 / 13
+
+## Variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `nodetool_group` | `nodetool` | Group of the people and services that may run `nodetool`. Members can read the JMX password. |
+| `nodetool_system_users` | `[axonops, cassandra]` | Service users added to the group when they exist. Missing users are skipped and listed. |
+| `nodetool_users` | `[]` | People added to the group. Each user must exist, or the role fails. |
+| `nodetool_jmx_user` | `cassandra_jmx_user`, else `cassandra` | JMX user that the wrapper adds. |
+| `nodetool_jmx_password` | `cassandra_jmx_password`, else `""` | JMX password written to `nodetool_credentials_file`. When empty, the file is removed. |
+| `nodetool_jmx_port` | `cassandra_jmx_port`, else `7199` | JMX port. |
+| `nodetool_cassandra_home` | `/opt/cassandra` | Cassandra home with `bin/nodetool` and `conf/`. |
+| `nodetool_cassandra_log_dir` | `cassandra_log_dir`, else `/var/log/cassandra` | Folder of `system.log`, for `tailcass`. |
+| `nodetool_conf_dir` | `/etc/nodetool` | Configuration folder of the client, set as `CASSANDRA_CONF` by the wrapper. |
+| `nodetool_credentials_file` | `/etc/nodetool/jmx.credentials` | JMX user and password, passed with `-pwf`. Its folder must exist. |
+| `nodetool_wrapper_path` | `/usr/local/bin/nodetool` | Path of the wrapper. |
+| `nodetool_log_facility` | `authpriv` | Syslog facility of the records. |
+| `nodetool_log_tag` | `nodetool` | Syslog tag of the records. |
+| `nodetool_auditd_enabled` | `false` | Install `auditd` and a rule that records each run of the real `nodetool`. |
+| `nodetool_completion_enabled` | `true` | Install `bash-completion` and the `nodetool` completion. |
+| `nodetool_completion_keyspaces` | `false` | Complete keyspace and table names with `cqlsh`. |
+| `nodetool_tailcass_enabled` | `true` | Add the alias `tailcass` for `tail -100f` on `system.log`. |
+
+## Security
+
+Every member of `nodetool_group` can read the JMX password. Add only people who may run any `nodetool` command. Group membership takes effect at the next login.
+
+## Testing
+
+```sh
+cd roles/nodetool
+MOLECULE_DISTRO=rockylinux9 molecule test -s default   # also: alias-warning, rejected
+```
+
+## License
+
+Apache-2.0. `files/nodetool-completion` comes from the Apache Cassandra source tree (Apache-2.0) with the changes listed at its top.
+
+## Contact
+
+Maintained by [AxonOps](https://axonops.com). Support at [axonops.com/contact](https://axonops.com/contact).
