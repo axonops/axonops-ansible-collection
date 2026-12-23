@@ -50,8 +50,9 @@
           check: true
           ok: true
           message: "-> {{ versions.J2 }}"
-          # A dry run restarts nothing, so it reports no node that must restart.
-          absent: Cassandra must restart
+          # A dry run restarts nothing, so it reports no node that must restart. Task names
+          # also hold "Cassandra must restart", so look for the text of the two messages.
+          absent: ["Cassandra must restart on ", "Java agent on: "]
 
     - name: Check that the dry run restarted nothing
       ansible.builtin.assert:
