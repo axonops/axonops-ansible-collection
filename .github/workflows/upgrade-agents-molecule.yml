@@ -1,0 +1,75 @@
+---
+name: Upgrade Agents Playbook Molecule
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'playbooks/**'
+      - 'roles/agent/**'
+      - 'extensions/molecule/upgrade-agents/**'
+      - 'extensions/molecule/existing-cluster/prepare.yml'
+      - 'extensions/molecule/existing-cluster/settings.yml'
+      - 'extensions/molecule/existing-cluster/files/**'
+      - '.github/workflows/upgrade-agents-molecule.yml'
+  pull_request:
+    paths:
+      - 'playbooks/**'
+      - 'roles/agent/**'
+      - 'extensions/molecule/upgrade-agents/**'
+      - 'extensions/molecule/existing-cluster/prepare.yml'
+      - 'extensions/molecule/existing-cluster/settings.yml'
+      - 'extensions/molecule/existing-cluster/files/**'
+      - '.github/workflows/upgrade-agents-molecule.yml'
+
+jobs:
+  molecule:
+    name: Molecule upgrade agents (${{ matrix.distro }}, ${{ matrix.ansible }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Cassandra comes from the Apache packages or the tar file, not from this collection.
+        # debian13 and rockylinux10 are left out: their own repositories have no Java 11 or 17,
+        # which Cassandra 4.0 and 5.0 need.
+        distro:
+          - debian12      # Apache Debian package 5.0
+          - ubuntu2404    # Apache Debian package 5.0
+          - ubuntu2604    # Apache Debian package 5.0
+          - rockylinux9   # Apache RPM 5.0
+          - ubuntu2204    # tar file 4.0, own user, service name, folder and JMX password
+        ansible: ['ansible']
+        python: ['3.13']
+        include:
+          # An older ansible-core, which evaluates conditions and filters differently.
+          - distro: debian12
+            ansible: 'ansible-core>=2.17,<2.18'
+            python: '3.12'
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+        with:
+          path: ansible_collections/axonops/axonops
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install test dependencies.
+        run: |
+          pip3 install "${{ matrix.ansible }}" molecule molecule-plugins[docker] docker
+          ansible-galaxy collection install community.docker ansible.posix
+        working-directory: .
+
+      - name: Run Molecule test
+        run: molecule -v test -s upgrade-agents
+        working-directory: ansible_collections/axonops/axonops/extensions
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: upgrade-agents-${{ matrix.distro }}-${{ strategy.job-index }}
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}:~/.ansible/collections

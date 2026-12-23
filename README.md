@@ -92,6 +92,8 @@ The `upgrade_server` playbook then upgrades the AxonOps server (`axon-server`), 
 
 To connect a running Cassandra cluster that this collection did not install, see [Connecting an Existing Cassandra Cluster](docs/existing-clusters.md). The playbooks `inspect_cluster`, `connect_existing_cluster`, `rolling_restart` and `disconnect_existing_cluster` install the AxonOps agents and make only the changes that guide lists.
 
+To upgrade the AxonOps agents on Cassandra nodes one node at a time, use the playbook `upgrade_agents`. See [AxonOps agents](docs/upgrading.md#axonops-agents).
+
 ## Playbooks
 
 ### Installing the collection
