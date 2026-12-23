@@ -1,0 +1,37 @@
+---
+# Checks that Cassandra on this node can be restarted: cassandra-env.sh is where
+# axon_agent_cassandra_config_directory says, Cassandra runs, and it runs as the systemd
+# service that the restart uses. Reads the process into _cassandra. Changes nothing.
+# Needs _service, the name from cassandra_service, and _java_agents from vars/java_agents.yml.
+- name: Look for cassandra-env.sh
+  ansible.builtin.stat:
+    path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
+  register: _startup_file
+  when: axon_agent_cassandra_config_directory | default('', true) | length > 0
+
+- name: Check that cassandra-env.sh exists
+  ansible.builtin.assert:
+    that: _startup_file.stat.exists
+    fail_msg: >-
+      {{ axon_agent_cassandra_config_directory }}/cassandra-env.sh was not found on
+      {{ inventory_hostname }}, so nothing was restarted. Set
+      axon_agent_cassandra_config_directory to the folder that inspect_cluster prints.
+    quiet: true
+  when: _startup_file.stat is defined
+
+- name: Read the running Cassandra process
+  ansible.builtin.include_tasks: read_cassandra.yml
+
+# A restart through another service would leave the drained Cassandra running.
+- name: Check that the service runs this Cassandra
+  ansible.builtin.assert:
+    that:
+      - _cassandra.running
+      - _cassandra.service | default('') == _service
+    fail_msg: >-
+      {{ ('No running Cassandra was found on ' ~ inventory_hostname ~ ', so nothing was restarted.')
+         if not _cassandra.running else
+         ('Cassandra on ' ~ inventory_hostname ~ ' (process ' ~ _cassandra.pid ~ ') runs as the systemd service "'
+          ~ _cassandra.service | default('') ~ '", but cassandra_service is "' ~ _service
+          ~ '", so nothing was restarted. Set cassandra_service to the name that inspect_cluster prints.') }}
+    quiet: true

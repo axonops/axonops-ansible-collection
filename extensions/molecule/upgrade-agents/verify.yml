@@ -1,0 +1,51 @@
+---
+# After the Go agent and the two Java agent upgrades: the newest versions run and the node is up.
+- name: Inspect the cluster
+  ansible.builtin.import_playbook: ../../../playbooks/inspect_cluster.yml
+
+- name: Check the agents and the cluster after the upgrades
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  vars:
+    versions: "{{ versions_file.content | b64decode | from_json }}"
+  tasks:
+    - name: Set the inventory values
+      ansible.builtin.include_tasks: ../existing-cluster/settings.yml
+
+    - name: Read the versions that prepare picked
+      ansible.builtin.slurp:
+        src: /root/upgrade-versions.json
+      register: versions_file
+
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Check that both agents are at the newest version
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages['axon-agent'][0].version is match((versions.G2 | regex_escape) ~ '(-|$)')
+          - ansible_facts.packages[axon_java_agent][0].version is match((versions.J3 | regex_escape) ~ '(-|$)')
+        fail_msg: >-
+          axon-agent is {{ ansible_facts.packages['axon-agent'] | map(attribute='version') | join(', ') }} (wanted {{ versions.G2 }}),
+          {{ axon_java_agent }} is {{ ansible_facts.packages[axon_java_agent] | default([]) | map(attribute='version') | join(', ') }}
+          (wanted {{ versions.J3 }}).
+
+    - name: Check that axon-agent runs
+      ansible.builtin.command:
+        argv: [systemctl, is-active, axon-agent]
+      changed_when: false
+
+    - name: Read the state of the nodes
+      ansible.builtin.command:
+        argv: "{{ [cassandra_nodetool] + (['-u', cassandra_jmx_user, '-pw', cassandra_jmx_password] if cassandra_jmx_password | length > 0 else []) + ['status'] }}"
+      register: ring
+      changed_when: false
+      no_log: "{{ cassandra_jmx_password | length > 0 }}"
+
+    - name: Check that the one node is up and normal
+      ansible.builtin.assert:
+        that:
+          - ring.stdout_lines | select('match', '[UD?][NLJM?] ') | list | length == 1
+          - ring.stdout_lines | select('match', 'UN ') | list | length == 1
+        fail_msg: "{{ ring.stdout }}"
