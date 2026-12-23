@@ -41,6 +41,23 @@
   when: axon_server_saml_enabled | bool
   tags: always
 
+# Before the repository tasks, which install packages.
+- name: Check the AxonOps server version against the latest release
+  ansible.builtin.include_role:
+    name: axonops.axonops.version_check
+    tasks_from: axonops
+    apply:
+      tags: [always]
+  vars:
+    version_check_packages:
+      - package: axon-server
+        pinned: "{{ '' if axon_server_version == 'latest' else axon_server_version }}"
+        variable: axon_server_version
+  when: axon_server_state == 'present'
+  tags:
+    - version_check
+    - axon_server_install
+
 - name: Include OS speficig config
   ansible.builtin.include_tasks: "repo/{{ ansible_os_family }}.yml"
   tags:

@@ -1,0 +1,16 @@
+---
+- name: Start a stub version service in the instance
+  hosts: all
+  gather_facts: false
+  tasks:
+    # 38183 is left closed: it stands for a stopped service.
+    - name: Start the stub version service
+      ansible.builtin.include_tasks: ../../../version_check/molecule/shared/tasks/start_stub.yml
+      vars:
+        version_stub_ports: [38181, 38182, 38184, 38185, 38186, 38187, 38188]
+        version_stub_body:
+          axon-agent: "2.0.36"
+          axon-dash: "2.1.0"
+          axon-server: "2.1.0"
+          cassandra-agent: "1.1.2"
+          kafka-agent: "1.1.0"

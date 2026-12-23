@@ -1,0 +1,33 @@
+---
+- name: Start a stub version service on the control node
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _dir: "{{ lookup('ansible.builtin.env', 'VERSION_STUB_DIR') }}"
+  tasks:
+    - name: Check that the stub folder is set
+      ansible.builtin.assert:
+        that: _dir | length > 0
+        fail_msg: VERSION_STUB_DIR is empty. Run this scenario through molecule, which sets it.
+        quiet: true
+
+    - name: Stop a stub left from an earlier run
+      ansible.builtin.include_tasks: ../shared/tasks/stop_stub.yml
+      vars:
+        version_stub_pidfile: "{{ _dir }}/version-stub.pid"
+        version_stub_log: "{{ _dir }}/version-stub.log"
+
+    # 38083 is left closed: it stands for a stopped service. 38082 waits 10 seconds.
+    - name: Start the stub version service
+      ansible.builtin.shell: >-
+        nohup {{ ansible_playbook_python | quote }} {{ (playbook_dir ~ '/../shared/version_stub.py') | quote }}
+        {{ (_dir ~ '/version-stub.log') | quote }} {{ (_dir ~ '/version-stub.pid') | quote }}
+        '{"axon-agent":"2.0.36","axon-dash":"2.1.0","axon-server":"2.1.0","cassandra-agent":"1.1.2","kafka-agent":"1.1.0"}'
+        38081 38082:slow 38084 > {{ (_dir ~ '/version-stub.out') | quote }} 2>&1 &
+      changed_when: true
+
+    - name: Wait for the stub version service
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 38084
+        timeout: 30

@@ -7,10 +7,18 @@ on:
       - main
     paths:
       - 'roles/dash/**'
+      - 'plugins/modules/latest_versions.py'
+      - 'plugins/module_utils/versions.py'
+      - 'plugins/filter/versions.py'
+      - 'roles/version_check/**'
       - '.github/workflows/dash-molecule.yml'
   pull_request:
     paths:
       - 'roles/dash/**'
+      - 'plugins/modules/latest_versions.py'
+      - 'plugins/module_utils/versions.py'
+      - 'plugins/filter/versions.py'
+      - 'roles/version_check/**'
       - '.github/workflows/dash-molecule.yml'
 
 defaults:
@@ -47,6 +55,9 @@ jobs:
 
       - name: Install test dependencies.
         run: pip3 install ansible molecule molecule-plugins[docker] docker
+
+      - name: Install collection locally.
+        run: ansible-galaxy collection install $GITHUB_WORKSPACE --force
 
       - name: Run Molecule destroy (ignore failures)
         run: molecule -v destroy -s ${{ matrix.scenario }}

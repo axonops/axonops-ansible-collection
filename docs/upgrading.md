@@ -568,6 +568,42 @@ node down, and a Java agent upgrade without and with the Cassandra restart on a 
 other than 9042. Unit tests in `tests/unit/playbooks/` check how the targets are worked out and
 how the port and `cassandra.yaml` are read from the Cassandra command line.
 
+## AxonOps components
+
+### What the roles report
+
+The `agent`, `server` and `dash` roles compare each AxonOps package with the latest release before they install it. The latest releases come from the public AxonOps version service. The Kafka role installs the agent through the `agent` role, so it reports the same way.
+
+- A pinned version (`axon_server_version` when it is not `latest`, `axon_dash_version`, `axon_agent_version` or `axon_java_agent_version` when they are not empty) older than the latest release prints:
+
+  ```text
+  WARNING: axon-agent 2.0.30 is pinned (axon_agent_version), but the latest release is 2.0.36.
+  ```
+
+- A version that is not pinned gives no warning. After the install the role prints `axon-agent 2.0.36 installed (latest release: 2.0.36).`
+- `axonops_version_check_fail_on_outdated: true` turns the warning into a failure before the role changes any package. The message ends with `Set axonops_version_check_fail_on_outdated: false to allow it.`
+- `axon_server_version` defaults to the pinned `2.1.0`, so the server role warns once a newer server release exists.
+- The results are in the `axonops_version_check_results` fact of each host, for later tasks to read.
+
+### Report before an upgrade
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_versions
+```
+
+It prints one line per AxonOps package installed on each host, for example `axon-agent 2.0.30, latest 2.0.36: upgrade available`, and changes nothing. `axonops_version_check_hosts` limits the hosts (default `all`).
+
+### Things to know
+
+- The request runs from the control node by default (`axonops_version_check_host`). The request itself gives up after 5 seconds. A slow or failed request prints `Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.` once, and the play goes on without hints. It never fails then, also with `axonops_version_check_fail_on_outdated: true`.
+- At most one request is made per run, also with `serial: 1`.
+- Only the leading `x.y.z` is compared, part by part as numbers. Development builds, `0.0.0` and `1.0.0`, never get a hint. `1.0.0` is also a real past release of some Java agents, and those get no hint at `1.0.0` either.
+- DSE Java agents, Java agents whose releases stopped at 1.0.x (`axon-cassandra3.0-agent`, `axon-cassandra2.2-agent`, `axon-kafka2-agent`), `axon-reporting` and `cqlai` get no hints.
+- The service lists only the latest release of each component. Check the AxonOps release notes before a major upgrade.
+- `axonops_version_check_enabled: false` turns the check off. `axonops_version_check_url` points it at an internal mirror. See [version_check](roles/version_check.md).
+- The `agent`, `server` and `dash` roles include `axonops.axonops.version_check`, and use the module and filters of the collection. Install the collection (`ansible-galaxy collection install axonops.axonops`). A copy of the role folders on `roles_path` alone does not work any more.
+- In the `kafka` role, Java and Kafka are installed before the agent role runs. With `axonops_version_check_fail_on_outdated: true` an old agent pin fails after those changes.
+
 ## Recovery after a failed upgrade
 
 | Situation | What to do |

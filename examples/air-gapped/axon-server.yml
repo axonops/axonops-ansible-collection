@@ -54,6 +54,15 @@
     # The agent queries pool.ntp.org by default.
     # axon_agent_ntp_server: ntp.example.internal
 
+    # --- Latest version check ---
+    # The agent, server and dash roles look up the latest AxonOps releases
+    # from the control node. Without internet access that request gives up
+    # after at most 5 seconds and the play prints that it could not check.
+    # It is turned off here. To use an internal mirror of the version service
+    # instead, set axonops_version_check_enabled to true and set the URL.
+    axonops_version_check_enabled: false
+    # axonops_version_check_url: https://mirror.example.internal/axonops/versions.json
+
     # --- Cassandra ---
     cassandra_cluster_name: axonops
     cassandra_dc: default

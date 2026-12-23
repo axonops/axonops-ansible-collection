@@ -1,0 +1,18 @@
+---
+- name: Stop the stub version service
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _dir: "{{ lookup('ansible.builtin.env', 'VERSION_STUB_DIR') }}"
+  tasks:
+    - name: Check that the stub folder is set
+      ansible.builtin.assert:
+        that: _dir | length > 0
+        fail_msg: VERSION_STUB_DIR is empty. Run this scenario through molecule, which sets it.
+        quiet: true
+
+    - name: Stop the stub version service
+      ansible.builtin.include_tasks: ../shared/tasks/stop_stub.yml
+      vars:
+        version_stub_pidfile: "{{ _dir }}/version-stub.pid"
+        version_stub_log: "{{ _dir }}/version-stub.log"
