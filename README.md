@@ -86,6 +86,8 @@ For a complete guide including deployment patterns and quick references, see the
 
 To change the version of an existing Cassandra, OpenSearch or Kafka cluster without an outage, see [Upgrading Existing Deployments](docs/upgrading.md).
 
+The `upgrade_dash` playbook upgrades the AxonOps dashboard (`axon-dash` and `axon-reporting`), as described in [Upgrading Existing Deployments](docs/upgrading.md#axonops-dashboard).
+
 To connect a running Cassandra cluster that this collection did not install, see [Connecting an Existing Cassandra Cluster](docs/existing-clusters.md). The playbooks `inspect_cluster`, `connect_existing_cluster`, `rolling_restart` and `disconnect_existing_cluster` install the AxonOps agents and make only the changes that guide lists.
 
 To upgrade the AxonOps agents on Cassandra nodes one node at a time, use the playbook `upgrade_agents`. See [AxonOps agents](docs/upgrading.md#axonops-agents).

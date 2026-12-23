@@ -1,6 +1,6 @@
 # Upgrading Existing Deployments
 
-How to change the version of Cassandra, OpenSearch or Kafka on a running cluster without an outage, and how to upgrade the AxonOps agents on Cassandra nodes.
+How to change the version of Cassandra, OpenSearch or Kafka on a running cluster without an outage, and how to upgrade the AxonOps dashboard and agents.
 
 The roles install the new version and restart the service. They do not coordinate between nodes, so a cluster upgrade is a rolling upgrade driven by your playbook: one node at a time, with a health check before moving on.
 
@@ -216,6 +216,83 @@ The tar install extracts the new `kafka_version` to its own directory and update
 - Upgrade one broker at a time and wait until there are no under-replicated partitions before moving on.
 - For KRaft clusters, upgrade the controllers first, then the brokers, and finalise the metadata version at the end with `kafka-features.sh`.
 - Follow the upgrade notes in the Apache Kafka documentation for the target version.
+
+## AxonOps dashboard
+
+The `axonops.axonops.upgrade_dash` playbook upgrades `axon-dash` and its reporting service
+`axon-reporting`, one host at a time:
+
+```bash
+ansible-playbook axonops.axonops.upgrade_dash -i inventory
+```
+
+### Order
+
+Upgrade the dashboard first, then the AxonOps server, then the agents. `axon-server` 2.1.0 or
+later needs `axon-dash` 2.1.0 or later. The `server` role stops with `requires axon-dash 2.1.0
+or later` when it would install such an `axon-server` next to an older `axon-dash`.
+
+### Variables
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `axon_dash_hosts` | string | `axonops_server` | Inventory group or host pattern to upgrade |
+| `upgrade_wait_timeout` | integer | `300` | Seconds to wait for `axon-dash` to listen again on each host |
+| `axon_dash_version` | string | `""` | Version of `axon-dash` to install. Empty installs the newest version in the repository. `latest` is refused; leave it empty instead |
+| `axon_reporting_version` | string | `""` | Version of `axon-reporting` to install. Empty installs the newest version in the repository. `latest` is refused; leave it empty instead |
+| `axon_dash_reporting_enabled` | boolean | `true` | Upgrade and check `axon-reporting` as well |
+| `axon_reporting_start_at_boot` | boolean | `true` | Enable `axon-reporting` at boot when the playbook starts it |
+| `axon_dash_listen_address` | string | `127.0.0.1` | Address the port check connects to. `0.0.0.0` is checked on `127.0.0.1` |
+| `axon_dash_listen_port` | integer | `3000` | Port the port check connects to |
+
+The playbook runs the `dash` role, so every other `axon_dash_*` setting applies as in the
+install. Run it with the same inventory as the install. Settings that are missing fall back to
+the role defaults and change `/etc/axonops/axon-dash.yml`. Running it first with `--check
+--diff` shows what the role would change.
+
+### What the playbook does
+
+On each host, before any change:
+
+1. Reads the installed `axon-dash` version, and the `axon-reporting` version when
+   `axon_dash_reporting_enabled` is `true`. The package revision (`-1`) is ignored when
+   versions are compared.
+2. Stops when `axon-dash` is not installed:
+   `axon-dash is not installed on <host>, so there is nothing to upgrade. Nothing was changed. Install it with the dash role first.`
+3. Stops when `axon_dash_version` is `latest`:
+   `axon_dash_version is latest on <host>. Leave it empty to install the newest version. Nothing was changed.`
+   The same check applies to `axon_reporting_version`.
+4. Stops when `axon_dash_version` is lower than the installed version:
+   `Refusing to downgrade axon-dash on <host> from <installed> to <target>. Nothing was changed.`
+   The same check applies to `axon_reporting_version` and an installed `axon-reporting`.
+5. Refreshes the package lists (`apt` on Debian and Ubuntu, `dnf` on Rocky Linux and RHEL), so
+   that an empty version installs the newest release. A set version must then be in the
+   AxonOps repository, otherwise the run stops with
+   `<package> <version> was not found in the AxonOps repository on <host>. Nothing was changed.`
+   A version matches a repository version with or without the package revision, so `2.1.0`
+   matches `2.1.0-1`. With `has_internet_access: false` both steps are skipped.
+6. Prints `axon-dash <installed> -> <target>`, where the target is `axon_dash_version` or
+   `latest`, and the same for `axon-reporting`.
+
+Then it runs the `dash` role with `axon_dash_state: latest` when `axon_dash_version` is empty
+and `present` when it is set, and the same for `axon_reporting_state` and
+`axon_reporting_version`. The role restarts the services whose package or settings changed.
+
+After the role, unless the run is in check mode:
+
+1. When reporting is enabled, starts `axon-reporting`, and enables it at boot when
+   `axon_reporting_start_at_boot` is `true`. The `dash` role does not start it when it
+   installs the newest version.
+2. `systemctl is-active` must print `active` for `axon-dash`, and for `axon-reporting` when
+   reporting is enabled. The playbook waits up to 30 seconds for this.
+3. `axon-dash` must accept connections on `axon_dash_listen_port` within
+   `upgrade_wait_timeout` seconds. Otherwise the run stops with
+   `axon-dash on <host> did not listen on port <port> within <timeout> seconds.`
+   `axon-server` must be running and reachable during the upgrade.
+4. Prints `axon-dash <before> -> <after>`, and the same for `axon-reporting`.
+
+With `any_errors_fatal: true`, a failure on one host stops the run before the next host. A
+second run with the same versions changes nothing.
 
 ## AxonOps agents
 
