@@ -607,6 +607,20 @@
     # Later tasks of the role can install gcc again: on Debian and Ubuntu the
     # cqlsh venv installs python3-pip, which recommends build-essential. So the
     # build packages are checked on a rebuild of jemalloc alone.
+    # The autoremove below must take only what gcc needed. Images such as
+    # Ubuntu 22.04 hold packages that are unneeded already, python3-apt among
+    # them, and package_facts needs python3-apt.
+    - name: GIVEN — the packages that are unneeded already, and python3-apt, are kept (Debian)
+      when: ansible_os_family == 'Debian'
+      ansible.builtin.shell: |
+        set -o pipefail
+        keep=$(apt-get -s autoremove | awk '/^Remv / {print $2}')
+        apt-mark manual python3-apt $keep
+      args:
+        executable: /bin/bash
+      register: verify_keep_marked
+      changed_when: "'set to manually installed' in verify_keep_marked.stdout"
+
     - name: GIVEN — gcc and the packages only it needed are removed (Debian)
       when: ansible_os_family == 'Debian'
       ansible.builtin.apt:
