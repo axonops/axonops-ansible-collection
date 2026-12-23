@@ -262,6 +262,12 @@
   vars:
     verify_decoy: /usr/lib/aaa-jemalloc-decoy/libjemalloc.so
   tasks:
+    - name: GIVEN — the folder of the decoy library
+      ansible.builtin.file:
+        path: "{{ verify_decoy | dirname }}"
+        state: directory
+        mode: "0755"
+
     - name: GIVEN — a decoy jemalloc library that sorts first
       ansible.builtin.copy:
         dest: "{{ verify_decoy }}"
