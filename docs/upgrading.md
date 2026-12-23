@@ -339,10 +339,11 @@ Run the playbook with `--check` first:
 ansible-playbook axonops.axonops.upgrade_server -i inventory -e axon_server_version=2.1.0 --check
 ```
 
-The `Configure axon-server` task must report `ok`, not `changed`. A change there means that the
-inventory or the vault differs from the install. Fix that before the real run. The package task
-reports `changed` when a newer version is due. In check mode the playbook changes nothing and
-skips the checks after the upgrade.
+A dry run prints the planned versions and stops at the same checks as a real run. It changes
+nothing and skips the checks after the upgrade. The package task reports `changed` when a newer
+version is due. The `Configure axon-server` task reports `changed` when the file would get other
+content, or another owner, group or mode. When it does, compare the inventory and the vault with
+the ones from the install before the real run.
 
 ### What the playbook does
 
