@@ -14,7 +14,7 @@ All AxonOps packages and third-party downloads are gathered into a **bundle** on
 |-----------|-------------------------|------------|
 | AxonOps Server | 2.1.0 | bundle (local yum or apt repository) |
 | AxonOps Dashboard + reporting | 2.1.0 / 1.0.6 | bundle |
-| AxonOps Agent + Cassandra 5.0 Java agent | 2.0.36 / 1.1.2 | bundle |
+| AxonOps Agent + Cassandra 5.0 Java agent | 2.0.36 / 1.1.3 | bundle |
 | cqlai | 0.4.4 | bundle |
 | Apache Cassandra (metrics store) | 5.0.9 | bundle (tarball) |
 | OpenSearch (search backend) | 3.8.0 | bundle (tarball) |
@@ -312,7 +312,7 @@ These variables are specific to this example. The usual role variables, such as 
 | `axon_server_version` | string | `2.1.0` | `2.1.0` |
 | `axon_agent_version` | string | `2.0.36` | `2.0.36` |
 | `axon_java_agent` | string | `axon-cassandra5.0-agent-jdk17` | `axon-cassandra5.0-agent-jdk17` |
-| `axon_java_agent_version` | string | `1.1.2` | `1.1.2` |
+| `axon_java_agent_version` | string | `1.1.3` | `1.1.3` |
 | `offline_dash_version` | string | `2.1.0` | `2.1.0` |
 | `axon_reporting_version` | string | `1.0.6` | `1.0.6` |
 | `cassandra_version` | string | `5.0.9` | `5.0.9` |

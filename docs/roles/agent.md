@@ -136,8 +136,8 @@ None
     axon_agent_server_host: "{{ groups['axon-server'] | first }}"
     axon_agent_customer_name: mycompany
     axon_java_agent: "axon-cassandra5.0-agent-jdk17"
-    axon_agent_version: "2.0.21"
-    axon_java_agent_version: "1.0.10"
+    axon_agent_version: "2.0.36"
+    axon_java_agent_version: "1.1.3"
 
   roles:
     - role: axonops.axonops.agent
