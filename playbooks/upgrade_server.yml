@@ -7,7 +7,8 @@
 #
 # WARNING: use the same inventory and vault as the install. The server role runs again and
 # writes /etc/axonops/axon-server.yml from them, so a setting that is missing falls back to the
-# role default. Run with --check first: the "Configure axon-server" task must report no change.
+# role default. Run with --check first. When the "Configure axon-server" task reports a change,
+# compare the inventory and the vault with the ones from the install.
 #
 # axon_server_version is required: a version in the AxonOps repository, or latest for the
 # newest one. Set latest in the inventory, not with -e. Upgrade axon-dash first, with
