@@ -6,6 +6,21 @@
     # axon-reporting (Reports v2) is not yet published to the public repos, so the
     # package install would fail in CI. Re-enable once the package ships.
     axon_dash_reporting_enabled: false
+    # The latest version check against a stub in the instance.
+    axonops_version_check_enabled: true
+    axonops_version_check_host: "{{ inventory_hostname }}"
+    axonops_version_check_url: http://127.0.0.1:38381/api/public/versions
+  # prepare.yml starts the stub, so a second converge (idempotence) changes nothing.
 
   roles:
     - role: dash
+
+  post_tasks:
+    - name: Assert the unpinned axon-dash is only reported
+      ansible.builtin.assert:
+        that:
+          - axonops_latest_versions.checked
+          - axonops_version_check_results['axon-dash'].pinned == ''
+          - axonops_version_check_results['axon-dash'].installed | length > 0
+          - axonops_version_check_results['axon-dash'].latest == '2.1.0'
+          - axonops_version_check_results['axon-dash'].status != 'unknown'

@@ -1,0 +1,44 @@
+---
+# The latest version check against a stub version service that runs in the
+# instance. The fetch runs from the instance (axonops_version_check_host), so
+# no test calls the real service. Each case uses its own port, because the
+# result is kept per URL for the whole run.
+dependency:
+  name: galaxy
+  options:
+    ignore-errors: true
+driver:
+  name: docker
+platforms:
+  - name: ${MOLECULE_INSTANCE_NAME:-"agent-version-check"}
+    image: "geerlingguy/docker-${MOLECULE_DISTRO:-rockylinux9}-ansible:latest"
+    command: ${MOLECULE_DOCKER_COMMAND:-""}
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+provisioner:
+  name: ansible
+  env:
+    # verify.yml reads the messages of the converge run from this log.
+    ANSIBLE_LOG_PATH: ${MOLECULE_EPHEMERAL_DIRECTORY}/ansible.log
+  inventory:
+    group_vars:
+      all:
+        axonops_version_check_host: "{{ inventory_hostname }}"
+        version_stub_log: /tmp/version-stub.log
+  playbooks:
+    prepare: prepare.yml
+    converge: converge.yml
+    verify: verify.yml
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - destroy

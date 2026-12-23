@@ -1,0 +1,12 @@
+---
+# The variables keep the names other roles and playbooks read, so they do not
+# carry the role name.
+
+# false: no request is made and no hint is shown.
+axonops_version_check_enabled: true  # noqa: var-naming[no-role-prefix] shared by the agent, server and dash roles
+# The public AxonOps version service, or an internal mirror that serves the same JSON object.
+axonops_version_check_url: https://version.axonops.cloud/api/public/versions  # noqa: var-naming[no-role-prefix] shared name
+# The host the request runs from. It needs Python and access to the URL.
+axonops_version_check_host: localhost  # noqa: var-naming[no-role-prefix] shared name
+# true: a pinned version older than the latest release fails before any package changes.
+axonops_version_check_fail_on_outdated: false  # noqa: var-naming[no-role-prefix] shared name

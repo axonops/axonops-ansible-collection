@@ -154,6 +154,37 @@ where to reach the reporting service (`axon-reporting`, installed by the `dash` 
 | `axonops_debian_repository_key_url` | `https://packages.axonops.com/apt/repo-signing-key.gpg` | URL of the Debian repository signing key. Hosts that already have the key keep it: if the mirror signs with another key, delete `/tmp/axonops-repo-signing-key.gpg` and `/usr/share/keyrings/axonops-archive-keyring.gpg` on them |
 | `axonops_redhat_repository` | `https://packages.axonops.com/yum` | RedHat repository URL |
 
+## Latest version check
+
+Before the package install, the role compares `axon-server` with the latest release from the public AxonOps version service, through the [version_check](version_check.md) role. The request runs from the control node by default, at most once per run. The request itself gives up after 5 seconds, and the check never stops the install on its own.
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object |
+| `axonops_version_check_host` | str | `localhost` | The host the request runs from. A managed host needs Python 3.6 or later |
+| `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before any package changes |
+
+`axon_server_version` is a pin unless it is `latest`. A pinned version older than the latest release prints:
+
+```text
+WARNING: axon-server 2.1.0 is pinned (axon_server_version), but the latest release is 2.1.1.
+```
+
+With `axonops_version_check_fail_on_outdated: true` the play fails with the same line, followed by `Set axonops_version_check_fail_on_outdated: false to allow it.` It never fails when the service could not be checked.
+
+A version that is not pinned gives no warning. After the install the role prints:
+
+```text
+axon-server 2.1.1 installed (latest release: 2.1.1).
+```
+
+When the service cannot be checked, the play prints `Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.` once and goes on.
+
+`axon_server_version` defaults to the pinned `2.1.0`. Once a newer server release exists, the role prints the warning on every run until `axon_server_version` is raised or set to `latest`.
+
+To turn the check off, set `axonops_version_check_enabled: false`, or skip it for one run with `--skip-tags version_check`. The results are kept in the `axonops_version_check_results` fact. `ansible-playbook axonops.axonops.check_versions` reports the installed versions and installs nothing.
+
 ## Dependencies
 
 - A search backend — one of:
@@ -477,6 +508,7 @@ The role automatically detects the server version and applies the appropriate co
 | `axon_server_repo` | Package repository setup |
 | `axon_server_install` | Package installation |
 | `axon_server_configure` | `axon-server.yml` configuration |
+| `version_check` | Latest version check (also runs with `axon_server_install`) |
 
 The role has no `server` tag. Use `tags: server` on the role entry in your play to select it as a whole.
 

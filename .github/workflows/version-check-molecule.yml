@@ -1,0 +1,69 @@
+---
+name: Version Check Molecule
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'roles/version_check/**'
+      - 'plugins/modules/latest_versions.py'
+      - 'plugins/module_utils/versions.py'
+      - 'plugins/filter/versions.py'
+      - 'playbooks/check_versions.yml'
+      - '.github/workflows/version-check-molecule.yml'
+  pull_request:
+    paths:
+      - 'roles/version_check/**'
+      - 'plugins/modules/latest_versions.py'
+      - 'plugins/module_utils/versions.py'
+      - 'plugins/filter/versions.py'
+      - 'playbooks/check_versions.yml'
+      - '.github/workflows/version-check-molecule.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: roles/version_check
+
+jobs:
+  molecule:
+    name: Molecule Version Check (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro:
+          - rockylinux9
+          - rockylinux10
+          - ubuntu2204
+          - ubuntu2404
+          - ubuntu2604
+          - debian12
+          - debian13
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install test dependencies.
+        run: pip3 install ansible molecule molecule-plugins[docker] docker
+
+      - name: Install collection locally.
+        run: ansible-galaxy collection install $GITHUB_WORKSPACE --force
+
+      - name: Run Molecule test
+        run: molecule -v test
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: version-check-${{ matrix.distro }}

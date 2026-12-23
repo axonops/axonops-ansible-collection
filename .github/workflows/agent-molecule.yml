@@ -7,10 +7,20 @@ on:
       - main
     paths:
       - 'roles/agent/**'
+      - 'plugins/modules/latest_versions.py'
+      - 'plugins/module_utils/versions.py'
+      - 'plugins/filter/versions.py'
+      - 'roles/version_check/**'
+      - 'playbooks/check_versions.yml'
       - '.github/workflows/agent-molecule.yml'
   pull_request:
     paths:
       - 'roles/agent/**'
+      - 'plugins/modules/latest_versions.py'
+      - 'plugins/module_utils/versions.py'
+      - 'plugins/filter/versions.py'
+      - 'roles/version_check/**'
+      - 'playbooks/check_versions.yml'
       - '.github/workflows/agent-molecule.yml'
 
 defaults:
@@ -19,9 +29,10 @@ defaults:
 
 jobs:
   molecule:
-    name: Molecule AxonOps Agent
+    name: Molecule AxonOps Agent (${{ matrix.scenario }} / ${{ matrix.distro }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         distro:
           - rockylinux9
@@ -31,6 +42,9 @@ jobs:
           - ubuntu2604
           - debian12
           - debian13
+        scenario:
+          - default
+          - version_check
 
     steps:
       - name: Check out the codebase.
@@ -44,21 +58,34 @@ jobs:
       - name: Install test dependencies.
         run: pip3 install ansible molecule molecule-plugins[docker] docker
 
+      - name: Install collection locally.
+        run: ansible-galaxy collection install $GITHUB_WORKSPACE --force
+
       - name: Run Molecule destroy (ignore failures)
-        run: molecule -v destroy
+        run: molecule -v destroy -s ${{ matrix.scenario }}
         continue-on-error: true
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
-          MOLECULE_INSTANCE_NAME: agent-${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: agent-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule converge
-        run: molecule -v converge
+        run: molecule -v converge -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
-          MOLECULE_INSTANCE_NAME: agent-${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: agent-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule verify
+        if: matrix.scenario == 'version_check'
+        run: molecule -v verify -s ${{ matrix.scenario }}
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: agent-${{ matrix.scenario }}-${{ matrix.distro }}
