@@ -1,6 +1,6 @@
 # Upgrading Existing Deployments
 
-How to change the version of Cassandra, OpenSearch or Kafka on a running cluster without an outage, and how to upgrade the AxonOps dashboard.
+How to change the version of Cassandra, OpenSearch or Kafka on a running cluster without an outage, and how to upgrade the AxonOps dashboard and server.
 
 The roles install the new version and restart the service. They do not coordinate between nodes, so a cluster upgrade is a rolling upgrade driven by your playbook: one node at a time, with a health check before moving on.
 
@@ -294,6 +294,99 @@ After the role, unless the run is in check mode:
 With `any_errors_fatal: true`, a failure on one host stops the run before the next host. A
 second run with the same versions changes nothing.
 
+## AxonOps server
+
+The `axonops.axonops.upgrade_server` playbook upgrades `axon-server`, one host at a time:
+
+```bash
+ansible-playbook axonops.axonops.upgrade_server -i inventory -e axon_server_version=2.1.0
+```
+
+`axon_server_version` is required. Set it to a version in the AxonOps repository, or to
+`latest` for the newest version there. Set `latest` in the inventory, for example in
+`group_vars/axonops_server.yml`, and not with `-e` (see step 6 below).
+
+### Order
+
+Upgrade the dashboard with `upgrade_dash` first, then the server. `axon-server` 2.1.0 or later
+needs `axon-dash` 2.1.0 or later on the same host. The `server` role checks this before it
+installs anything, and stops with `axon-server <version> requires axon-dash 2.1.0 or later
+(found <version>)`. The check uses `axon_dash_version` when the inventory sets it, and the
+installed `axon-dash` otherwise. After `upgrade_dash`, set `axon_dash_version` in the inventory
+to the new version, or remove it.
+
+### Variables
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `axon_server_version` | string | none (required) | Version of `axon-server` to install, or `latest` for the newest version in the repository |
+| `axon_server_hosts` | string | `axonops_server` | Inventory group or host pattern to upgrade |
+| `upgrade_wait_timeout` | integer | `300` | Seconds to wait for each `axon-server` port to listen again on each host |
+| `axon_server_api_listen_address` | string | not set | Address the API port check connects to. Not set or `0.0.0.0` is checked on `127.0.0.1` |
+| `axon_server_listen_address` | string | `0.0.0.0` | Address the agent port check connects to. `0.0.0.0` is checked on `127.0.0.1` |
+| `axon_server_listen_port` | integer | `8080` | API port that the check connects to |
+| `axon_server_agents_port` | integer | `1888` | Agent port that the check connects to |
+
+### Inventory and vault
+
+The playbook runs the `server` role, which writes `/etc/axonops/axon-server.yml` again from
+every `axon_server_*` setting. Run it with the same inventory and vault as the install.
+Settings that are missing fall back to the role defaults and change `axon-server.yml`.
+
+Run the playbook with `--check` first:
+
+```bash
+ansible-playbook axonops.axonops.upgrade_server -i inventory -e axon_server_version=2.1.0 --check
+```
+
+The `Configure axon-server` task must report `ok`, not `changed`. A change there means that the
+inventory or the vault differs from the install. Fix that before the real run. The package task
+reports `changed` when a newer version is due. In check mode the playbook changes nothing and
+skips the checks after the upgrade.
+
+### What the playbook does
+
+On each host, before any change:
+
+1. Stops when `axon_server_version` is not set or empty:
+   `Set axon_server_version to the version to install, or to latest. Nothing was changed.`
+2. Reads the installed version, and stops when `axon-server` is not installed:
+   `axon-server is not installed on <host>, so there is nothing to upgrade. Nothing was changed. Install it with the server role first.`
+3. Refreshes the package lists and reads the versions in the AxonOps repository (`apt-cache` on
+   Debian and Ubuntu, `dnf repoquery` on Rocky Linux and RHEL). A set version must be there,
+   otherwise the run stops with
+   `axon-server <version> was not found in the AxonOps repository on <host>. Nothing was changed.`
+   A version matches a repository version with or without the package revision, so `2.1.0`
+   matches `2.1.0-1`.
+4. Works out the target: the set version, or for `latest` the newest version in the
+   repository. When the repository has nothing newer than the installed version, the target is
+   the installed version and nothing changes. Versions are compared without the package
+   revision (`-1`), so a new revision of the installed version is not an upgrade.
+5. Stops when the target is lower than the installed version:
+   `Refusing to downgrade axon-server on <host> from <installed> to <target>. Nothing was changed.`
+6. Stops when `latest` comes from `-e`:
+   `axon_server_version=latest cannot be passed with -e, ...`. A value from `-e` takes the
+   place of the version that the playbook gives the role, so the role would keep the installed
+   version. A version number with `-e` works.
+7. Prints `axon-server <installed> -> <target>`.
+
+Then it runs the `server` role with `axon_server_version` set to the target and
+`axon_server_state: present`. The role checks `axon-dash` as described under Order above,
+installs the package, writes `axon-server.yml`, and restarts `axon-server` when either of them
+changed.
+
+After the role, unless the run is in check mode:
+
+1. `systemctl is-active axon-server` must print `active`. The playbook waits up to 30 seconds
+   for this.
+2. `axon-server` must accept connections on the API port and on the agent port, each within
+   `upgrade_wait_timeout` seconds. Otherwise the run stops with
+   `axon-server on <host> did not listen on port <port> within <timeout> seconds.`
+3. Prints `axon-server <before> -> <after>`.
+
+With `any_errors_fatal: true`, a failure on one host stops the run before the next host. A
+second run with the same inventory changes nothing.
+
 ## Recovery after a failed upgrade
 
 | Situation | What to do |
@@ -301,4 +394,5 @@ second run with the same versions changes nothing.
 | OpenSearch step failed, role restored the previous version | Read the failure message, fix the cause, re-run. The backup is in `config.pre-upgrade-<old version>/` |
 | OpenSearch run interrupted (lost connection, killed play) | The role refuses to continue when `config/` exists but no core jar is found. Move the entries from `<opensearch_install_root>/.old-<old version>/` back into `<opensearch_install_root>/`, then re-run |
 | Node does not rejoin after upgrade | Check the service log. Leave allocation restricted (OpenSearch) or the node drained (Cassandra) until it is healthy. Do not upgrade the next node |
+| `axon-server` is not active or does not listen after `upgrade_server` | Read `journalctl -u axon-server`. The run stopped before the next host. Fix the cause, then run `upgrade_server` again |
 | Need to go back to the old version | OpenSearch and Cassandra do not support downgrades once the data has been written by the new version. Restore from the pre-upgrade snapshot or backup |
