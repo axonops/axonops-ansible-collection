@@ -4,6 +4,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -123,8 +124,8 @@ def test_url_with_a_password_is_not_used_or_shown(api, run_plays):
     code, output, results = run_plays([check(axonops_version_check_url=url)])
     assert code == 0, output
     assert api.requests == []
-    assert "Could not check the latest AxonOps versions at %s: the URL must not hold a user name or password." % (
-        api.url + PATH) in output
+    assert ("Could not check the latest AxonOps versions at the configured URL: "
+            "the URL must not hold a user name or password.") in output
     assert "pw-secret-9a8b" not in output
     assert "pw-secret-9a8b" not in json.dumps(results)
 
@@ -136,3 +137,41 @@ def test_unexpected_values_never_reach_the_messages(api, run_plays):
     assert "fake line" not in output
     assert "\x1b[31m" not in output
     assert results["h1"]["versions"] == {}
+
+
+def test_free_strategy_with_a_late_first_host(api, run_plays):
+    # h2 arrives first and fetches. h3 arrives while the request runs, h1 after it.
+    def slow(request):
+        time.sleep(2)
+        return {"axon-agent": "2.0.36"}
+
+    api.responses[PATH] = (200, slow)
+    play = check(axonops_version_check_url=api.url + PATH)
+    play["strategy"] = "free"
+    play["tasks"].insert(0, {"name": "Stagger the hosts", "ansible.builtin.wait_for": {
+        "timeout": "{{ {'h1': 4, 'h2': 0, 'h3': 1}[inventory_hostname] }}"}})
+    code, output, results = run_plays([play])
+    assert code == 0, output
+    assert len(api.requests) == 1
+    assert all(results[host]["checked"] is True for host in HOSTS), results
+    assert output.count("WARNING: axon-agent 2.0.30 is pinned (axon_agent_version), "
+                        "but the latest release is 2.0.36.") >= 3
+
+
+def test_rescued_failure_leaves_no_mark(api, run_plays):
+    # The first include fails on h1 inside the fetch tasks and the play rescues it.
+    # The next include skips h1. It must still make the request.
+    api.responses[PATH] = (200, {"axon-agent": "2.0.36"})
+    first = check(axonops_version_check_url=api.url + PATH)["tasks"][0]
+    first["vars"]["_version_check_host_known"] = "{{ not_defined_anywhere if inventory_hostname == 'h1' else true }}"
+    play = {"vars": {"axonops_version_check_url": api.url + PATH}, "tasks": [
+        {"name": "First include", "block": [first],
+         "rescue": [{"name": "Rescued", "ansible.builtin.debug": {"msg": "rescued"}}]},
+        check(when="inventory_hostname != 'h1'")["tasks"][0],
+    ]}
+    code, output, results = run_plays([play])
+    assert code == 0, output
+    assert "rescued" in output
+    assert len(api.requests) == 1
+    assert results["h2"]["checked"] is True
+    assert results["h3"]["checked"] is True

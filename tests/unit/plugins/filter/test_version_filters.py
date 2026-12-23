@@ -120,4 +120,5 @@ def test_unexpected_latest_value_is_unknown(latest):
 
 
 def test_safe_url_filter():
-    assert FILTERS["axonops_safe_url"]("https://user:pw@mirror.example.com/v") == "https://mirror.example.com/v"
+    assert FILTERS["axonops_safe_url"]("https://mirror.example.com/v") == "https://mirror.example.com/v"
+    assert FILTERS["axonops_safe_url"]("https://user:pw@mirror.example.com/v") == "the configured URL"

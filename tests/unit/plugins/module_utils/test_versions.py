@@ -207,11 +207,24 @@ def test_url_problem(url, problem):
 
 @pytest.mark.parametrize("url, text", [
     ("https://mirror.example.com/v", "https://mirror.example.com/v"),
-    ("https://user:pw-secret-9a8b@mirror.example.com:8443/v?x=1", "https://mirror.example.com:8443/v?x=1"),
-    ("http://user@[::1]:80/v", "http://[::1]:80/v"),
+    (" http://mirror.example.com:8080/v?x=1 ", "http://mirror.example.com:8080/v?x=1"),
 ])
 def test_safe_url(url, text):
     assert versions.safe_url(url) == text
+
+
+@pytest.mark.parametrize("url", [
+    "https://user:pw-secret-9a8b@mirror.example.com:8443/v?x=1",
+    "http://user@[::1]:80/v",
+    "ftp://u:pw-secret-9a8b@mirror.example.com/x",
+    "u:pw-secret-9a8b@mirror.example.com/x",
+    "file:///etc/hosts",
+    "https:///v",
+    "",
+    None,
+])
+def test_safe_url_hides_a_refused_url(url):
+    assert versions.safe_url(url) == "the configured URL"
 
 
 def test_clean_versions_keeps_only_service_keys():

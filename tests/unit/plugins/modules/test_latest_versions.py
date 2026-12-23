@@ -203,3 +203,32 @@ def test_unexpected_values_dropped(api, fetch):
                                        "axon-server": "2.1.1", "other": "1.0.0"}), {"axon-agent": "2.0.30"})
     assert result["fetched"]["versions"] == {"axon-server": "2.1.1"}
     assert result["results"]["axon-agent"]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("url", ["ftp://someone:pw-secret-9a8b@127.0.0.1/x", "someone:pw-secret-9a8b@127.0.0.1/x",
+                                 "file://someone:pw-secret-9a8b@localhost/etc/hosts"])
+def test_any_url_with_an_at_sign_is_not_shown(fetch, url):
+    result, output = fetch(url)
+    assert result["fetched"]["checked"] is False
+    assert "pw-secret-9a8b" not in output
+    assert "pw-secret-9a8b" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("url", ["ftp://someone:pw-secret-9a8b@127.0.0.1/x", "someone:pw-secret-9a8b@127.0.0.1/x",
+                                 "https://someone:pw-secret-9a8b@127.0.0.1/x"])
+def test_module_arguments_hide_a_url_with_an_at_sign(tmp_path, url):
+    # Run the module file directly: ansible-core before 2.19 returns the module arguments as "invocation".
+    import os
+    import subprocess
+    import sys
+
+    from conftest import COLLECTIONS_ROOT
+
+    args = tmp_path / "args.json"
+    args.write_text(json.dumps({"ANSIBLE_MODULE_ARGS": {"url": url}}))
+    result = subprocess.run(
+        [sys.executable, "-m", "ansible_collections.axonops.axonops.plugins.modules.latest_versions", str(args)],
+        capture_output=True, text=True, check=False, timeout=60,
+        env={**os.environ, "PYTHONPATH": str(COLLECTIONS_ROOT)})
+    assert '"checked": false' in result.stdout
+    assert "pw-secret-9a8b" not in result.stdout + result.stderr
