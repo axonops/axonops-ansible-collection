@@ -101,12 +101,23 @@ jobs:
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
           MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
 
+      # verify.yml runs the cassandra role and this role again with a changed
+      # password, so its output is checked too.
       - name: Run Molecule verify
         if: matrix.scenario != 'rejected'
-        run: molecule -v verify -s ${{ matrix.scenario }}
+        shell: bash
+        run: molecule -v verify -s ${{ matrix.scenario }} 2>&1 | tee verify.log
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
           MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Check that verify did not print the changed JMX password
+        if: matrix.scenario != 'rejected'
+        run: "! grep -F molecule-jmx-password-changed verify.log"
+
+      - name: Check that verify did not print the JMX password
+        if: matrix.scenario != 'rejected'
+        run: "! grep -F molecule-jmx-password verify.log"

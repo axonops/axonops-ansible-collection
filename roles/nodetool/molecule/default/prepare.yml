@@ -31,6 +31,13 @@
         - molecule-member
         - molecule-outsider
 
+    # The role must not create a home folder for an existing user.
+    - name: Create a test user without a home folder
+      ansible.builtin.user:
+        name: molecule-nohome
+        shell: /bin/bash
+        create_home: false
+
     - name: Read the profile file of the cassandra role
       ansible.builtin.stat:
         path: /etc/profile.d/cassandra.sh

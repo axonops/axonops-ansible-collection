@@ -6,3 +6,4 @@
       vars:
         nodetool_users:
           - molecule-member
+          - molecule-nohome

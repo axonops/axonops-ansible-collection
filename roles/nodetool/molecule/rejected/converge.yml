@@ -1,28 +1,50 @@
 ---
-# Acceptance criterion 11: a user in nodetool_users that does not exist
-# stops the role before it changes anything.
-- name: Converge with a missing user in nodetool_users
+# Acceptance criterion 11 and the other checks of the role: each case stops
+# the role before it changes anything.
+- name: Converge with values that the role must reject
   hosts: all
+  vars:
+    nodetool_rejected_home: /opt/molecule-fake-cassandra
   tasks:
-    - name: Run the role with a missing user
-      block:
-        - name: Include the role
-          ansible.builtin.include_role:
-            name: axonops.axonops.nodetool
-          vars:
-            nodetool_users:
-              - molecule-missing
+    # The whitespace cases need a nodetool that exists, so that only the
+    # value under test is wrong.
+    - name: Create a fake Cassandra home
+      ansible.builtin.file:
+        path: "{{ nodetool_rejected_home }}/bin"
+        state: directory
+        mode: "0755"
 
-        - name: Fail if the missing user was accepted
-          ansible.builtin.fail:
-            msg: The role accepted a missing user.
-      rescue:
-        - name: The error names the user and the variable
-          ansible.builtin.assert:
-            that:
-              - "'molecule-missing' in ansible_failed_result.msg"
-              - "'nodetool_users' in ansible_failed_result.msg"
-            fail_msg: "{{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+    - name: Create a fake nodetool
+      ansible.builtin.copy:
+        dest: "{{ nodetool_rejected_home }}/bin/nodetool"
+        content: "#!/bin/sh\nexit 0\n"
+        mode: "0755"
+
+    - name: Run the role with each wrong value
+      ansible.builtin.include_tasks: tasks/reject.yml
+      loop:
+        - name: a missing user in nodetool_users
+          vars:
+            nodetool_users: [molecule-missing]
+            nodetool_cassandra_home: "{{ nodetool_rejected_home }}"
+          words: [molecule-missing, nodetool_users]
+        - name: a missing nodetool
+          vars:
+            nodetool_cassandra_home: /opt/molecule-missing-cassandra
+          words: [/opt/molecule-missing-cassandra/bin/nodetool, nodetool_cassandra_home]
+        - name: a space in the JMX user
+          vars:
+            nodetool_cassandra_home: "{{ nodetool_rejected_home }}"
+            nodetool_jmx_user: molecule user
+          words: [nodetool_jmx_user]
+        - name: a space in the JMX password
+          vars:
+            nodetool_cassandra_home: "{{ nodetool_rejected_home }}"
+            nodetool_jmx_password: molecule jmx password
+          words: [nodetool_jmx_password]
+      loop_control:
+        loop_var: nodetool_rejected_case
+        label: "{{ nodetool_rejected_case.name }}"
 
     - name: Read the groups
       ansible.builtin.getent:

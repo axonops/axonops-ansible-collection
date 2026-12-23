@@ -130,6 +130,7 @@
       loop:
         - "-u cassandra -pw {{ cassandra_jmx_password }}"
         - "-u cassandra --password={{ cassandra_jmx_password }}"
+        - "-Djavax.net.ssl.keyStorePassword={{ cassandra_jmx_password }}"
       register: nodetool_verify_pw
       changed_when: false
       failed_when: false
@@ -142,6 +143,7 @@
       until:
         - nodetool_verify_j.stdout_lines | select('search', ' args=-u cassandra -pw \*\*\* status$') | list | length > 0
         - nodetool_verify_j.stdout_lines | select('search', ' args=-u cassandra --password=\*\*\* status$') | list | length > 0
+        - nodetool_verify_j.stdout_lines | select('search', ' args=-Djavax\.net\.ssl\.keyStorePassword=\*\*\* status$') | list | length > 0
       retries: 5
       delay: 1
       failed_when: false
@@ -150,7 +152,8 @@
     - name: The records hide the password
       ansible.builtin.assert:
         that:
-          - nodetool_verify_pw.results | map(attribute='rc') | list == [0, 0]
+          - nodetool_verify_pw.results | map(attribute='rc') | list == [0, 0, 0]
+          - nodetool_verify_j.stdout_lines | select('search', ' args=-Djavax\.net\.ssl\.keyStorePassword=\*\*\* status$') | list | length > 0
           - nodetool_verify_j.stdout_lines | select('search', ' args=-u cassandra -pw \*\*\* status$') | list | length > 0
           - nodetool_verify_j.stdout_lines | select('search', ' args=-u cassandra --password=\*\*\* status$') | list | length > 0
           - cassandra_jmx_password not in nodetool_verify_j.stdout
@@ -160,7 +163,7 @@
     # Criterion 6
     - name: Sample the process list while nodetool runs through the wrapper
       ansible.builtin.shell: |
-        ( while :; do ps -eo args; echo ---; sleep 0.1; done ) > /tmp/molecule-ps.log 2>&1 &
+        ( while :; do ps -eww -o args; echo ---; sleep 0.1; done ) > /tmp/molecule-ps.log 2>&1 &
         sampler=$!
         su -l molecule-member -s /bin/bash -c 'nodetool status' > /dev/null
         rc=$?
@@ -238,6 +241,44 @@
         fail_msg: "{{ _new }}"
       vars:
         _new: "{{ nodetool_verify_after.stdout_lines[nodetool_verify_before.stdout_lines | length :] }}"
+
+    # A newline in an argument must not fake a second record.
+    - name: Read the records before a call with a newline in an argument
+      ansible.builtin.command: "{{ nodetool_verify_journal }}"
+      register: nodetool_verify_before
+      changed_when: false
+
+    - name: Run nodetool with a newline in an argument
+      ansible.builtin.command:
+        argv: [su, -l, molecule-member, -s, /bin/bash, -c, "cd /tmp && nodetool version \"$(printf 'x\\nuser=forged')\""]
+      changed_when: false
+      failed_when: false
+
+    - name: Read the records after that call
+      ansible.builtin.command: "{{ nodetool_verify_journal }}"
+      register: nodetool_verify_after
+      changed_when: false
+      until: nodetool_verify_after.stdout_lines | length > nodetool_verify_before.stdout_lines | length
+      retries: 5
+      delay: 1
+
+    - name: The call wrote one record with the newline shown as ?
+      ansible.builtin.assert:
+        that:
+          - _new | length == 1
+          - _new[0] is search(' args=version x\?user=forged$')
+        fail_msg: "{{ _new }}"
+      vars:
+        _new: "{{ nodetool_verify_after.stdout_lines[nodetool_verify_before.stdout_lines | length :] }}"
+
+    - name: Read molecule-nohome
+      ansible.builtin.stat:
+        path: /home/molecule-nohome
+      register: nodetool_verify_nohome
+
+    - name: The role created no home folder for an existing user
+      ansible.builtin.assert:
+        that: not nodetool_verify_nohome.stat.exists
 
     # Criterion 9
     - name: Read the files of the role
