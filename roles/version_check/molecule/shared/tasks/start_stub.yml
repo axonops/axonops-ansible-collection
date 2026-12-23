@@ -1,7 +1,8 @@
 ---
 # Start the stub version service in the instance, on 127.0.0.1. Used by the
 # scenarios of the roles that run the check, from roles/<role>/molecule/<scenario>, so
-# playbook_dir is three levels below roles/.
+# playbook_dir is three levels below roles/. Run it from prepare.yml: it always
+# reports a change.
 #   version_stub_ports: list of ports (a port given as "PORT:slow" waits 10 seconds)
 #   version_stub_body: the JSON object to answer with
 #   version_stub_log: the request log, one JSON object per line
@@ -12,14 +13,13 @@
     mode: "0644"
 
 - name: Stop a stub left from an earlier run
-  ansible.builtin.shell: |
-    if [ -f /tmp/version-stub.pid ]; then kill "$(cat /tmp/version-stub.pid)" || true; fi
-    rm -f /tmp/version-stub.pid {{ version_stub_log }}
-  changed_when: true
+  ansible.builtin.include_tasks: stop_stub.yml
+  vars:
+    version_stub_pidfile: /tmp/version-stub.pid
 
 - name: Start the stub version service
   ansible.builtin.shell: >-
-    nohup python3 /tmp/version_stub.py {{ version_stub_log }} /tmp/version-stub.pid
+    nohup python3 /tmp/version_stub.py {{ version_stub_log | quote }} /tmp/version-stub.pid
     {{ version_stub_body | to_json | quote }} {{ version_stub_ports | join(' ') }}
     > /tmp/version-stub.out 2>&1 &
   changed_when: true

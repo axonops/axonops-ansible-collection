@@ -6,6 +6,12 @@
     _dir: "{{ lookup('ansible.builtin.env', 'VERSION_STUB_DIR') }}"
     _could_not: "Could not check the latest AxonOps versions at "
   tasks:
+    - name: Check that the stub folder is set
+      ansible.builtin.assert:
+        that: _dir | length > 0
+        fail_msg: VERSION_STUB_DIR is empty. Run this scenario through molecule, which sets it.
+        quiet: true
+
     # Read once: the log grows with the output of this play.
     - name: Read the stub request log and the log of the converge run
       ansible.builtin.set_fact:

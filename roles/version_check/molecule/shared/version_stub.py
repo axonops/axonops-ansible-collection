@@ -2,7 +2,8 @@
 
 It answers every GET with the same JSON body on each port given, and writes each
 request to a log file as one JSON object per line. A port given as PORT:slow
-waits 10 seconds before it answers.
+waits 10 seconds before it answers. The stub exits by itself after 30 minutes,
+so a scenario that never runs its cleanup does not leave it behind.
 
 usage: version_stub.py LOG PIDFILE BODY PORT[:slow] [PORT[:slow] ...]
 """
@@ -15,6 +16,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 LOCK = threading.Lock()
+LIFETIME = 1800
 
 
 class Server(socketserver.ThreadingMixIn, HTTPServer):
@@ -63,6 +65,9 @@ def main():
         server = Server(("127.0.0.1", int(port)), handler(log, body, mode == "slow"))
         servers.append(server)
         threading.Thread(target=server.serve_forever, daemon=True).start()
+    lifetime = threading.Timer(LIFETIME, os._exit, args=(0,))
+    lifetime.daemon = True
+    lifetime.start()
     open(log, "a").close()
     with open(pidfile, "w") as out:
         out.write(str(os.getpid()))

@@ -22,4 +22,5 @@ provisioner:
         # Tests never call the real version service.
         axonops_version_check_enabled: false
   playbooks:
+    prepare: prepare.yml
     converge: converge.yml

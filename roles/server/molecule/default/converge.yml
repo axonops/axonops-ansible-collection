@@ -96,14 +96,7 @@
     axonops_version_check_enabled: true
     axonops_version_check_host: "{{ inventory_hostname }}"
     axonops_version_check_url: http://127.0.0.1:38281/api/public/versions
-
-  pre_tasks:
-    - name: Start a stub version service with a newer axon-server
-      ansible.builtin.include_tasks: ../../../version_check/molecule/shared/tasks/start_stub.yml
-      vars:
-        version_stub_ports: [38281]
-        version_stub_log: /tmp/version-stub.log
-        version_stub_body: {axon-server: "2.1.1", axon-dash: "2.1.0"}
+  # prepare.yml starts the stub, so a second converge (idempotence) changes nothing.
 
   roles:
     - role: server
