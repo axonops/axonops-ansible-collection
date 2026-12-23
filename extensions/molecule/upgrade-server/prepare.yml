@@ -9,6 +9,31 @@
     - name: Install OpenSearch
       ansible.builtin.include_role:
         name: axonops.axonops.opensearch
+      vars:
+        opensearch_start_on_install: false
+
+    # In the test container the JVM cannot read the memory limit of its cgroup. OpenSearch then
+    # sees no memory at all and stops at start. Without container support the JVM reads the
+    # memory of the host.
+    - name: Let the OpenSearch JVM read the memory of the host
+      ansible.builtin.copy:
+        dest: /usr/share/opensearch/config/jvm.options.d/memory.options
+        content: "-XX:-UseContainerSupport\n"
+        mode: "0644"
+
+    - name: Run the OpenSearch handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: Make sure that OpenSearch runs
+      ansible.builtin.systemd:
+        name: opensearch
+        state: started
+
+    - name: Wait until OpenSearch listens
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 9200
+        timeout: 300
 
     - name: Add the AxonOps package source
       ansible.builtin.include_role:
