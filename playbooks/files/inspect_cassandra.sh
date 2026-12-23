@@ -2,8 +2,10 @@
 # Reads facts about the running Cassandra process. It changes nothing.
 # Prints one "name=value" line for each fact, and nothing if Cassandra is not running.
 PATH=/usr/bin:$PATH
+# The tests point this at a stand-in for /proc.
+proc=${INSPECT_CASSANDRA_PROC:-/proc}
 
-for dir in /proc/[0-9]*; do
+for dir in "$proc"/[0-9]*; do
   main=$(tr '\0' '\n' < "$dir/cmdline" 2>/dev/null | grep -E '^(org\.apache\.cassandra\.service\.CassandraDaemon|com\.datastax\.bdp\.DseModule)$')
   [ -n "$main" ] || continue
 
@@ -23,7 +25,7 @@ for dir in /proc/[0-9]*; do
   [ -n "$java_version" ] || java_version=$("$java" -version 2>&1 | sed -n 's/^.* version "\([^"]*\)".*$/\1/p' | head -n 1)
 
   echo "main=$main"
-  echo "pid=${dir#/proc/}"
+  echo "pid=${dir#"$proc"/}"
   # Supplementary group ids of the process, as ps and /proc show them.
   echo "groups=$(sed -n 's/^Groups:[[:space:]]*//p' "$dir/status" | tr -s ' \t' ' ' | sed 's/ $//')"
   # Effective user and group of the process. The owner of /proc/<pid> is root for a process
@@ -40,6 +42,9 @@ for dir in /proc/[0-9]*; do
   if [ -n "$home" ] && [ -x "$home/bin/nodetool" ]; then echo "nodetool=$(cd "$home/bin" && pwd)/nodetool"; else echo "nodetool=$(command -v nodetool)"; fi
   echo "service=$(sed -n 's|^.*/\([^/]*\)\.service$|\1|p' "$dir/cgroup" | head -n 1)"
   echo "agents=$(printf '%s\n' "$args" | grep -c '^-javaagent:/usr/share/axonops/')"
+  # Settings on the command line win over cassandra.yaml; the JVM uses the last value of each.
+  echo "native_port=$(printf '%s\n' "$args" | sed -n 's/^-Dcassandra\.native_transport_port=\([0-9][0-9]*\)$/\1/p' | tail -n 1)"
+  echo "config_file=$(printf '%s\n' "$args" | sed -n 's/^-Dcassandra\.config=//p' | tail -n 1 | sed 's|^file:||; s|^//||')"
   printf '%s\n' "$classpath" | while read -r entry; do
     if [ -f "$entry/cassandra.yaml" ]; then
       echo "config_dir=$(cd "$entry" && pwd)"
