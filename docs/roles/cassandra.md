@@ -205,10 +205,11 @@ role compiles it on the node.
 
 **Source when `cassandra_jemalloc_source` is not set.** Before it installs
 anything, the role reads `CASSANDRA_LIBJEMALLOC` from the `cassandra-env.sh`
-that Cassandra uses now: `{{ cassandra_install_root }}/cassandra/conf/` for a
-tar install, `/etc/cassandra/` (Debian and Ubuntu) or `/etc/cassandra/conf/`
-(RedHat family) for a package install. It prints one line with the result
-and the reason:
+that Cassandra uses now. That file is in `cassandra_conf_dir` when it is set.
+Otherwise it is in `{{ cassandra_install_root }}/cassandra/conf/` for a tar
+install, and in `/etc/cassandra/` (Debian and Ubuntu) or `/etc/cassandra/conf/`
+(RedHat family) for a package install. A trailing `# comment` on the line is
+ignored. The role prints one line with the result and the reason:
 
 | `CASSANDRA_LIBJEMALLOC` in the current `cassandra-env.sh` | Result |
 |-----------------------------------------------------------|--------|
@@ -217,6 +218,7 @@ and the reason:
 | Another build under `/opt/jemalloc` that still exists | Keep exactly that path: no download, no build, no change to `cassandra-env.sh` |
 | A build under `/opt/jemalloc` that is gone | Build the pinned GitHub release |
 | Any other library (an OS package) | `os` |
+| A shell variable such as `$JEMALLOC_LIB`, or `-` (jemalloc turned off) | Stop with a message. Set `cassandra_jemalloc_source`, and `cassandra_libjemalloc_path` if Cassandra must keep that value |
 
 So an upgrade of the collection changes nothing on a running node: a node on
 the OS package stays on it, and a node on an earlier GitHub build keeps that
@@ -249,8 +251,12 @@ build and says so. Otherwise it:
    glibc to match glibc-devel, or libc6 to match libc6-dev); that upgrade is
    not undone.
 
-If a run stops between steps 2 and 5, the next run reads
-`/opt/jemalloc/.build-packages` and removes those packages first.
+If a run stops between steps 2 and 5, the packages stay installed and the
+record stays behind. The next run does not remove them, because packages
+installed since then may depend on them (`build-essential`, for example). It
+prints a warning that lists them and says they were left installed, then
+deletes the record. A record that is not a root-owned 0600 file holding a JSON
+list of package names is deleted with a warning, and no package is removed.
 
 On Debian and Ubuntu a compiler can still be on the host after the role
 finishes. The cqlsh virtual environment (`cassandra_cqlsh_venv_enabled`, on
@@ -260,13 +266,15 @@ jemalloc build, which removes only what it added itself.
 
 The files under `/opt/jemalloc` are owned by root and none is world-writable.
 The GitHub build does not install EPEL, `libjemalloc2` or `jemalloc`, and
-does not remove them if they are there. The role supports the Debian and
-RedHat OS families; on others it stops with a message.
+does not remove them if they are there. The role installs jemalloc on the
+Debian and RedHat OS families; on others it stops with a message, unless
+`cassandra_libjemalloc_path` is set.
 
 **Switch to the OS package.** Set `cassandra_jemalloc_source: os`. The role
 installs `libjemalloc2` on Debian and Ubuntu, or `epel-release` (not on Amazon
-Linux) and `jemalloc` on the RedHat family, and finds the library under
-`/usr/lib` or `/usr/lib64`.
+Linux) and `jemalloc` on the RedHat family. When `cassandra-env.sh` already
+points at an existing library outside `/opt/jemalloc`, the role keeps that
+exact path. Otherwise it finds the library under `/usr/lib` or `/usr/lib64`.
 
 **Change the version.** Set `cassandra_jemalloc_version` and the matching
 `cassandra_jemalloc_checksum` together. On a host that already uses another
