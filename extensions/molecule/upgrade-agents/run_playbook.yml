@@ -1,7 +1,10 @@
 ---
 # Runs upgrade_agents with case.extra on top of the inventory values and checks the result,
-# like refuse.yml in the existing-cluster scenario. The run must fail and print case.message;
-# with case.ok it must succeed and print it. With case.check it runs with --check.
+# like refuse.yml in the existing-cluster scenario. The run must fail and print case.message
+# (a text or a list of texts); with case.ok it must succeed and print it. It must not print
+# case.absent. With case.check it runs with --check.
+# The inventory values, which hold the test JMX password, go in a vars file that only the
+# user can read, not on the command line.
 # The state of the server before and after the run is compared: only the agent's data and
 # logs, and what case.allowed adds (a dict of lists as in compare.py), may change.
 # Sets case_before and case_after to the two states.
@@ -12,24 +15,47 @@
   changed_when: false
 
 - name: "Run upgrade_agents for the case {{ case.name }}"
-  ansible.builtin.command:
-    argv: >-
-      {{ ['ansible-playbook', '-i', inventory_dir,
-          playbook_dir ~ '/../../../playbooks/upgrade_agents.yml',
-          '-e', settings | combine(case.extra) | to_json]
-         + (['--check'] if case.check | default(false) else []) }}
-  environment:
-    # Plain output, with each message on one line.
-    ANSIBLE_STDOUT_CALLBACK: ansible.builtin.json
-    ANSIBLE_NOCOLOR: "1"
-    ANSIBLE_FORCE_COLOR: "0"
   delegate_to: localhost
   become: false
-  register: case_run
-  changed_when: false
-  failed_when: >-
-    (case_run.rc == 0) != (case.ok | default(false))
-    or case.message not in (case_run.stdout ~ case_run.stderr)
+  block:
+    - name: Create a file for the inventory values
+      ansible.builtin.tempfile:
+        suffix: .json
+      register: case_vars
+
+    - name: Write the inventory values
+      ansible.builtin.copy:
+        dest: "{{ case_vars.path }}"
+        content: "{{ settings | to_json }}"
+        mode: "0600"
+      no_log: true
+      diff: false
+
+    - name: "Run upgrade_agents with {{ case.extra | to_json }}"
+      ansible.builtin.command:
+        argv: >-
+          {{ ['ansible-playbook', '-i', inventory_dir,
+              playbook_dir ~ '/../../../playbooks/upgrade_agents.yml',
+              '-e', '@' ~ case_vars.path, '-e', case.extra | to_json]
+             + (['--check'] if case.check | default(false) else []) }}
+      environment:
+        # Plain output, with each message on one line.
+        ANSIBLE_STDOUT_CALLBACK: ansible.builtin.json
+        ANSIBLE_NOCOLOR: "1"
+        ANSIBLE_FORCE_COLOR: "0"
+      register: case_run
+      changed_when: false
+      failed_when: >-
+        (case_run.rc == 0) != (case.ok | default(false))
+        or ([case.message] if case.message is string else case.message)
+           | reject('in', case_run.stdout ~ case_run.stderr) | list | length > 0
+        or (case.absent | default('') | length > 0 and case.absent in (case_run.stdout ~ case_run.stderr))
+  always:
+    - name: Delete the file with the inventory values
+      ansible.builtin.file:
+        path: "{{ case_vars.path }}"
+        state: absent
+      when: case_vars.path is defined
 
 - name: "Record the state after the case {{ case.name }}"
   ansible.builtin.script:

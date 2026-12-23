@@ -1,6 +1,7 @@
 ---
-# The other cases, in order: a dry run, a downgrade, a node down, then the Java agent without
-# and with the Cassandra restart. Each one compares the state before and after.
+# The other cases, in order: a dry run, a downgrade, a pinned version that the repository does
+# not have, a node down, then the Java agent without and with the Cassandra restart. Each one
+# compares the state before and after.
 - name: Inspect the cluster
   ansible.builtin.import_playbook: ../../../playbooks/inspect_cluster.yml
 
@@ -49,6 +50,8 @@
           check: true
           ok: true
           message: "-> {{ versions.J2 }}"
+          # A dry run restarts nothing, so it reports no node that must restart.
+          absent: Cassandra must restart
 
     - name: Check that the dry run restarted nothing
       ansible.builtin.assert:
@@ -61,6 +64,14 @@
           name: downgrade refused
           extra: {axon_agent_version: "{{ versions.G1 }}", axon_java_agent_version: "{{ versions.J1 }}"}
           message: Refusing to downgrade axon-agent
+
+    - name: Case "pinned version not in the repository"
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          name: pinned version not in the repository
+          extra: {axon_agent_version: "{{ versions.G2 }}", axon_java_agent_version: "9.9.9"}
+          message: "{{ axon_java_agent }} 9.9.9 was not found in the AxonOps repository on {{ inventory_hostname }}. Nothing was changed."
 
     - name: Case "node down refused"
       ansible.builtin.include_tasks: run_playbook.yml
@@ -81,7 +92,9 @@
           name: Java agent, restart off
           extra: {axon_agent_version: "{{ versions.G2 }}", axon_java_agent_version: "{{ versions.J2 }}"}
           ok: true
-          message: "Cassandra must restart to load the new Java agent on: {{ inventory_hostname }}"
+          message:
+            - "Cassandra must restart on {{ inventory_hostname }} to load Java agent {{ versions.J2 }}."
+            - "Cassandra must restart to load the new Java agent on: {{ inventory_hostname }}"
           allowed: "{{ java_upgrade }}"
 
     - name: List the AxonOps jars of the running Cassandra
