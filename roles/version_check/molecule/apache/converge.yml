@@ -150,10 +150,13 @@
         version_check_component: cassandra
         version_check_pinned: "4.1.10"
 
-    - name: Assert the check gave up within 6 seconds and the play goes on
+    # The module's own time for the fetch. The wall clock around the include
+    # also counts role loading and the module start, so it only guards a hang.
+    - name: Assert the check gave up within 5 seconds and the play goes on
       ansible.builtin.assert:
         that:
-          - version_check_seconds | float < 6
+          - apache_latest_releases.elapsed | float <= 5.5
+          - version_check_seconds | float < 15
           - not apache_latest_releases.checked
           - apache_latest_releases.reason == 'no answer within 5 seconds'
           - apache_latest_releases.releases == {}
