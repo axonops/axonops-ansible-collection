@@ -1,0 +1,76 @@
+---
+name: Collection Package
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'galaxy.yml'
+      - 'meta/**'
+      - 'roles/**'
+      - 'plugins/**'
+      - 'playbooks/**'
+      - 'examples/**'
+      - 'docs/**'
+      - 'ci/check-collection-package.sh'
+      - '.github/workflows/collection-package.yml'
+  pull_request:
+    paths:
+      - 'galaxy.yml'
+      - 'meta/**'
+      - 'roles/**'
+      - 'plugins/**'
+      - 'playbooks/**'
+      - 'examples/**'
+      - 'docs/**'
+      - 'ci/check-collection-package.sh'
+      - '.github/workflows/collection-package.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    name: Build and check the collection package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install Ansible.
+        run: pip3 install ansible
+
+      - name: Build the collection.
+        run: ansible-galaxy collection build --output-path "$RUNNER_TEMP/dist"
+
+      - name: Check the package contents.
+        run: |
+          ci/check-collection-package.sh "$RUNNER_TEMP"/dist/axonops-axonops-*.tar.gz . \
+            "$RUNNER_TEMP/package-listing.txt"
+
+      - name: Install the package into an empty collections path.
+        run: |
+          ansible-galaxy collection install "$RUNNER_TEMP"/dist/axonops-axonops-*.tar.gz \
+            -p "$RUNNER_TEMP/collections"
+
+      - name: Syntax check playbooks against the installed package.
+        working-directory: ${{ runner.temp }}
+        env:
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/collections
+        run: |
+          ansible-playbook --syntax-check -i localhost, "$GITHUB_WORKSPACE/examples/cassandra-5.0.yml"
+          shopt -s nullglob
+          for playbook in "$GITHUB_WORKSPACE"/playbooks/*.yml; do
+            name="$(basename "$playbook" .yml)"
+            ansible-playbook --syntax-check -i localhost, "axonops.axonops.$name"
+          done
