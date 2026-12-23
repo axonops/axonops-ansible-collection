@@ -647,6 +647,17 @@ It prints one line per AxonOps package installed on each host, for example `axon
 - The `agent`, `server` and `dash` roles include `axonops.axonops.version_check`, and use the module and filters of the collection. Install the collection (`ansible-galaxy collection install axonops.axonops`). A copy of the role folders on `roles_path` alone does not work any more.
 - In the `kafka` role, Java and Kafka are installed before the agent role runs. With `axonops_version_check_fail_on_outdated: true` an old agent pin fails after those changes.
 
+## AxonOps Server
+
+### Configuration file mode
+
+The `server` role now writes `/etc/axonops/axon-server.yml` with mode `0640`, owner and group `axonops`. Older releases of the collection wrote it with mode `0644`. The file holds the search database, CQL and LDAP passwords and the license key.
+
+- On the first run after the upgrade, the template task reports a change on every host whose file still has mode `0644`, and the handler restarts `axon-server`. Agents lose their connection for a short time and reconnect. Run that first play at a quiet time, or with `serial` when there is more than one server.
+- Scripts or tools that read `axon-server.yml` as a user outside the `axonops` group (for example backup or health check scripts) can no longer read it. Add that user to the `axonops` group, or read the file as root.
+- The template task has `diff: false`, so `--check --diff` no longer shows any change to `axon-server.yml`, not only the secrets. Review changes to TLS, retention or other settings in the inventory instead.
+
+
 ## Recovery after a failed upgrade
 
 | Situation | What to do |

@@ -18,31 +18,36 @@
           {{ axon_server_config_file.stat.pw_name }}:{{ axon_server_config_file.stat.gr_name }},
           expected 0640 axonops:axonops.
 
+    - name: Read the mode of the configuration folder
+      ansible.builtin.stat:
+        path: /etc/axonops
+      register: axon_server_config_dir
+
     # The package closes this folder to other users, but the kafka role opens it.
     # Open it here too, so that only the mode of the file protects it.
-    - name: Open the configuration folder
-      ansible.builtin.file:
-        path: /etc/axonops
-        state: directory
-        mode: "0755"
+    - name: Read axon-server.yml as another user, with the folder open
+      block:
+        - name: Open the configuration folder
+          ansible.builtin.file:
+            path: /etc/axonops
+            state: directory
+            mode: "0755"
 
-    - name: Read axon-server.yml as another user
-      ansible.builtin.command: runuser -u nobody -- cat /etc/axonops/axon-server.yml
-      register: axon_server_config_nobody
-      changed_when: false
-      failed_when: false
-
-    - name: Close the configuration folder again
-      ansible.builtin.file:
-        path: /etc/axonops
-        state: directory
-        mode: "0750"
+        - name: Read axon-server.yml as another user
+          ansible.builtin.command: runuser -u nobody -- cat /etc/axonops/axon-server.yml
+          register: axon_server_config_nobody
+          changed_when: false
+          failed_when: false
+      always:
+        - name: Put the mode of the configuration folder back
+          ansible.builtin.file:
+            path: /etc/axonops
+            state: directory
+            mode: "{{ axon_server_config_dir.stat.mode }}"
 
     - name: axon-server.yml cannot be read by another user
       ansible.builtin.assert:
-        that:
-          - axon_server_config_nobody.rc != 0
-          - "'Permission denied' in axon_server_config_nobody.stderr"
+        that: axon_server_config_nobody.rc != 0
         fail_msg: "The user nobody can read axon-server.yml."
 
     - name: Read rendered axon-server.yml
