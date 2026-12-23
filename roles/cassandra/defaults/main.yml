@@ -391,7 +391,31 @@ cassandra_transparent_data_encryption_options:
 
 # jemalloc
 cassandra_jemalloc_enabled: true
-# cassandra_libjemalloc_path: ""  # auto-detected when cassandra_jemalloc_enabled is true
+# Where jemalloc comes from. "os" (the default) installs the OS package:
+# libjemalloc2 on Debian/Ubuntu, jemalloc from EPEL on the RedHat family. It
+# keeps the library that cassandra-env.sh already uses. "github" downloads the
+# pinned release below and builds it on the host into /opt/jemalloc/<version>,
+# which needs github.com (or a mirror) and the compiler packages for the build.
+# A host moved back from github to os switches to the OS library, which
+# restarts Cassandra. A prebuilt package from the AxonOps repository is
+# planned (#294).
+cassandra_jemalloc_source: os
+# Changing cassandra_jemalloc_version needs the matching cassandra_jemalloc_checksum
+# (the sha256 of jemalloc-<version>.tar.bz2 on the GitHub release page).
+cassandra_jemalloc_version: "5.4.0"
+cassandra_jemalloc_checksum: "sha256:200776fac271093e7c2f21edd6d62657ecd2be578d9328633f2a86bfa6ef4f1d"
+# Point this at an internal mirror, or a file:// path on the node, for
+# air-gapped hosts.
+cassandra_jemalloc_url: "https://github.com/jemalloc/jemalloc/releases/download/\
+  {{ cassandra_jemalloc_version }}/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2"
+# Folder the build runs in (a temp folder is made under it and removed after).
+# It must allow exec: /tmp is often mounted noexec on hardened hosts. A missing
+# folder is created as root, 0755; an existing one is used as it is.
+cassandra_jemalloc_build_dir: /usr/local/src
+# Path written to CASSANDRA_LIBJEMALLOC in cassandra-env.sh. Set by the role
+# (the GitHub build, or the OS library it finds). A value set here wins, and
+# then nothing is downloaded or built.
+# cassandra_libjemalloc_path: ""
 
 # OS tuning
 # Host-level tuning (sysctl, swap, THP) is skipped inside containers: the kernel
