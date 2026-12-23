@@ -1,0 +1,35 @@
+---
+# Converge runs with --diff (see molecule.yml). CI greps converge.log and fails
+# if the keystore password or the fake private key below is printed.
+- name: Converge with TLS secrets and --diff
+  hosts: all
+  vars:
+    cassandra_cluster_name: diff-secrets
+    cassandra_seeds: "127.0.0.1"
+    cassandra_dc: dc1
+    cassandra_rack: rack1
+    cassandra_max_heap_size: 512M
+    cassandra_install_format: tar
+    cassandra_start_on_install: false
+    # The default scenario covers the cqlsh venv.
+    cassandra_cqlsh_venv_enabled: false
+    cassandra_ssl_internode_encryption: all
+    cassandra_ssl_keystore_pass: molecule-keystore-secret
+    cassandra_ssl_client_keystore_pass: molecule-keystore-secret
+    # A fake key, so that a printed diff of the copied file shows the marker.
+    cassandra_ssl_files:
+      - "{{ playbook_dir }}/files/molecule-node.pem"
+  pre_tasks:
+    - name: Workaround missing man1 dir in test containers
+      ansible.builtin.file:
+        path: /usr/share/man/man1
+        state: directory
+        mode: "0755"
+
+    - name: Refresh apt cache (Debian family)
+      when: ansible_os_family == "Debian"
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+  roles:
+    - role: cassandra

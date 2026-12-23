@@ -115,6 +115,8 @@ environments without a PyPI mirror.
 
 ## TLS
 
+With `--diff`, the role shows no diff for `cassandra.yaml` or for the files copied from `cassandra_ssl_files`, because they hold keystore passwords and private keys; those tasks report `changed` with no content.
+
 ### JKS (default)
 
 ```yaml
