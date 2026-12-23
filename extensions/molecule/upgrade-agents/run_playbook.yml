@@ -7,7 +7,8 @@
 # user can read, not on the command line.
 # The state of the server before and after the run is compared: only the agent's data and
 # logs, and what case.allowed adds (a dict of lists as in compare.py), may change.
-# Sets case_before and case_after to the two states.
+# Sets case_before and case_after to the Cassandra process and the AxonOps package versions
+# of the two states.
 - name: "Record the state before the case {{ case.name }}"
   ansible.builtin.script:
     cmd: ../existing-cluster/files/snapshot.py /root/case-before.json
@@ -77,13 +78,14 @@
     executable: python3
   changed_when: false
 
-- name: Read the states
-  ansible.builtin.slurp:
-    src: "{{ item }}"
-  loop: [/root/case-before.json, /root/case-after.json]
+- name: Read the Cassandra process and the agent versions before and after
+  ansible.builtin.script:
+    cmd: files/states.py /root/case-before.json /root/case-after.json
+    executable: python3
   register: case_states
+  changed_when: false
 
 - name: Keep the states for the checks of the case
   ansible.builtin.set_fact:
-    case_before: "{{ case_states.results[0].content | b64decode | from_json }}"
-    case_after: "{{ case_states.results[1].content | b64decode | from_json }}"
+    case_before: "{{ (case_states.stdout | from_json).before }}"
+    case_after: "{{ (case_states.stdout | from_json).after }}"

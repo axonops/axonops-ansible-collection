@@ -76,10 +76,17 @@
           before, after = digests(sys.argv[1]), digests(sys.argv[2])
           sys.exit(0 if before == after else "changed: %s" % sorted(set(before.items()) ^ set(after.items())))
 
-    - name: Read the states and the process of axon-agent before the upgrade
+    - name: Read the Cassandra process and the agent versions before and after
+      ansible.builtin.script:
+        cmd: files/states.py /root/upgrade-before.json /root/upgrade-converged.json
+        executable: python3
+      register: states
+      changed_when: false
+
+    - name: Read the process of axon-agent before the upgrade and the versions
       ansible.builtin.slurp:
         src: "{{ item }}"
-      loop: [/root/upgrade-before.json, /root/upgrade-converged.json, /root/upgrade-agent-pid, /root/upgrade-versions.json]
+      loop: [/root/upgrade-agent-pid, /root/upgrade-versions.json]
       register: recorded
 
     - name: Read the process of axon-agent
@@ -93,15 +100,15 @@
         that:
           - after.packages['axon-agent'] is match((versions.G2 | regex_escape) ~ '(-|$)')
           - after.packages[axon_java_agent] is match((versions.J1 | regex_escape) ~ '(-|$)')
-          - agent_pid.stdout | trim not in ['', '0', recorded.results[2].content | b64decode | trim]
+          - agent_pid.stdout | trim not in ['', '0', recorded.results[0].content | b64decode | trim]
           - after.cassandra.pid == before.cassandra.pid
           - after.cassandra.started == before.cassandra.started
         fail_msg: >-
           axon-agent {{ before.packages['axon-agent'] }} -> {{ after.packages['axon-agent'] }} (wanted {{ versions.G2 }}),
           {{ axon_java_agent }} {{ after.packages[axon_java_agent] | default('missing') }} (wanted {{ versions.J1 }}),
-          axon-agent process {{ recorded.results[2].content | b64decode | trim }} -> {{ agent_pid.stdout | trim }},
+          axon-agent process {{ recorded.results[0].content | b64decode | trim }} -> {{ agent_pid.stdout | trim }},
           Cassandra process {{ before.cassandra }} -> {{ after.cassandra }}.
       vars:
-        before: "{{ recorded.results[0].content | b64decode | from_json }}"
-        after: "{{ recorded.results[1].content | b64decode | from_json }}"
-        versions: "{{ recorded.results[3].content | b64decode | from_json }}"
+        before: "{{ (states.stdout | from_json).before }}"
+        after: "{{ (states.stdout | from_json).after }}"
+        versions: "{{ recorded.results[1].content | b64decode | from_json }}"
