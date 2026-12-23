@@ -15,8 +15,11 @@ DOCUMENTATION = r"""
       C(upgrade_available) and C(status) (C(upgrade_available), C(up_to_date) or C(unknown)).
     - The pinned version is compared when set, otherwise the installed one.
     - Only the leading x.y.z counts. A development build (0.0.0 or 1.0.0) is never reported as behind.
+    - A latest version that does not look like a version (for example with spaces, newlines or template markup)
+      is dropped, so that package is unknown.
     - The file also holds C(version_core), which returns the leading x.y.z of a version string, or an empty string,
-      and C(axonops_pinned_warning), which returns the warning line for one entry.
+      C(axonops_pinned_warning), which returns the warning line for one entry,
+      and C(axonops_safe_url), which returns a URL without any user name or password.
   options:
     _input:
       description:
@@ -58,7 +61,9 @@ RETURN = r"""
 
 from ansible_collections.axonops.axonops.plugins.module_utils.versions import (
     format_version,
+    is_version_value,
     parse_version,
+    safe_url,
     service_key,
     version_status,
 )
@@ -95,6 +100,8 @@ def axonops_version_results(packages, versions, installed_packages, previous=Non
             item = previous[name]
         key = service_key(name)
         latest = _text(versions.get(key)) if key else ""
+        if not is_version_value(latest):
+            latest = ""
         installed = _installed_version(installed_packages.get(name))
         pinned = _text(item.get("pinned"))
         status = version_status(pinned or installed, latest)
@@ -128,4 +135,5 @@ class FilterModule(object):
             "axonops_version_results": axonops_version_results,
             "axonops_pinned_warning": axonops_pinned_warning,
             "version_core": version_core,
+            "axonops_safe_url": safe_url,
         }

@@ -12,14 +12,14 @@ module: latest_versions
 short_description: Get the latest AxonOps release versions
 description:
   - Reads the latest release of each AxonOps component from the public AxonOps version service.
-  - The AxonOps dashboard uses the same service for its "upgrade available" hints.
   - The request is a bare C(GET). It has no query string, body, cookies or C(Authorization) header,
     and nothing about the hosts or the organisation. The User-Agent is the generic C(ansible-httpget).
-  - TLS certificates are always validated. The C(http_proxy), C(https_proxy) and C(no_proxy)
-    environment variables are honoured.
+  - TLS certificates are always validated. Redirects are not followed. The C(http_proxy), C(https_proxy)
+    and C(no_proxy) environment variables are honoured.
+  - Only C(https) and C(http) URLs are used. A URL with a user name or password is refused and never shown.
   - The whole request, DNS included, is limited to 5 seconds. At most 1 MB of the answer is read.
-  - A timeout, a DNS, connection or TLS error, a status other than 200, an answer that is not JSON,
-    or JSON that is not an object sets O(checked) to false with a short O(reason). The module never fails for these.
+  - A timeout, a DNS, connection or TLS error, a redirect or any status other than 200, an answer that is
+    not JSON, or JSON that is not an object sets O(checked) to false with a short O(reason). The module never fails for these.
   - The module never reports a change and changes nothing on the host.
   - Compare versions with the P(axonops.axonops.axonops_version_results#filter) filter.
     The C(axonops.axonops.version_check) role does both and prints the hints.
@@ -32,6 +32,8 @@ options:
   url:
     description:
       - The version service URL. Point it at an internal mirror that serves the same JSON object.
+      - It must start with C(https://) or C(http://) and must not hold a user name or password.
+      - Plain C(http) has no integrity protection. Anyone on the network path can change the answer.
     type: str
     default: https://version.axonops.cloud/api/public/versions
   enabled:
@@ -82,14 +84,15 @@ checked:
 reason:
   description:
     - Why the service could not be checked. Empty when O(checked) is true.
-    - For example C(no answer within 5 seconds), C(HTTP 404), C(response is not JSON),
+    - For example C(no answer within 5 seconds), C(HTTP 404), C(HTTP 302), C(response is not JSON),
       C(response is not a JSON object), C(response is larger than 1 MB), or the connection error.
   returned: always
   type: str
   sample: ""
 versions:
   description:
-    - The latest version of each component, by service key. Only string values are kept, trimmed.
+    - The latest version of each component, by service key. Only the keys below are kept, and only
+      values that look like a version (such as C(2.0.36) or C(v2.0.36-1)), trimmed. Other values are dropped.
     - The keys are C(axon-server), C(axon-dash), C(axon-agent), C(cassandra-agent) and C(kafka-agent).
       A missing key means that component is unknown.
   returned: always
@@ -105,6 +108,7 @@ from ansible_collections.axonops.axonops.plugins.module_utils.versions import (
     AXONOPS_VERSIONS_URL,
     clean_versions,
     fetch_json,
+    url_problem,
 )
 
 
@@ -116,6 +120,9 @@ def main():
         ),
         supports_check_mode=True,
     )
+    if url_problem(module.params["url"]) == "the URL must not hold a user name or password":
+        # Keep the URL out of the result and of the logged module arguments.
+        module.no_log_values.add(module.params["url"])
     if not module.params["enabled"]:
         module.exit_json(changed=False, checked=False, reason="the check is turned off", versions={})
     data, reason = fetch_json(module.params["url"], AXONOPS_MAX_BYTES)
