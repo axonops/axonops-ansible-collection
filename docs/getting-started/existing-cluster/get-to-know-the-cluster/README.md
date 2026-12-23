@@ -14,6 +14,8 @@ Read from the running cluster what the agents need. Nothing is changed.
 
 The project from the earlier lessons, with the collection installed. The inventory from lesson 2 lists one server; this lesson lists all of them.
 
+Commands run on the control node, in the project folder. They have no `-i inventory`, because the `ansible.cfg` from lesson 2 names the inventory, and the line from the Store secrets lesson makes Ansible ask for the vault password. [Existing Cassandra clusters](../../../existing-clusters.md) writes the same commands with `-i inventory`, for projects without that file.
+
 ## Files
 
 | File | Purpose |
@@ -40,9 +42,28 @@ all:
           ansible_host: 192.0.2.23
 ```
 
-Connect to each new server by hand once, as in lesson 2, so that SSH trusts it.
+Connect to each new server by hand once, as in lesson 2, so that SSH trusts it. For example, for `cass-02`:
+
+```bash
+ssh ubuntu@192.0.2.22 exit
+```
+
+Answer `yes` when SSH asks whether to trust the server.
 
 On the self-hosted course, the inventory also has the `axonops_server` group from the AxonOps server lesson. Keep it, with its `node_ip`, and replace only the example Cassandra servers that lesson showed. The playbooks of this course do not use `node_ip` for the Cassandra servers.
+
+## Check the access
+
+```bash
+ansible --version
+ansible cassandra -m ping
+ansible cassandra -m ping --become
+ansible cass-01 -a "nodetool status"
+```
+
+- The first line of `ansible --version` shows the ansible-core version. [What is needed](../../README.md#what-is-needed) names the version the lessons were tested with.
+- Every server answers `pong` to both `ping` commands. The second one also checks `sudo`. If `sudo` asks for a password, add `--ask-become-pass`, as in lesson 2.
+- `nodetool status` runs on one Cassandra server and lists every node of the cluster. Each node line starts with `UN`. If `nodetool` is not found, go on: the playbook below finds it.
 
 ## Run it
 
@@ -52,7 +73,7 @@ The collection has a playbook for this. It is run by its full name, like a role:
 ansible-playbook axonops.axonops.inspect_cluster
 ```
 
-On the self-hosted course, add the `node_ip` of `axonops-01`, so that the playbook checks the connection to the AxonOps server:
+On the self-hosted course, add the `node_ip` of `axonops-01` from `inventory/hosts.yml`, so that the playbook checks the connection to the AxonOps server. In the example inventory it is 10.0.0.10:
 
 ```bash
 ansible-playbook axonops.axonops.inspect_cluster -e axon_agent_server_host=10.0.0.10
@@ -89,7 +110,7 @@ Lines that start with `PROBLEM` must be fixed before going on:
 | `cannot connect to ... Check the firewall.` | Open the firewall from the server to that address and port. On the Cloud course, the next lesson shows how to test the connection, so this line can wait until then. On the self-hosted course, port 1888 of the AxonOps server must be open to every Cassandra server |
 | `the folder with cassandra-env.sh was not found` | Find the folder by hand and use it as `axon_agent_cassandra_config_directory` |
 | `Cassandra does not run as a systemd service` | The playbooks cannot connect this cluster. Contact AxonOps support |
-| `node(s) are not up and normal` | Repair the cluster first |
+| `node(s) are not up and normal` | Bring every node back to `UN` first, for example by starting a node that is down. `nodetool status` shows which node it is. "Repair" here does not mean `nodetool repair` |
 
 Lines that start with `NOTE` are for information:
 
@@ -100,7 +121,7 @@ Lines that start with `NOTE` are for information:
 
 ## Keep the settings
 
-Copy the lines below `Settings for the inventory` into a new file, `inventory/group_vars/cassandra.yml`, without the dash and the quotes, for example `axon_java_agent: axon-cassandra5.0-agent-jdk17`. The next lesson adds to it.
+Copy the lines below `Settings for the inventory` into a new file, `inventory/group_vars/cassandra.yml`, without the dash and the quotes, for example `axon_java_agent: axon-cassandra5.0-agent-jdk17`. The next lesson adds to it. The finished file, with the lines of the next lesson, is in the next lesson folder: [for AxonOps Cloud](../connect-to-cloud/inventory/group_vars/cassandra.yml) or [for a self-hosted server](../connect-to-self-hosted/inventory/group_vars/cassandra.yml).
 
 If the servers print different values, put the ones that differ in a file for each server instead, for example `inventory/host_vars/cass-02.yml`.
 

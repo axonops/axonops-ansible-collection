@@ -44,6 +44,20 @@ This repository is a collection named `axonops.axonops`. There is no need to clo
   (the project: inventory, settings, playbooks)
 ```
 
+### Terms used in the lessons
+
+| Term | Meaning |
+|---|---|
+| `become` | Running a task as root, through `sudo`. Lesson 2 shows it |
+| `--limit` | An option that runs a playbook on some of the servers only, for example `--limit cass-01` |
+| `--check` | An option that runs a playbook as a dry run: Ansible reports what would change and changes nothing |
+| systemd | The service manager of most Linux systems. `systemctl` starts, stops and restarts a service, and `journalctl` shows its log |
+| Java agent | A `.jar` file that a Java program loads when it starts, named with the `-javaagent:` option. The AxonOps Java agent runs inside Cassandra and collects its metrics |
+| JMX | The management interface of a Java program. `nodetool` uses it to talk to Cassandra |
+| `nodetool` | The command line tool that comes with Cassandra, for example `nodetool status` |
+| `UN` | Up and Normal: the state of a healthy node in the output of `nodetool status` |
+| Drain | `nodetool drain`, run before a restart: the node writes its memory to disk and stops accepting requests |
+
 ## Lessons
 
 Each lesson adds one idea to the same project. Work through them in order.

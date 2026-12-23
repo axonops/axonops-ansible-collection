@@ -26,7 +26,12 @@ axon_agent_key: "{{ vault_axonops_agent_key }}"
 axon_agent_tls_mode: TLS
 ```
 
-The agent connects to AxonOps Cloud unless another server is set, so no address is needed. AxonOps Cloud accepts TLS connections only, hence `axon_agent_tls_mode: TLS`. The finished file is in the lesson folder.
+The agent connects to AxonOps Cloud unless another server is set, so no address is needed. AxonOps Cloud accepts TLS connections only, hence `axon_agent_tls_mode: TLS`. The finished file is [`inventory/group_vars/cassandra.yml`](inventory/group_vars/cassandra.yml) in the lesson folder.
+
+The names `vault_axonops_org_name` and `vault_axonops_agent_key` come from the encrypted file of the last lesson. [Existing Cassandra clusters](../../../existing-clusters.md#step-2-put-the-settings-in-the-inventory) uses other names in its example, `vault_axon_agent_key` in `group_vars/cassandra/vault.yml`, and asks for the vault password with `--ask-vault-pass`. The names are only a habit: what matters is that the settings name the variables that the encrypted file holds.
+
+> [!WARNING]
+> `/etc/axonops/axon-agent.yml` on each server holds the agent key. Do not run `connect_existing_cluster` with `--diff`, which prints the changes to that file, key included. Avoid `-vvv` as well, which prints the details of every task.
 
 ## What the playbook does
 
@@ -44,12 +49,14 @@ Then it installs the agents and adds the line that loads the Java agent to `cass
 ansible-playbook axonops.axonops.connect_existing_cluster --limit cass-01
 ```
 
-`--limit` runs a playbook on some of the servers in the inventory. Check the result on that server:
+`--limit` runs a playbook on some of the servers in the inventory. Check the result on that server, from the control node:
 
 ```bash
-systemctl is-active axon-agent
-grep -n axonops /etc/cassandra/cassandra-env.sh
+ansible cass-01 -a "systemctl is-active axon-agent"
+ansible cass-01 -a "grep -n axonops /etc/cassandra/cassandra-env.sh"
 ```
+
+The same two commands can also run on `cass-01` itself, after logging in with `ssh`, without the `ansible cass-01 -a` part.
 
 The first command prints `active`. The second shows the new line, `. /usr/share/axonops/axonops-jvm.options`. Use the folder from the settings if it is not `/etc/cassandra`.
 
@@ -60,6 +67,12 @@ ansible-playbook axonops.axonops.connect_existing_cluster
 ```
 
 The server from the first run is checked again and not changed. A second run of the playbook changes nothing on any server.
+
+## Change the agent key
+
+To use a new agent key, put it in the encrypted file with `ansible-vault edit inventory/group_vars/all/vault.yml`, then run the playbook again, first with `--limit cass-01`. The playbook writes the new key to `/etc/axonops/axon-agent.yml` and restarts `axon-agent`. Cassandra is not restarted.
+
+<!-- TODO(owner): say whether the old key must be revoked in the AxonOps Cloud console afterwards, and where. -->
 
 ## If something goes wrong
 
@@ -79,11 +92,15 @@ The playbook can finish without errors while AxonOps Cloud still refuses the age
 sudo tail -n 20 /var/log/axonops/axon-agent.log
 ```
 
+From the control node, the same for `cass-01` is `ansible cass-01 --become -a "tail -n 20 /var/log/axonops/axon-agent.log"`.
+
 | Message in the log | Cause |
 |---|---|
 | `websocket: bad handshake` | AxonOps Cloud does not accept the agent key. Check that the key comes from **Agent setup**, then **Agent keys**, and is not an API token. Put the right key in the encrypted file and run the playbook again |
 | `agent waiting for connection...` | Normal until Cassandra restarts with the Java agent in the next lesson |
 | `agent bootstrapped successfully` | The agent and the Java agent are connected. This line appears after the restart in the next lesson |
+
+<!-- TODO(owner): check and add (1) the log line that shows that AxonOps Cloud accepted the agent key and the organization name before Cassandra restarts, if there is one, and (2) the log line for a wrong organization name, with its fix. Both need a test against AxonOps Cloud. -->
 
 ### Behind a proxy
 
@@ -102,6 +119,8 @@ Environment="no_proxy=localhost,127.0.0.1"
 ```bash
 sudo systemctl restart axon-agent
 ```
+
+The proxy must allow WebSocket connections to `agents.axonops.cloud`, as the [last lesson](../cloud-account/#check-the-connection) explains. After the restart of `axon-agent`, read its log as above to see whether it connects.
 
 To undo everything this lesson did, see [the last lesson](../load-the-java-agent/#undo-it).
 
