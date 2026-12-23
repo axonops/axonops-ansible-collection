@@ -1,31 +1,25 @@
 ---
 # jemalloc for Cassandra. main.yml imports this after jemalloc-source.yml,
-# which works out the source when cassandra_jemalloc_source is not set.
-#   github: build the pinned GitHub release into /opt/jemalloc/<version>, or
-#           keep the build that cassandra-env.sh already uses
-#   os:     install the OS package (libjemalloc2, or jemalloc from EPEL)
+# which reads the library that Cassandra uses now.
+#   os (default): install the OS package (libjemalloc2, or jemalloc from EPEL)
+#   github:       build the pinned GitHub release into /opt/jemalloc/<version>
 # Either way the result is cassandra_libjemalloc_path, which cassandra-env.sh
 # writes as CASSANDRA_LIBJEMALLOC. A path set by the user is kept as it is.
 
 - name: Check cassandra_jemalloc_source
-  vars:
-    _cassandra_jemalloc_source_given: "{{ cassandra_jemalloc_source | default(_cassandra_jemalloc_detected_source | default('github')) }}"
   ansible.builtin.assert:
     that:
-      - _cassandra_jemalloc_source_given in ['github', 'os']
+      - cassandra_jemalloc_source in ['github', 'os']
     fail_msg: >-
-      cassandra_jemalloc_source is '{{ _cassandra_jemalloc_source_given }}'.
+      cassandra_jemalloc_source is '{{ cassandra_jemalloc_source }}'.
       Set it to 'github' or 'os'.
     quiet: true
 
 # _cassandra_jemalloc_auto_path holds the path this role set earlier in the
 # same run, so applying the role again (for example with another source) does
 # not mistake it for a path set by the user.
-- name: Record the jemalloc source and whether the user set the library path
+- name: Record whether the user set the library path
   ansible.builtin.set_fact:
-    _cassandra_jemalloc_source: "{{ cassandra_jemalloc_source | default(_cassandra_jemalloc_detected_source | default('github')) }}"
-    _cassandra_jemalloc_keep: >-
-      {{ (_cassandra_jemalloc_keep_path | default('')) if cassandra_jemalloc_source is not defined else '' }}
     _cassandra_jemalloc_user_path: >-
       {{ cassandra_libjemalloc_path is defined
          and (_cassandra_jemalloc_auto_path is not defined or cassandra_libjemalloc_path != _cassandra_jemalloc_auto_path) }}
@@ -44,7 +38,7 @@
     quiet: true
 
 - name: Check cassandra_jemalloc_version and cassandra_jemalloc_checksum
-  when: _cassandra_jemalloc_source == 'github'
+  when: cassandra_jemalloc_source == 'github'
   ansible.builtin.assert:
     that:
       # The version becomes part of the install path
@@ -57,25 +51,30 @@
     quiet: true
 
 - name: Show which jemalloc source is used
-  vars:
-    _reason: >-
-      {{ 'cassandra_jemalloc_source is set' if cassandra_jemalloc_source is defined
-         else (_cassandra_jemalloc_source_reason | default('cassandra_jemalloc_source is not set')) }}
-    _hint: >-
-      {{ '' if (cassandra_jemalloc_source is defined or _cassandra_jemalloc_user_path | bool)
-         else (' Set cassandra_jemalloc_source: github to build it from GitHub.' if _cassandra_jemalloc_source == 'os'
-         else (' jemalloc ' ~ cassandra_jemalloc_version ~ ' is pinned; set cassandra_jemalloc_source: github to move to it (this restarts Cassandra).')
-         if _cassandra_jemalloc_keep != ''
-         else ' Set cassandra_jemalloc_source: os to use the OS package.') }}
   ansible.builtin.debug:
     msg: >-
-      {{ ('jemalloc: using the OS package because ' ~ _reason ~ '.') if _cassandra_jemalloc_source == 'os'
+      {{ ('jemalloc: using the OS package. Set cassandra_jemalloc_source: github to build jemalloc '
+          ~ cassandra_jemalloc_version ~ ' from GitHub on the host.')
+         if cassandra_jemalloc_source == 'os'
          else ('jemalloc: using ' ~ cassandra_libjemalloc_path ~ ' from cassandra_libjemalloc_path; nothing is downloaded or built.')
          if _cassandra_jemalloc_user_path | bool
-         else ('jemalloc: keeping ' ~ _cassandra_jemalloc_keep ~ ' because ' ~ _reason ~ '.')
-         if _cassandra_jemalloc_keep != ''
-         else ('jemalloc: using the GitHub release ' ~ cassandra_jemalloc_version ~ ' because ' ~ _reason ~ '.') }}{{ _hint }}
+         else ('jemalloc: using the GitHub release ' ~ cassandra_jemalloc_version ~ ', built on the host.') }}
   register: _cassandra_jemalloc_source_msg
+
+# A host built from GitHub whose inventory no longer sets github goes back to
+# the default. Say so, because the change of library restarts Cassandra.
+- name: Warn that Cassandra moves from the GitHub build to the OS library
+  when:
+    - cassandra_jemalloc_source == 'os'
+    - not (_cassandra_jemalloc_user_path | bool)
+    - _cassandra_jemalloc_current | default('') is match('/opt/jemalloc/')
+  ansible.builtin.debug:
+    msg: >-
+      jemalloc: WARNING: cassandra-env.sh uses {{ _cassandra_jemalloc_current }}, a build
+      from GitHub, but cassandra_jemalloc_source is os. This run moves Cassandra to the
+      OS library and restarts it. Set cassandra_jemalloc_source: github to keep the
+      GitHub build.
+  register: _cassandra_jemalloc_switch_msg
 
 # A build that was interrupted after its packages were installed leaves the
 # list of those packages behind. They are not removed now: packages installed
@@ -135,7 +134,7 @@
         state: absent
 
 - name: Install jemalloc from the OS packages
-  when: _cassandra_jemalloc_source == 'os'
+  when: cassandra_jemalloc_source == 'os'
   block:
     - name: Install jemalloc package (Debian)
       when: ansible_os_family == "Debian"
@@ -193,25 +192,13 @@
         cassandra_libjemalloc_path: "{{ (_jemalloc_lib_find.files | sort(attribute='path') | first).path }}"
         _cassandra_jemalloc_auto_path: "{{ (_jemalloc_lib_find.files | sort(attribute='path') | first).path }}"
 
-# cassandra-env.sh already uses another build under /opt/jemalloc: keep it, so
-# a newer pinned version does not rebuild and restart the node.
-- name: Keep the jemalloc build that Cassandra uses
-  when:
-    - _cassandra_jemalloc_source == 'github'
-    - not (_cassandra_jemalloc_user_path | bool)
-    - _cassandra_jemalloc_keep != ''
-  ansible.builtin.set_fact:
-    cassandra_libjemalloc_path: "{{ _cassandra_jemalloc_keep }}"
-    _cassandra_jemalloc_auto_path: "{{ _cassandra_jemalloc_keep }}"
-
 # The build runs only when the library of the pinned version is missing, so a
 # host that has it gets no download and no package changes. Earlier versions
 # under /opt/jemalloc are never removed: a running Cassandra may still map them.
 - name: Use jemalloc built from the GitHub release
   when:
-    - _cassandra_jemalloc_source == 'github'
+    - cassandra_jemalloc_source == 'github'
     - not (_cassandra_jemalloc_user_path | bool)
-    - _cassandra_jemalloc_keep == ''
   vars:
     _cassandra_jemalloc_prefix: "/opt/jemalloc/{{ cassandra_jemalloc_version }}"
     _cassandra_jemalloc_lib: "/opt/jemalloc/{{ cassandra_jemalloc_version }}/lib/libjemalloc.so.2"

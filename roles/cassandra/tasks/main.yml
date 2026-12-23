@@ -159,9 +159,9 @@
 - name: Data directory migration safety check
   ansible.builtin.import_tasks: check-data-dir.yml
 
-# Runs before the install tasks: it looks at whether Cassandra was installed
-# before this run, which decides the jemalloc source when it is not set.
-- name: Check which jemalloc source to use
+# Runs before the install tasks: it reads the jemalloc library that Cassandra
+# used before this run.
+- name: Check which jemalloc library Cassandra uses
   when: cassandra_jemalloc_enabled | bool
   tags: jemalloc
   ansible.builtin.import_tasks: jemalloc-source.yml

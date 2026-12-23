@@ -391,14 +391,15 @@ cassandra_transparent_data_encryption_options:
 
 # jemalloc
 cassandra_jemalloc_enabled: true
-# Where jemalloc comes from: "github" builds the pinned release below into
-# /opt/jemalloc/<version>, "os" installs the OS package (libjemalloc2 on
-# Debian/Ubuntu, jemalloc from EPEL on the RedHat family).
-# Not set by default: the role keeps what CASSANDRA_LIBJEMALLOC in the current
-# cassandra-env.sh uses (the OS library, or an earlier /opt/jemalloc build),
-# so an upgrade of the collection does not restart running nodes. A host
-# without it gets "github". Set it to pin the choice.
-# cassandra_jemalloc_source: github
+# Where jemalloc comes from. "os" (the default) installs the OS package:
+# libjemalloc2 on Debian/Ubuntu, jemalloc from EPEL on the RedHat family. It
+# keeps the library that cassandra-env.sh already uses. "github" downloads the
+# pinned release below and builds it on the host into /opt/jemalloc/<version>,
+# which needs github.com (or a mirror) and the compiler packages for the build.
+# A host moved back from github to os switches to the OS library, which
+# restarts Cassandra. A prebuilt package from the AxonOps repository is
+# planned (#294).
+cassandra_jemalloc_source: os
 # Changing cassandra_jemalloc_version needs the matching cassandra_jemalloc_checksum
 # (the sha256 of jemalloc-<version>.tar.bz2 on the GitHub release page).
 cassandra_jemalloc_version: "5.4.0"
