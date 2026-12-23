@@ -1,9 +1,7 @@
 ---
-# One case of "Verify the jemalloc source check on other install layouts":
-# write cassandra-env.sh where the layout keeps it, run the source check and
-# compare the result. Optional keys of a case: conf_dir (passed as
-# cassandra_conf_dir), current (the parsed path) and fails (a text the
-# failure message must contain).
+# One case of "Verify reading the jemalloc library on other install layouts":
+# write cassandra-env.sh where the layout keeps it, read the library and
+# compare the result. A case may set conf_dir (passed as cassandra_conf_dir).
 - name: "GIVEN — the cassandra-env.sh path for {{ verify_case.name }}"
   ansible.builtin.set_fact:
     verify_case_env: >-
@@ -23,55 +21,27 @@
     content: "{{ verify_case.env }}\n"
     mode: "0644"
 
-- name: "WHEN — the source check runs for {{ verify_case.name }}"
-  block:
-    - name: "Run the source check with the default conf folder for {{ verify_case.name }}"
-      when: verify_case.conf_dir is not defined
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../tasks/jemalloc-source.yml"
-      vars:
-        cassandra_install_format: "{{ verify_case.format }}"
-        cassandra_install_root: "{{ verify_case.root }}"
+- name: "WHEN — the library is read with the default conf folder for {{ verify_case.name }}"
+  when: verify_case.conf_dir is not defined
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../tasks/jemalloc-source.yml"
+  vars:
+    cassandra_install_format: "{{ verify_case.format }}"
+    cassandra_install_root: "{{ verify_case.root }}"
 
-    - name: "Run the source check with cassandra_conf_dir for {{ verify_case.name }}"
-      when: verify_case.conf_dir is defined
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../tasks/jemalloc-source.yml"
-      vars:
-        cassandra_install_format: "{{ verify_case.format }}"
-        cassandra_install_root: "{{ verify_case.root }}"
-        cassandra_conf_dir: "{{ verify_case.conf_dir }}"
+- name: "WHEN — the library is read with cassandra_conf_dir for {{ verify_case.name }}"
+  when: verify_case.conf_dir is defined
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../tasks/jemalloc-source.yml"
+  vars:
+    cassandra_install_format: "{{ verify_case.format }}"
+    cassandra_install_root: "{{ verify_case.root }}"
+    cassandra_conf_dir: "{{ verify_case.conf_dir }}"
 
-    - name: "Record that the source check passed for {{ verify_case.name }}"
-      ansible.builtin.set_fact:
-        verify_case_failed: false
-        verify_case_msg: ""
-  rescue:
-    - name: "Record the failure for {{ verify_case.name }}"
-      ansible.builtin.set_fact:
-        verify_case_failed: true
-        verify_case_msg: "{{ ansible_failed_result.msg | default('') }}"
-
-- name: "THEN — the expected source is chosen for {{ verify_case.name }}"
-  when: verify_case.fails is not defined
+- name: "THEN — the expected library is read for {{ verify_case.name }}"
   ansible.builtin.assert:
     that:
-      - not verify_case_failed
-      - _cassandra_jemalloc_detected_source == verify_case.source
-      - _cassandra_jemalloc_keep_path == verify_case.keep
-      - verify_case.current is not defined or _cassandra_jemalloc_current == verify_case.current
+      - _cassandra_jemalloc_current == verify_case.current
+      - _cassandra_jemalloc_os_path == verify_case.os_path
     fail_msg: >-
-      {{ verify_case.name }}: got source {{ _cassandra_jemalloc_detected_source | default('unset') }},
-      keep path '{{ _cassandra_jemalloc_keep_path | default('unset') }}' and
-      path '{{ _cassandra_jemalloc_current | default('unset') }}' (error: {{ verify_case_msg }}),
-      expected {{ verify_case.source }}, '{{ verify_case.keep }}' and '{{ verify_case.current | default('any') }}'
-
-- name: "THEN — the source check stops with a clear message for {{ verify_case.name }}"
-  when: verify_case.fails is defined
-  ansible.builtin.assert:
-    that:
-      - verify_case_failed
-      - verify_case.fails in verify_case_msg
-      - "'cassandra_jemalloc_source' in verify_case_msg"
-    fail_msg: >-
-      {{ verify_case.name }}: expected a failure naming '{{ verify_case.fails }}' and
-      cassandra_jemalloc_source, got failed={{ verify_case_failed }}
-      and message '{{ verify_case_msg }}'
+      {{ verify_case.name }}: read '{{ _cassandra_jemalloc_current | default('unset') }}'
+      and os path '{{ _cassandra_jemalloc_os_path | default('unset') }}',
+      expected '{{ verify_case.current }}' and '{{ verify_case.os_path }}'

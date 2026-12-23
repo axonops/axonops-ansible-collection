@@ -395,14 +395,13 @@
 
 # BDD verification — jemalloc built from the pinned GitHub release (issue #271)
 #
-# Behaviour under test: on a fresh host with the defaults, the role MUST build
-# jemalloc from the GitHub release into /opt/jemalloc/<version>, point
-# CASSANDRA_LIBJEMALLOC at it, leave nothing world-writable and no build
-# leftovers. A later pinned version MUST NOT rebuild or restart a host that
-# already uses a build. The build MUST remove exactly the packages it added,
-# only warn about the record of an interrupted build, honour
-# cassandra_jemalloc_build_dir and reject an unsupported OS family unless the
-# user set the library path. A user-set
+# Behaviour under test: on a fresh host with cassandra_jemalloc_source: github,
+# the role MUST build jemalloc from the GitHub release into
+# /opt/jemalloc/<version>, point CASSANDRA_LIBJEMALLOC at it, leave nothing
+# world-writable and no build leftovers. The build MUST remove exactly the
+# packages it added, only warn about the record of an interrupted build,
+# honour cassandra_jemalloc_build_dir and reject an unsupported OS family
+# unless the user set the library path. A user-set
 # cassandra_libjemalloc_path MUST be kept, with nothing downloaded or built.
 - name: Verify jemalloc built from GitHub
   hosts: all
@@ -412,7 +411,7 @@
     cassandra_env_path: /opt/apache-cassandra-5.0.9/conf/cassandra-env.sh
   tasks:
 
-    - name: GIVEN — the role converged on a fresh host with the defaults
+    - name: GIVEN — the role converged on a fresh host with cassandra_jemalloc_source github
       ansible.builtin.stat:
         path: "{{ verify_jemalloc_lib }}"
       register: verify_jemalloc_stat
@@ -493,75 +492,6 @@
         that:
           - verify_jemalloc_cassandra_maps.rc == 0
         fail_msg: the running Cassandra does not map {{ verify_jemalloc_lib }}
-
-# A later release of the collection pins a newer jemalloc. The role runs again
-# with the converge variables and cassandra_jemalloc_source not set.
-- name: Verify a newer pinned version keeps the build in use
-  hosts: all
-  vars:
-    cassandra_cluster_name: default
-    cassandra_dc: default
-    cassandra_rack: rack1
-    cassandra_max_heap_size: 512M
-    cassandra_version: "5.0.9"
-    cassandra_start_on_boot: false
-    cassandra_install_format: tar
-    axon_java_agent: "axon-cassandra5.0-agent-jdk17"
-    cassandra_java_tmp_dir: /var/lib/cassandra/tmp
-    cassandra_jna_tmp_dir: /var/lib/cassandra/jna-tmp
-    # Never downloaded: the run must keep the 5.4.0 build
-    cassandra_jemalloc_version: "5.4.1"
-    cassandra_jemalloc_checksum: "sha256:{{ '1' * 64 }}"
-    cassandra_env_path: /opt/apache-cassandra-5.0.9/conf/cassandra-env.sh
-  tasks:
-    - name: GIVEN — cassandra-env.sh points at the 5.4.0 build
-      ansible.builtin.stat:
-        path: "{{ cassandra_env_path }}"
-      register: verify_keep_env_before
-
-    - name: WHEN — the role runs with jemalloc 5.4.1 pinned
-      block:
-        - name: Run the cassandra role with a newer pinned jemalloc
-          ansible.builtin.include_role:
-            name: cassandra
-      rescue:
-        - name: Record the failure
-          ansible.builtin.set_fact:
-            verify_keep_failed: true
-            verify_keep_error: "{{ ansible_failed_result.msg | default('') }}"
-
-    - name: WHEN — notified handlers run
-      ansible.builtin.meta: flush_handlers
-
-    - name: THEN — read cassandra-env.sh again
-      ansible.builtin.stat:
-        path: "{{ cassandra_env_path }}"
-      register: verify_keep_env_after
-
-    - name: THEN — check for a 5.4.1 build
-      ansible.builtin.stat:
-        path: /opt/jemalloc/5.4.1
-      register: verify_keep_541
-
-    - name: THEN — the 5.4.0 build is kept, nothing changes and Cassandra is not restarted
-      ansible.builtin.assert:
-        that:
-          - not (verify_keep_failed | default(false) | bool)
-          - verify_keep_env_after.stat.checksum == verify_keep_env_before.stat.checksum
-          - not (verify_keep_restart | default(false) | bool)
-          - not verify_keep_541.stat.exists
-          - "'keeping /opt/jemalloc/5.4.0/lib/libjemalloc.so.2' in _cassandra_jemalloc_source_msg.msg"
-          - "'cassandra_jemalloc_source: github' in _cassandra_jemalloc_source_msg.msg"
-        fail_msg: >-
-          a newer pinned jemalloc did not keep the build in use
-          (error={{ verify_keep_error | default('none') }},
-          message={{ _cassandra_jemalloc_source_msg.msg | default('none') }},
-          restart notified={{ verify_keep_restart | default(false) }})
-  handlers:
-    - name: Record a notified restart
-      listen: Restart Cassandra
-      ansible.builtin.set_fact:
-        verify_keep_restart: true
 
 - name: Verify jemalloc build packages, folders and guards
   hosts: all

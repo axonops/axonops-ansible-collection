@@ -14,8 +14,11 @@
     # Exercise the temp-directory creation tasks (issue #146)
     cassandra_java_tmp_dir: /var/lib/cassandra/tmp
     cassandra_jna_tmp_dir: /var/lib/cassandra/jna-tmp
-    # Issue #271: install jemalloc from the OS repositories
-    cassandra_jemalloc_source: os
+    # Issue #271: cassandra_jemalloc_source is not set, so the default (os)
+    # applies. The cqlsh venv is off because on Debian and Ubuntu its
+    # python3-pip brings a compiler, and verify checks that jemalloc adds no
+    # build packages. The default scenario covers the cqlsh venv.
+    cassandra_cqlsh_venv_enabled: false
   pre_tasks:
     # bug in the container we use for testing
     - name: "Create /usr/share/man/man1/"
