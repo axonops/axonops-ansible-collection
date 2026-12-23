@@ -1,0 +1,33 @@
+---
+# Acceptance criterion 11: a user in nodetool_users that does not exist
+# stops the role before it changes anything.
+- name: Converge with a missing user in nodetool_users
+  hosts: all
+  tasks:
+    - name: Run the role with a missing user
+      block:
+        - name: Include the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.nodetool
+          vars:
+            nodetool_users:
+              - molecule-missing
+
+        - name: Fail if the missing user was accepted
+          ansible.builtin.fail:
+            msg: The role accepted a missing user.
+      rescue:
+        - name: The error names the user and the variable
+          ansible.builtin.assert:
+            that:
+              - "'molecule-missing' in ansible_failed_result.msg"
+              - "'nodetool_users' in ansible_failed_result.msg"
+            fail_msg: "{{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+
+    - name: Read the groups
+      ansible.builtin.getent:
+        database: group
+
+    - name: The role stopped before it created the group
+      ansible.builtin.assert:
+        that: "'nodetool' not in ansible_facts.getent_group"

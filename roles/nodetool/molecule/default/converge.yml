@@ -1,0 +1,8 @@
+---
+- name: Converge
+  hosts: all
+  roles:
+    - role: axonops.axonops.nodetool
+      vars:
+        nodetool_users:
+          - molecule-member

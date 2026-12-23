@@ -1,0 +1,111 @@
+---
+name: nodetool Molecule
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'roles/nodetool/**'
+      - '.github/workflows/nodetool-molecule.yml'
+  pull_request:
+    paths:
+      - 'roles/nodetool/**'
+      - '.github/workflows/nodetool-molecule.yml'
+
+defaults:
+  run:
+    working-directory: roles/nodetool
+
+jobs:
+  molecule:
+    name: Molecule nodetool (${{ matrix.scenario }} / ${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro:
+          - rockylinux9
+          - rockylinux10
+          - ubuntu2204
+          - ubuntu2404
+          - ubuntu2604
+          - debian12
+          - debian13
+        scenario:
+          - default
+          - alias-warning
+          - rejected
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install test dependencies.
+        run: pip3 install ansible molecule molecule-plugins[docker] docker
+
+      - name: Run Molecule destroy (ignore failures)
+        run: molecule -v destroy -s ${{ matrix.scenario }}
+        continue-on-error: true
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      # create also runs prepare.yml, so converge.log below holds only the
+      # converge of the nodetool role.
+      - name: Run Molecule create
+        run: molecule -v create -s ${{ matrix.scenario }}
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule converge
+        shell: bash
+        run: molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Check that converge did not print the JMX password
+        run: "! grep -F molecule-jmx-password converge.log"
+
+      - name: Check that converge did not print a private key
+        run: "! grep -F 'PRIVATE KEY' converge.log"
+
+      - name: Check that converge warned about the alias of the cassandra role
+        if: matrix.scenario == 'alias-warning'
+        run: grep -F 'The alias bypasses the wrapper' converge.log
+
+      - name: Run Molecule idempotence
+        if: matrix.scenario == 'default'
+        run: molecule -v idempotence -s ${{ matrix.scenario }}
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule verify
+        if: matrix.scenario != 'rejected'
+        run: molecule -v verify -s ${{ matrix.scenario }}
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}

@@ -1,0 +1,27 @@
+---
+# CI greps converge.log for the warning (acceptance criterion 14).
+# This play checks that the role left the file of the cassandra role alone.
+- name: Verify that the role warns about the alias and keeps cassandra.sh
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the profile file of the cassandra role
+      ansible.builtin.stat:
+        path: /etc/profile.d/cassandra.sh
+        checksum_algorithm: sha256
+      register: nodetool_verify_profile
+
+    - name: Read the checksum from prepare.yml
+      ansible.builtin.slurp:
+        src: /root/molecule-cassandra-profile.sha256
+      register: nodetool_verify_profile_before
+
+    - name: The file still holds the alias and is unchanged
+      ansible.builtin.assert:
+        that:
+          - nodetool_verify_profile.stat.exists
+          - nodetool_verify_profile.stat.checksum == (nodetool_verify_profile_before.content | b64decode | trim)
+
+    - name: The file still holds the alias
+      ansible.builtin.command: grep -c '^alias nodetool=' /etc/profile.d/cassandra.sh
+      changed_when: false
