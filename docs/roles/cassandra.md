@@ -426,10 +426,10 @@ Store the resulting PEM content in Ansible Vault.
 |----------|---------|-------------|
 | `cassandra_ssl_internode_ssl_context_factory` | `""` | Set to `pem` to enable `PEMBasedSslContextFactory` for internode TLS |
 | `cassandra_ssl_internode_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
-| `cassandra_ssl_internode_pem_private_key_password` | `""` | Password for an encrypted private key. Leave empty for unencrypted keys |
+| `cassandra_ssl_internode_pem_private_key_password` | `""` | Password for an encrypted private key. Leave empty for unencrypted keys. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_internode_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 | `cassandra_ssl_internode_pem_outbound_private_key` | `""` | Optional separate identity for outbound internode connections (mTLS) |
-| `cassandra_ssl_internode_pem_outbound_private_key_password` | `""` | Password for the outbound private key |
+| `cassandra_ssl_internode_pem_outbound_private_key_password` | `""` | Password for the outbound private key. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_internode_pem_outbound_trusted_certificates` | `""` | CA certificate(s) for validating outbound connections |
 
 **Client (client_encryption_options) PEM variables:**
@@ -438,7 +438,7 @@ Store the resulting PEM content in Ansible Vault.
 |----------|---------|-------------|
 | `cassandra_ssl_client_ssl_context_factory` | `""` | Set to `pem` to enable `PEMBasedSslContextFactory` for client TLS |
 | `cassandra_ssl_client_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
-| `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key |
+| `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_client_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 
 #### Protocol, cipher suites and client certificates

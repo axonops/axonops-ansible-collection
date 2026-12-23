@@ -1,0 +1,51 @@
+---
+- name: Converge with inline PEM keys that have passwords
+  hosts: all
+  vars_files:
+    - vars/main.yml
+  vars:
+    cassandra_start_on_install: false
+    cassandra_install_format: tar
+    cassandra_cluster_name: pem-inline-password-test
+    cassandra_seeds: "127.0.0.1"
+    cassandra_dc: dc1
+    cassandra_rack: rack1
+    cassandra_max_heap_size: 512M
+
+    # The key is followed by its certificate, as PEMBasedSslContextFactory reads both from it.
+    _test_pem: "{{ _test_key.content | b64decode ~ _test_crt.content | b64decode }}"
+    cassandra_ssl_internode_encryption: all
+    cassandra_ssl_internode_ssl_context_factory: pem
+    cassandra_ssl_internode_pem_private_key: "{{ _test_pem }}"
+    cassandra_ssl_internode_pem_trusted_certificates: "{{ _test_crt.content | b64decode }}"
+    cassandra_ssl_internode_pem_outbound_private_key: "{{ _test_pem }}"
+    cassandra_ssl_internode_pem_outbound_trusted_certificates: "{{ _test_crt.content | b64decode }}"
+
+    cassandra_ssl_client_encryption_enabled: true
+    cassandra_ssl_client_ssl_context_factory: pem
+    cassandra_ssl_client_pem_private_key: "{{ _test_pem }}"
+    cassandra_ssl_client_pem_trusted_certificates: "{{ _test_crt.content | b64decode }}"
+  pre_tasks:
+    - name: Workaround missing man1 dir in test containers
+      ansible.builtin.file:
+        path: /usr/share/man/man1
+        state: directory
+        mode: "0755"
+
+    - name: Refresh apt cache (Debian family)
+      when: ansible_os_family == "Debian"
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Read the test key
+      ansible.builtin.slurp:
+        src: /tmp/test.key
+      register: _test_key
+
+    - name: Read the test certificate
+      ansible.builtin.slurp:
+        src: /tmp/test.crt
+      register: _test_crt
+  roles:
+    - role: axonops.axonops.cassandra
