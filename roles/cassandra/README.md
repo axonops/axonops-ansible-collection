@@ -123,15 +123,19 @@ to 5.3.0), and upstream publishes source tarballs only.
 
 The build checks the tarball against `cassandra_jemalloc_checksum`, installs
 `gcc`, `make` and `bzip2` (plus `libc6-dev` on Debian and Ubuntu, `tar` on the
-RedHat family), and removes again the packages it added. A host that already
-has the library of the pinned version is not touched.
+RedHat family), and removes again the packages it added. It runs under
+`cassandra_jemalloc_build_dir` (`/usr/local/src`), not `/tmp`, which is often
+noexec. A host that already has the library of the pinned version is not
+touched. On Debian and Ubuntu the cqlsh venv installs `python3-pip`, whose
+recommended `build-essential` keeps a compiler on the host anyway.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `cassandra_jemalloc_source` | not set | `github` or `os`. Not set: `os` where Cassandra is already installed, `github` on a new host |
+| `cassandra_jemalloc_source` | not set | `github` or `os`. Not set: keep what `CASSANDRA_LIBJEMALLOC` in the current `cassandra-env.sh` uses; `github` on a new host |
 | `cassandra_jemalloc_version` | `5.4.0` | Release to build. Change it together with `cassandra_jemalloc_checksum` |
 | `cassandra_jemalloc_checksum` | sha256 of the 5.4.0 tarball | `sha256:<64 hex digits>` |
 | `cassandra_jemalloc_url` | the GitHub release asset | Point at an internal mirror or a `file://` path for air-gapped hosts |
+| `cassandra_jemalloc_build_dir` | `/usr/local/src` | Folder for the build. It must allow exec |
 
 Set `cassandra_jemalloc_source: os` to use `libjemalloc2` (Debian and Ubuntu)
 or `jemalloc` from EPEL (RedHat family) as before. See
@@ -220,15 +224,27 @@ For a rolling version upgrade without an outage, see [Upgrading Existing Deploym
 ### 0.9.0: jemalloc built from GitHub on new hosts
 
 New hosts get jemalloc built from the GitHub release in `/opt/jemalloc`.
-Hosts where Cassandra is already installed keep the OS package unless
-`cassandra_jemalloc_source` is set, so upgrading the collection does not
-change `cassandra-env.sh` or restart Cassandra.
+When `cassandra_jemalloc_source` is not set, the role reads
+`CASSANDRA_LIBJEMALLOC` from the current `cassandra-env.sh` and keeps it: a
+host on the OS library stays on `os`, and a host on an earlier
+`/opt/jemalloc/<version>` build keeps that build when a later release pins a
+newer version. Upgrading the collection does not change `cassandra-env.sh` or
+restart Cassandra. Only a host without `cassandra-env.sh` or without
+`CASSANDRA_LIBJEMALLOC` in it gets the GitHub build.
+
+New hosts now need access to `github.com` (or a mirror in
+`cassandra_jemalloc_url`) and to OS repositories that carry `gcc`, `make`,
+`bzip2` and `libc6-dev` or `tar`. An air-gapped inventory that did not copy
+`examples/air-gapped/` must set `cassandra_jemalloc_source: os`.
 
 Setting `cassandra_jemalloc_source: github` on a running cluster changes
 `CASSANDRA_LIBJEMALLOC` and notifies `Restart Cassandra` on every host in the
 play. Run that change with `serial: 1`. The handler does not wait for the
 node to rejoin the ring, so check `nodetool status` between nodes or follow
-[Upgrading Existing Deployments](../../docs/upgrading.md):
+[Upgrading Existing Deployments](../../docs/upgrading.md). The build installs
+the compiler packages for a short time, and these can pull in a newer libc
+(through `glibc-devel` or `libc6-dev`). The role removes the compiler
+packages afterwards, but not that libc upgrade:
 
 ```yaml
 - hosts: cassandra

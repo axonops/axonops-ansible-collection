@@ -196,48 +196,72 @@ role compiles it on the node.
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `cassandra_jemalloc_enabled` | bool | `true` | Install jemalloc and point Cassandra at it. Set `false` to skip all jemalloc tasks |
-| `cassandra_jemalloc_source` | string | not set | `github` builds the pinned release, `os` installs the OS package. When not set, the role uses `os` on a host where Cassandra is already installed and `github` on a new host (see below) |
+| `cassandra_jemalloc_source` | string | not set | `github` builds the pinned release, `os` installs the OS package. When not set, the role keeps what the current `cassandra-env.sh` uses, and builds from GitHub on a new host (see below) |
 | `cassandra_jemalloc_version` | string | `5.4.0` | jemalloc release to build. Must look like `5.4.0`, because it becomes part of the install path |
 | `cassandra_jemalloc_checksum` | string | `sha256:200776fac271093e7c2f21edd6d62657ecd2be578d9328633f2a86bfa6ef4f1d` (the 5.4.0 tarball) | Checksum the download must match, as `sha256:<64 hex digits>` |
 | `cassandra_jemalloc_url` | string | `https://github.com/jemalloc/jemalloc/releases/download/{{ cassandra_jemalloc_version }}/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2` | Where the tarball is downloaded from. Can be an internal mirror or a `file://` path on the node |
+| `cassandra_jemalloc_build_dir` | string | `/usr/local/src` | Folder the build runs in. The role makes a temp folder under it and removes it afterwards. It must allow exec, which `/tmp` often does not on hardened hosts. A missing folder is created as root with mode 0755; an existing one is used as it is |
 | `cassandra_libjemalloc_path` | string | not set | Library written to `CASSANDRA_LIBJEMALLOC` in `cassandra-env.sh`. The role sets it. A value set in the inventory wins, and then nothing is downloaded or built |
 
-**Source when `cassandra_jemalloc_source` is not set.** The role decides
-before it installs anything, and prints one line with the source and the
-reason:
+**Source when `cassandra_jemalloc_source` is not set.** Before it installs
+anything, the role reads `CASSANDRA_LIBJEMALLOC` from the `cassandra-env.sh`
+that Cassandra uses now: `{{ cassandra_install_root }}/cassandra/conf/` for a
+tar install, `/etc/cassandra/` (Debian and Ubuntu) or `/etc/cassandra/conf/`
+(RedHat family) for a package install. It prints one line with the result
+and the reason:
 
-- `/opt/jemalloc` exists (an earlier GitHub build by this role): `github`.
-- Cassandra is already installed (the `{{ cassandra_install_root }}/cassandra`
-  link or the `apache-cassandra-<version>` folder of a tar install, or the
-  `cassandra` package): `os`.
-- Otherwise: `github`.
+| `CASSANDRA_LIBJEMALLOC` in the current `cassandra-env.sh` | Result |
+|-----------------------------------------------------------|--------|
+| No `cassandra-env.sh`, or no `CASSANDRA_LIBJEMALLOC` in it (a new host, or a first run that stopped early) | Build the pinned GitHub release |
+| The pinned build, `/opt/jemalloc/<pinned version>/lib/libjemalloc.so.2` | Use it; nothing to build |
+| Another build under `/opt/jemalloc` that still exists | Keep exactly that path: no download, no build, no change to `cassandra-env.sh` |
+| A build under `/opt/jemalloc` that is gone | Build the pinned GitHub release |
+| Any other library (an OS package) | `os` |
 
-Existing hosts keep the OS package so that an upgrade of the collection does
-not change `CASSANDRA_LIBJEMALLOC` and restart every node. A first run that
-fails after Cassandra was unpacked also counts as an existing install on the
-next run. Set `cassandra_jemalloc_source` in the inventory to pin the choice.
+So an upgrade of the collection changes nothing on a running node: a node on
+the OS package stays on it, and a node on an earlier GitHub build keeps that
+build even when a newer jemalloc is pinned. In that case the role says that a
+newer version is pinned and that `cassandra_jemalloc_source: github` moves to
+it. Set `cassandra_jemalloc_source` in the inventory to pin the choice.
 
 **How the GitHub build works.** When
 `/opt/jemalloc/<version>/lib/libjemalloc.so.2` exists, the role skips the
-build: no download and no package changes. Otherwise it:
+build: no download and no package changes. In check mode it also skips the
+build and says so. Otherwise it:
 
-1. Downloads the tarball into a temp folder and checks
-   `cassandra_jemalloc_checksum`. A failed download or a wrong checksum stops
-   the play with a message naming `cassandra_jemalloc_version`,
-   `cassandra_jemalloc_checksum` and `cassandra_jemalloc_url`.
+1. Downloads the tarball into a temp folder under
+   `cassandra_jemalloc_build_dir` and checks `cassandra_jemalloc_checksum`. A
+   failed download or a wrong checksum stops the play with a message naming
+   `cassandra_jemalloc_version`, `cassandra_jemalloc_checksum` and
+   `cassandra_jemalloc_url`.
 2. Installs the build packages: `gcc`, `make`, `bzip2` and `libc6-dev` on
    Debian and Ubuntu; `gcc`, `make`, `bzip2` and `tar` on the RedHat family.
+   It writes the names of the packages this added to
+   `/opt/jemalloc/.build-packages` (root, 0600).
 3. Runs `./configure --prefix=/opt/jemalloc/<version>`, `make` and
-   `make install`.
-4. Removes the packages that step 2 added, and only those. A package that was
-   installed before stays. Installing the compiler can upgrade a library it
-   depends on (for example glibc to match glibc-devel); that upgrade is not
-   undone.
-5. Removes the temp folder.
+   `make install` with umask 022 into a staging folder, then renames the
+   result into `/opt/jemalloc/<version>`. A half-written library never sits at
+   the final path. The role checks that nothing in it is world-writable.
+4. Removes the temp and staging folders.
+5. Removes the packages that step 2 added, and only those, and then
+   `/opt/jemalloc/.build-packages`. A package that was installed before stays.
+   Installing the compiler can upgrade a library it depends on (for example
+   glibc to match glibc-devel, or libc6 to match libc6-dev); that upgrade is
+   not undone.
+
+If a run stops between steps 2 and 5, the next run reads
+`/opt/jemalloc/.build-packages` and removes those packages first.
+
+On Debian and Ubuntu a compiler can still be on the host after the role
+finishes. The cqlsh virtual environment (`cassandra_cqlsh_venv_enabled`, on
+by default) installs `python3-pip`, and apt also installs its recommended
+`build-essential`, which brings `gcc` and `make`. That is separate from the
+jemalloc build, which removes only what it added itself.
 
 The files under `/opt/jemalloc` are owned by root and none is world-writable.
 The GitHub build does not install EPEL, `libjemalloc2` or `jemalloc`, and
-does not remove them if they are there.
+does not remove them if they are there. The role supports the Debian and
+RedHat OS families; on others it stops with a message.
 
 **Switch to the OS package.** Set `cassandra_jemalloc_source: os`. The role
 installs `libjemalloc2` on Debian and Ubuntu, or `epel-release` (not on Amazon
@@ -245,7 +269,9 @@ Linux) and `jemalloc` on the RedHat family, and finds the library under
 `/usr/lib` or `/usr/lib64`.
 
 **Change the version.** Set `cassandra_jemalloc_version` and the matching
-`cassandra_jemalloc_checksum` together. The checksum is listed with the
+`cassandra_jemalloc_checksum` together. On a host that already uses another
+build, also set `cassandra_jemalloc_source: github`; without it the role keeps
+the build in use. The checksum is listed with the
 tarball on the [jemalloc releases page](https://github.com/jemalloc/jemalloc/releases).
 Older releases show no digest there; for those, download the tarball and run
 `sha256sum` on it. The role asserts the format of both before it downloads
