@@ -8,9 +8,12 @@ import gzip
 import hashlib
 import json
 import os
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -67,7 +70,9 @@ class Keys:
         return subprocess.run(cmd, check=True, capture_output=True).stdout
 
     def create(self, name, subkey=False, created=None):
-        uid = "%s test key <%s@example.invalid>" % (name, name)
+        # A number in the user ID keeps keys made by several tests apart.
+        self.count = getattr(self, "count", 0) + 1
+        uid = "%s test key %d <%s@example.invalid>" % (name, self.count, name)
         faked = ["--faked-system-time", "%d!" % created] if created else []
         self.gpg(*faked, "--quick-gen-key", uid, "ed25519", "cert" if subkey else "sign", "never")
         fpr = self.fingerprints(uid)[0]
@@ -90,6 +95,19 @@ class Keys:
              "--local-user", self.fpr.get(name, name), *mode, "--output", "-"],
             input=data, check=True, capture_output=True)
         return proc.stdout
+
+    def two_signing_subkeys(self, data):
+        """A key whose first signing subkey expired early. The second one made
+        the signature after that, and expired later."""
+        start = int(time.time()) - 3 * 365 * 86400
+        fpr = self.create("two-subkeys", subkey=True, created=start)
+        self.gpg("--faked-system-time", "%d!" % (start + 60), "--quick-set-expire", fpr, "100d",
+                 self.fingerprints(fpr)[1])
+        self.gpg("--faked-system-time", "%d!" % (start + 3600), "--quick-add-key", fpr, "ed25519", "sign", "never")
+        second = self.fingerprints(fpr)[2]
+        signature = self.sign(second + "!", data, armor=False, when=start + 200 * 86400)
+        self.gpg("--faked-system-time", "%d!" % (start + 7200), "--quick-set-expire", fpr, "365d", second)
+        return fpr, self.gpg("--armor", "--export", fpr), signature
 
     def expired_opensearch(self, data, sign_before_expiry):
         """An OpenSearch-like key whose signing subkey expired a year ago."""
@@ -233,6 +251,8 @@ class Site:
             "TLSTOOL_KEY_FINGERPRINT": fpr["searchguard"],
             "AZUL_KEY_URL": self.url + "/azul/azul-repo.key",
             "AZUL_KEY_FINGERPRINT": fpr["azul"],
+            # The site is plain http on 127.0.0.1; real runs only allow https.
+            "FETCH_BUNDLE_ALLOW_HTTP_FOR_TESTS": "1",
         }
 
 
@@ -240,12 +260,34 @@ def kill_gnupg_daemons(home):
     subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "all"], capture_output=True)
 
 
+def gnupg_dir(parent, name):
+    """A GnuPG home directory. GnuPG puts its sockets there, and a socket path
+    has a length limit (about 100 bytes on macOS), so a long parent such as a
+    deep $TMPDIR falls back to a short directory under /tmp."""
+    home = Path(parent) / name
+    if len(str(home)) > 70 and os.path.isdir("/tmp"):
+        home = Path(tempfile.mkdtemp(prefix="fb-gpg-", dir="/tmp"))
+    else:
+        home.mkdir()
+    home.chmod(0o700)
+    return home
+
+
+@contextmanager
+def gnupg_home(parent, name):
+    home = gnupg_dir(parent, name)
+    try:
+        yield home
+    finally:
+        kill_gnupg_daemons(home)
+        if not str(home).startswith(str(parent)):
+            shutil.rmtree(home, ignore_errors=True)
+
+
 @pytest.fixture(scope="session")
 def keys(tmp_path_factory):
-    home = tmp_path_factory.mktemp("keys")
-    home.chmod(0o700)
-    yield Keys(home)
-    kill_gnupg_daemons(home)
+    with gnupg_home(tmp_path_factory.getbasetemp(), "keys") as home:
+        yield Keys(home)
 
 
 @pytest.fixture
@@ -263,10 +305,8 @@ def site(tmp_path, keys):
 @pytest.fixture
 def gnupghome(tmp_path):
     """An empty GNUPGHOME for the script, so a run never touches ~/.gnupg."""
-    home = tmp_path / "gnupghome"
-    home.mkdir(mode=0o700)
-    yield home
-    kill_gnupg_daemons(home)
+    with gnupg_home(tmp_path, "gnupghome") as home:
+        yield home
 
 
 @pytest.fixture
@@ -281,8 +321,7 @@ def hide(tmp_path):
             if not any((folder / name).exists() for name in names):
                 dirs.append(entry)
                 continue
-            shadow = tmp_path / ("path%d" % i)
-            shadow.mkdir()
+            shadow = Path(tempfile.mkdtemp(prefix="path%d-" % i, dir=tmp_path))
             for item in folder.iterdir():
                 if item.name not in names:
                     (shadow / item.name).symlink_to(item)
@@ -293,14 +332,22 @@ def hide(tmp_path):
 
 
 @pytest.fixture
-def run(site, gnupghome, tmp_path):
-    """Run fetch-bundle.sh against the site. Returns (process, bundle path)."""
+def run(site, gnupghome, tmp_path, hide):
+    """Run fetch-bundle.sh against the site. Returns (process, bundle path).
 
-    def _run(*args, path=None, env=None):
+    verifier "gpg" hides gpgv, so the script falls back to gpg. "none" hides
+    both. A later version option on the command line overrides the default.
+    """
+
+    def _run(*args, verifier="gpgv", path=None, env=None):
         bundle = tmp_path / "bundle"
         full_env = dict(os.environ, GNUPGHOME=str(gnupghome))
         full_env.update(site.env())
         full_env.update(env or {})
+        if verifier == "gpg":
+            path = hide("gpgv", "gpgv2")
+        elif verifier == "none":
+            path = hide("gpg", "gpgv", "gpg2", "gpgv2")
         if path:
             full_env["PATH"] = path
         cmd = [os.environ.get("FETCH_BUNDLE_BASH", "bash"), str(SCRIPT), "-o", str(bundle),
@@ -311,6 +358,8 @@ def run(site, gnupghome, tmp_path):
                "--cqlai-version", VERSIONS["cqlai"], "--cassandra-version", VERSIONS["cassandra"],
                "--opensearch-version", VERSIONS["opensearch"], *args]
         proc = subprocess.run(cmd, env=full_env, capture_output=True, text=True, timeout=300)
+        if "Signatures are checked with" in proc.stdout and verifier != "none":
+            assert "Signatures are checked with %s\n" % verifier in proc.stdout, proc.stdout
         return proc, bundle
 
     return _run

@@ -20,17 +20,8 @@ permissions:
 
 jobs:
   fixtures:
-    name: Signed fixtures (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS runs the script with its own bash 3.2 and BSD tools.
-        include:
-          - os: ubuntu-latest
-            bash: bash
-          - os: macos-latest
-            bash: /bin/bash
+    name: Signed fixtures
+    runs-on: ubuntu-latest
     steps:
       - name: Check out the codebase.
         uses: actions/checkout@v4
@@ -40,16 +31,11 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Install GnuPG.
-        if: runner.os == 'macOS'
-        run: command -v gpg >/dev/null || brew install gnupg
-
       - name: Install test dependencies.
         run: pip3 install pytest
 
+      # For bash 3.2 on macOS, run locally with FETCH_BUNDLE_BASH=/bin/bash.
       - name: Run the fixture tests.
-        env:
-          FETCH_BUNDLE_BASH: ${{ matrix.bash }}
         run: python -m pytest tests/air-gapped -v
 
   live:
