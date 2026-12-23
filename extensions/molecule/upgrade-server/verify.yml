@@ -1,0 +1,127 @@
+---
+- name: Check the upgrade
+  hosts: axonops_server
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the versions that prepare installed
+      ansible.builtin.slurp:
+        src: /root/upgrade-versions.json
+      register: prepared
+
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Remember the versions
+      ansible.builtin.set_fact:
+        older: "{{ (prepared.content | b64decode | from_json)['axon-server'] }}"
+        installed: "{{ ansible_facts.packages['axon-server'][0].version | default('none') }}"
+
+    # Case "upgraded"
+    - name: Check that axon-server is newer than the version from prepare
+      ansible.builtin.assert:
+        that:
+          - installed != 'none'
+          - installed | split('-') | first is version(older, '>')
+        fail_msg: "axon-server is {{ installed }}, which is not newer than {{ older }} from prepare."
+
+    - name: Read the state of axon-server
+      ansible.builtin.command:
+        argv: [systemctl, is-active, axon-server]
+      register: state
+      changed_when: false
+      failed_when: state.stdout != 'active'
+
+    - name: Check that axon-server listens on the API port and the agent port
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 60
+      loop: [8080, 1888]
+
+    - name: Read the process of axon-server
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=MainPID, --value, axon-server]
+      register: pid_before
+      changed_when: false
+
+    # Case "at the target": a second run prints the versions and changes nothing.
+    - name: Run upgrade_server again
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          inventory: {axon_server_version: latest}
+          ok: true
+          messages:
+            - "axon-server {{ installed | split('-') | first }} -> {{ installed | split('-') | first }}"
+            - '"changed": 0'
+
+    # Case "downgrade refused"
+    - name: Run upgrade_server with the version from prepare
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          extra: {axon_server_version: "{{ older }}"}
+          messages:
+            - >-
+              Refusing to downgrade axon-server on {{ inventory_hostname }} from
+              {{ installed | split('-') | first }} to {{ older }}. Nothing was changed.
+
+    # Case "pin not in the repository": a version newer than any release.
+    - name: Run upgrade_server with a version that does not exist
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          extra: {axon_server_version: "99.0.0"}
+          messages:
+            - "axon-server 99.0.0 was not found in the AxonOps repository on {{ inventory_hostname }}. Nothing was changed."
+
+    # Case "version required": not set, or empty or null with -e.
+    - name: Run upgrade_server without a version
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          messages: &version_required
+            - "Set axon_server_version to the version to install, or to latest. Nothing was changed."
+
+    - name: Run upgrade_server with an empty version
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          extra: {axon_server_version: ""}
+          messages: *version_required
+
+    - name: Run upgrade_server with a null version
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          extra: {axon_server_version: null}
+          messages: *version_required
+
+    # Case "latest with -e": -e also replaces the version that upgrade_server gives the role.
+    - name: Run upgrade_server with -e axon_server_version=latest
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          extra: {axon_server_version: latest}
+          messages:
+            - "axon_server_version=latest cannot be passed with -e"
+
+    - name: Read the installed packages again
+      ansible.builtin.package_facts:
+
+    - name: Read the process of axon-server again
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=MainPID, --value, axon-server]
+      register: pid_after
+      changed_when: false
+
+    - name: Check that the version and the process of axon-server are unchanged
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages['axon-server'][0].version == installed
+          - pid_after.stdout == pid_before.stdout
+          - pid_after.stdout | int > 0
+        fail_msg: >-
+          axon-server changed: version {{ installed }} -> {{ ansible_facts.packages['axon-server'][0].version }},
+          process {{ pid_before.stdout }} -> {{ pid_after.stdout }}.
