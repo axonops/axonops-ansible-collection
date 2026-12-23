@@ -124,7 +124,7 @@ Before the package install, the role compares `axon-dash` with the latest releas
 |----------|------|---------|-------------|
 | `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
 | `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object |
-| `axonops_version_check_host` | str | `localhost` | The host the request runs from |
+| `axonops_version_check_host` | str | `localhost` | The host the request runs from. A managed host needs Python 3.6 or later |
 | `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before any package changes |
 
 `axon_dash_version` is a pin when it is not empty. A pinned version older than the latest release prints:

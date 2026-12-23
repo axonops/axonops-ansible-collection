@@ -10,7 +10,7 @@ The check never stops an install unless `axonops_version_check_fail_on_outdated`
 
 ## Requirements
 
-- The check host (`localhost` by default) needs Python and HTTPS access to the version service, directly or through a proxy.
+- The check host (`localhost` by default) needs Python and HTTPS access to the version service, directly or through a proxy. A check host other than the control node needs Python 3.6 or later.
 - On Debian and Ubuntu, the installed versions come from `package_facts`, which needs `python3-apt` on the managed host. Without it the pinned versions are still compared.
 
 ## Role Variables
@@ -19,7 +19,7 @@ The check never stops an install unless `axonops_version_check_fail_on_outdated`
 |----------|------|---------|-------------|
 | `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
 | `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object. It must start with `https://` or `http://` and must not hold a user name or password |
-| `axonops_version_check_host` | str | `localhost` | The host the request runs from: `localhost` or a host in the inventory. It needs Python and access to the URL |
+| `axonops_version_check_host` | str | `localhost` | The host the request runs from: `localhost` or a host in the inventory. It needs Python (3.6 or later on a managed host) and access to the URL |
 | `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before the calling role changes any package. It never fails when the service could not be checked |
 
 Set these in inventory or play variables, so every role that runs the check sees them.
@@ -39,7 +39,7 @@ No request is made and the `agent`, `server` and `dash` roles print nothing. The
 - A bare `GET` to `axonops_version_check_url`. No query string, body, cookies or `Authorization` header, and nothing about the hosts or the organisation. The User-Agent is the generic `ansible-httpget`.
 - TLS certificates are always validated. Redirects are not followed: a `3xx` answer counts as "could not check" with the reason `HTTP 301`, `HTTP 302` and so on. The `http_proxy`, `https_proxy` and `no_proxy` environment variables of the check host are honoured.
 - Only `https://` and `http://` URLs are used. Plain `http` has no integrity protection: anyone on the network path can change the answer, for example on the way to an internal mirror. Prefer `https` for a mirror too.
-- A URL with a user name or password (`https://user:password@host/...`) is refused with the reason `the URL must not hold a user name or password`. No request is made, and messages and results show the URL without the user name and password.
+- A URL with a user name or password (`https://user:password@host/...`) is refused with the reason `the URL must not hold a user name or password`. No request is made, and messages and results show `the configured URL` in place of the URL. The same applies to any other URL the check refuses.
 - At most 5 seconds in total, DNS included. At most 1 MB of the answer is read.
 - At most one request per run for each URL and check host. With `serial`, later batches reuse the first result. Later plays in the same `ansible-playbook` run reuse it too. Nothing is kept for the next run.
 - The request runs from the check host with `become: false`.
@@ -168,7 +168,7 @@ The `axonops.axonops.latest_versions` module does the request and the `axonops.a
 
 ## Limits
 
-- With `strategy: free` the hosts do not wait for the request. Hosts that reach the comparison before the first host has fetched report `unknown`.
+- With `strategy: free` the other hosts wait up to 7 seconds for the host that fetches, one second at a time. A host that is still waiting after that reports `unknown`.
 - The check host must be `localhost` or a host in the inventory. Any other name gives the reason `axonops_version_check_host <name> is not in the inventory`, with no request. A check host that cannot run the request counts as "could not check".
 - `meta: clear_facts` drops the kept result, so the next check makes a new request.
 - On ansible-core 2.12 and 2.13 the request can carry an `Authorization` header from `~/.netrc` on the check host, if that file has an entry for the service host. ansible-core 2.14 and later turn netrc off for this request.

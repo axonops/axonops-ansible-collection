@@ -12,7 +12,7 @@ The check never stops an install unless `axonops_version_check_fail_on_outdated`
 |---|---|---|---|
 | `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
 | `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object. It must start with `https://` or `http://` and must not hold a user name or password |
-| `axonops_version_check_host` | str | `localhost` | The host the request runs from: `localhost` or a host in the inventory. It needs Python and access to the URL |
+| `axonops_version_check_host` | str | `localhost` | The host the request runs from: `localhost` or a host in the inventory. It needs Python (3.6 or later on a managed host) and access to the URL |
 | `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before the calling role changes any package. It never fails when the service could not be checked |
 
 Set these in inventory or play variables, so the `agent`, `server` and `dash` roles see them too.

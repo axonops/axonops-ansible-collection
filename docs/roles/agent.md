@@ -82,7 +82,7 @@ Before the package install, the role compares `axon-agent` with the latest relea
 |----------|------|---------|-------------|
 | `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
 | `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object |
-| `axonops_version_check_host` | str | `localhost` | The host the request runs from |
+| `axonops_version_check_host` | str | `localhost` | The host the request runs from. A managed host needs Python 3.6 or later |
 | `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before the agent role changes any package |
 
 The Java agent in `axon_java_agent` is checked too: Cassandra Java agents against `cassandra-agent`, Kafka Java agents against `kafka-agent`. DSE Java agents, Java agents whose releases stopped at 1.0.x (`axon-cassandra3.0-agent`, `axon-cassandra2.2-agent`, `axon-kafka2-agent`) and an empty `axon_java_agent` get no hint. The full list is in [version_check](version_check.md#packages-and-service-keys). `axon_agent_version` and `axon_java_agent_version` are pins when they are not empty. A pinned version older than the latest release prints:
