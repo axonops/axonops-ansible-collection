@@ -14,18 +14,26 @@
   check_mode: false
   failed_when: false
 
-# The wait for the client port needs the port from the cassandra.yaml that Cassandra uses.
+# The wait for the client port needs the port that Cassandra uses: -Dcassandra.native_transport_port
+# on its command line, else native_transport_port in its cassandra.yaml (-Dcassandra.config, or
+# the one in its configuration folder), else 9042.
 - name: Read the cassandra.yaml that Cassandra uses
   ansible.builtin.slurp:
-    src: "{{ _cassandra.config_real }}/cassandra.yaml"
+    src: "{{ _yaml_file }}"
   register: _cassandra_yaml
-  when: _cassandra.config_real | default('') | length > 0
+  failed_when: false
+  when: _cassandra.native_port | default('') | length == 0 and _yaml_file | length > 0
+  vars:
+    _yaml_file: >-
+      {{ _cassandra.config_file | default('', true)
+         or ((_cassandra.config_real ~ '/cassandra.yaml') if _cassandra.config_real | default('') | length > 0 else '') }}
 
 - name: Remember the client port
   ansible.builtin.set_fact:
     _client_port: >-
-      {{ (((_cassandra_yaml.content | b64decode | from_yaml) if _cassandra_yaml.content is defined else {}) or {})
-         .native_transport_port | default(9042, true) | int }}
+      {{ _cassandra.native_port | default('', true)
+         or ((((_cassandra_yaml.content | b64decode | from_yaml) if _cassandra_yaml.content is defined else {}) or {})
+             .native_transport_port | default(9042, true)) }}
 
 - name: Flush writes to disk and stop accepting requests
   ansible.builtin.command:

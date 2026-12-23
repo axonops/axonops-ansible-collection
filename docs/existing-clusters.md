@@ -253,8 +253,9 @@ For each node, the playbook:
 4. Runs `nodetool drain`, which writes memory to disk and stops accepting requests.
 5. Restarts the Cassandra service.
 6. Waits until the node accepts client connections (`nodetool statusbinary`), then until a
-   socket listens on its client port (`native_transport_port` in the `cassandra.yaml` that
-   Cassandra reads, or 9042 when it is not set), then until every node is up and normal again.
+   socket listens on its client port, then until every node is up and normal again. The port is
+   `-Dcassandra.native_transport_port` on the command line of the running Cassandra, or else
+   `native_transport_port` in the `cassandra.yaml` that it reads, or else 9042.
    A node that did not accept client connections before the restart
    (`start_native_transport: false`) is only waited for until every node is up.
 7. When `axon_agent_cassandra_config_directory` is set, as in the inventory from Step 2, checks

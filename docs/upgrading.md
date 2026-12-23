@@ -256,17 +256,24 @@ dashboard, so there only the agents are upgraded.
 
 `axon_agent_customer_name` must be set, as for `connect_existing_cluster`.
 
-A set `axon_agent_version` or `axon_java_agent_version` is used as given. An empty one means
-the newest version in the AxonOps repository: the `Candidate:` line of `apt-cache policy` on
-Debian and Ubuntu, `dnf repoquery` on Rocky Linux and RHEL. Versions are compared without the
-package revision, so `2.0.36-1` counts as `2.0.36`. An agent that is already at the target, or
-newer than the newest version in the repository, is left alone.
+An empty `axon_agent_version` or `axon_java_agent_version` means the newest version in the
+AxonOps repository: the `Candidate:` line of `apt-cache policy` on Debian and Ubuntu, and
+`dnf repoquery --refresh` on Rocky Linux and RHEL. A set one must be in the repository. It may
+leave out the package revision: `1.1.2` selects `1.1.2-1`. On Rocky Linux and RHEL only
+revision 1 can be installed, because the `agent` role adds `-1` to the version.
+
+Versions are compared without the package revision, so `2.0.36-1` counts as `2.0.36`. An agent
+that is already at the target, or newer than the newest version in the repository, is left
+alone. A new revision of the installed version, for example `2.0.36-2` after `2.0.36-1`, is
+therefore not installed.
 
 ### What the playbook does
 
 First, on every node at the same time, it plans the upgrade and changes nothing:
 
-1. It reads the installed versions. On Debian and Ubuntu it refreshes the package lists.
+1. It reads the installed versions and the versions in the AxonOps repository. On Debian and
+   Ubuntu it refreshes the package lists first; on Rocky Linux and RHEL `dnf` refreshes its
+   metadata.
 2. It works out the target of each agent and prints one line per agent and node:
 
    ```text
@@ -298,8 +305,10 @@ Then, one node at a time:
    1. `nodetool drain`, which writes memory to disk and stops accepting requests.
    2. A restart of the service `cassandra_service`.
    3. A wait until `nodetool statusbinary` prints `running`.
-   4. A wait until a socket listens on the client port: `native_transport_port` in the
-      `cassandra.yaml` that Cassandra reads, or 9042 when it is not set.
+   4. A wait until a socket listens on the client port. The port is
+      `-Dcassandra.native_transport_port` on the command line of the running Cassandra, or
+      else `native_transport_port` in the `cassandra.yaml` that it reads (from
+      `-Dcassandra.config` or its configuration folder), or else 9042.
    5. A wait until every node is up and normal, with the same number of nodes as before.
    6. When `axon_agent_cassandra_config_directory` is set, a check that the restarted
       Cassandra runs the Java agent and has the group memberships that
@@ -309,7 +318,14 @@ Then, one node at a time:
    (`start_native_transport: false`) is not waited for in steps 3 and 4. Each wait gets
    `cassandra_restart_timeout` seconds.
 
-At the end, it lists the nodes where the Java agent changed but Cassandra was not restarted.
+When the Java agent changed and Cassandra was not restarted, it prints, for that node:
+
+```text
+Cassandra must restart on cass1 to load Java agent 1.1.2.
+```
+
+This line stays in the output also when the run stops at a later node. At the end, the run
+lists all such nodes again. A dry run lists none, because it changes no package.
 
 ### The Cassandra restart
 
@@ -338,9 +354,8 @@ To restart Cassandra as part of the upgrade, one node at a time with the checks 
 ansible-playbook -i inventory upgrade-agents.yml
 ```
 
-In our view this is the better choice when the run happens in a maintenance window: each node
-is upgraded and restarted before the next one is touched, and no node is left with a Java agent
-that differs between disk and memory.
+Use this inside a maintenance window: each node is upgraded and restarted before the next one
+is touched, and no node is left with a Java agent that differs between disk and memory.
 
 ### Dry run
 
@@ -363,9 +378,10 @@ A second run after a successful one changes nothing.
 | `axon-agent is not installed on <node>, so there is nothing to upgrade. Nothing was changed.` | The node was never connected. Run `connect_existing_cluster` or the `agent` role first |
 | `<Java agent package> is not installed on <node>, so there is nothing to upgrade. Nothing was changed.` | `axon_java_agent` names another package than the one on the node. Moving to another Java agent package is not an upgrade |
 | `Refusing to downgrade <package> on <node> from <installed> to <target>. Nothing was changed.` | A pinned version is lower than the installed one |
+| `<package> <version> was not found in the AxonOps repository on <node>. Nothing was changed.` | The pinned version is not in the AxonOps repository, or on Rocky Linux and RHEL it has another revision than 1 |
 | `<package> was not found in the AxonOps repository on <node>. Nothing was changed.` | The version is not pinned and the AxonOps package source on the node has no version of the package |
 | `upgrade_agents does not support offline installs.` | `has_internet_access` is `false` or `axon_java_agent_force_offline_install` is `true` |
-| `Set axon_agent_customer_name and axon_java_agent` | One of the two is not set |
+| `Set axon_agent_customer_name and axon_java_agent` | One of the two is not set, or `axon_java_agent` is null. Set it to an empty string for nodes without a Java agent |
 | `An empty axon_agent_version or axon_java_agent_version passed with -e is not supported` | An empty version was passed with `-e`. Leave the variable out for the newest version |
 | `Not every node is up and normal, so this node was not restarted` | A node in the cluster is down, leaving, joining or moving. Nothing changes on the node |
 | `nodetool status failed on <node>` | Cassandra does not run, or `cassandra_nodetool`, `cassandra_jmx_user` or `cassandra_jmx_password` is wrong |
@@ -376,8 +392,10 @@ The run also stops with the messages of `rolling_restart` when a restart fails. 
 
 The `upgrade-agents` Molecule scenario in `extensions/molecule/` tests the playbook on the same
 platforms as the `existing-cluster` scenario: a Go agent upgrade, a second run that changes
-nothing, a dry run, a refused downgrade, a node down, and a Java agent upgrade without and with
-the Cassandra restart on a client port other than 9042.
+nothing, a dry run, a refused downgrade, a pinned version that the repository does not have, a
+node down, and a Java agent upgrade without and with the Cassandra restart on a client port
+other than 9042. Unit tests in `tests/unit/playbooks/` check how the targets are worked out and
+how the port and `cassandra.yaml` are read from the Cassandra command line.
 
 ## Recovery after a failed upgrade
 

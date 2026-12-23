@@ -21,17 +21,19 @@
   vars:
     _service: "{{ cassandra_service | default('cassandra', true) }}"
     _restart: "{{ upgrade_restart_cassandra | default(false) | bool }}"
+    _os_family: "{{ ansible_facts.os_family }}"
+    _installed_packages: "{{ ansible_facts.packages }}"
     # The agents to upgrade, each with the pinned version or empty for the newest.
     _packages: >-
       {{ [{'name': 'axon-agent', 'pin': axon_agent_version | default('', true) | string}]
          + ([{'name': axon_java_agent, 'pin': axon_java_agent_version | default('', true) | string}]
-            if axon_java_agent | default('') | length > 0 else []) }}
+            if axon_java_agent | default('', true) | length > 0 else []) }}
   tasks:
     - name: Check the settings
       ansible.builtin.assert:
         that:
           - axon_agent_customer_name | default('', true) | length > 0
-          - axon_java_agent is defined
+          - axon_java_agent is defined and axon_java_agent is not none
         fail_msg: >-
           Set axon_agent_customer_name and axon_java_agent (empty for no Java agent), as for
           connect_existing_cluster. Nothing was changed.
@@ -68,64 +70,24 @@
       loop_control:
         label: "{{ item.name }}"
 
-    - name: Find the newest versions in the AxonOps repository
+    # Every agent, also a pinned one, so that a pin that the repository does not have stops
+    # the run here and not on the first node.
+    - name: Query the AxonOps repository
       ansible.builtin.command:
         argv: >-
           {{ ['apt-cache', 'policy', item.name] if ansible_facts.os_family == 'Debian' else
-             ['dnf', 'repoquery', '--quiet', '--latest-limit', '1', '--queryformat', '%{version}',
-              '--disablerepo=*', '--enablerepo=axonops*', item.name] }}
+             ['dnf', 'repoquery', '--refresh', '--quiet']
+             + (['--showduplicates'] if item.pin | length > 0 else ['--latest-limit', '1'])
+             + ['--queryformat', '%{version}-%{release}', '--disablerepo=*', '--enablerepo=axonops*', item.name] }}
       loop: "{{ _packages }}"
       loop_control:
         label: "{{ item.name }}"
       register: _repository
       changed_when: false
       check_mode: false
-      when: item.pin | length == 0
 
-    # Versions are compared without the package revision: 2.0.36-1 is 2.0.36.
-    - name: Check the versions
-      ansible.builtin.assert:
-        that:
-          - _pin | length > 0 or _newest | length > 0
-          - _pin | length == 0 or (_pin | split('-') | first) is version(_installed | split('-') | first, '>=')
-        fail_msg: >-
-          {{ ('Refusing to downgrade ' ~ _name ~ ' on ' ~ inventory_hostname ~ ' from ' ~ _installed ~ ' to ' ~ _pin
-              ~ '. Nothing was changed.') if _pin | length > 0 else
-             (_name ~ ' was not found in the AxonOps repository on ' ~ inventory_hostname ~ '. Nothing was changed. '
-              ~ 'Check the AxonOps package source, or set axon_agent_version and axon_java_agent_version.') }}
-        quiet: true
-      loop: "{{ _repository.results }}"
-      loop_control:
-        label: "{{ item.item.name }}"
-      vars: &versions
-        _name: "{{ item.item.name }}"
-        _pin: "{{ item.item.pin }}"
-        _installed: "{{ ansible_facts.packages[item.item.name] | map(attribute='version') | first }}"
-        _newest: >-
-          {{ ((item.stdout | default('') | regex_findall('Candidate: *(\S+)') | first | default(''))
-              if ansible_facts.os_family == 'Debian' else
-              (item.stdout_lines | default([]) | map('trim') | select | list | last | default('')))
-             | regex_replace('^\(none\)$', '') }}
-        # A pinned version is used as given. Without one, the newest version, unless it is not
-        # newer than the installed one.
-        _target: >-
-          {{ _pin if _pin | length > 0 else
-             (_newest if (_newest | split('-') | first) is version(_installed | split('-') | first, '>') else _installed) }}
-        _change: "{{ (_target | split('-') | first) is version(_installed | split('-') | first, '>') }}"
-
-    - name: Start the plan
-      ansible.builtin.set_fact:
-        _upgrade_agents_plan: []
-
-    - name: Plan each agent
-      ansible.builtin.set_fact:
-        _upgrade_agents_plan: >-
-          {{ _upgrade_agents_plan + [{'name': _name, 'installed': _installed,
-                                      'target': _target if _change | bool else _installed, 'change': _change | bool}] }}
-      loop: "{{ _repository.results }}"
-      loop_control:
-        label: "{{ item.item.name }}"
-      vars: *versions
+    - name: Work out the target of each agent
+      ansible.builtin.include_tasks: tasks/plan_agents.yml
 
     - name: Show the plan
       ansible.builtin.debug:
@@ -233,10 +195,18 @@
           ansible.builtin.include_tasks: tasks/restart_cassandra.yml
           when: _java.change and _restart and not ansible_check_mode
 
-        - name: Remember that Cassandra must restart to load the new Java agent
-          ansible.builtin.set_fact:
-            _upgrade_agents_restart_pending: true
-          when: _java.change and not _restart
+        # Printed here too, so that it is not lost when the run stops at a later node. A dry
+        # run changes no package, so no node needs a restart after it.
+        - name: Report that Cassandra must restart to load the new Java agent
+          when: _java.change and not _restart and not ansible_check_mode
+          block:
+            - name: Remember that Cassandra must restart to load the new Java agent
+              ansible.builtin.set_fact:
+                _upgrade_agents_restart_pending: true
+
+            - name: Say that Cassandra must restart to load the new Java agent
+              ansible.builtin.debug:
+                msg: "Cassandra must restart on {{ inventory_hostname }} to load Java agent {{ _java.target }}."
       always:
         - name: Delete the file with the JMX login
           ansible.builtin.file:
