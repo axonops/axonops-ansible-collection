@@ -394,9 +394,10 @@ cassandra_jemalloc_enabled: true
 # Where jemalloc comes from: "github" builds the pinned release below into
 # /opt/jemalloc/<version>, "os" installs the OS package (libjemalloc2 on
 # Debian/Ubuntu, jemalloc from EPEL on the RedHat family).
-# Not set by default: the role uses "os" on a host where Cassandra is already
-# installed, so an upgrade of the collection does not restart running nodes,
-# and "github" on a new host. Set it to pin the choice.
+# Not set by default: the role keeps what CASSANDRA_LIBJEMALLOC in the current
+# cassandra-env.sh uses (the OS library, or an earlier /opt/jemalloc build),
+# so an upgrade of the collection does not restart running nodes. A host
+# without it gets "github". Set it to pin the choice.
 # cassandra_jemalloc_source: github
 # Changing cassandra_jemalloc_version needs the matching cassandra_jemalloc_checksum
 # (the sha256 of jemalloc-<version>.tar.bz2 on the GitHub release page).
@@ -406,6 +407,10 @@ cassandra_jemalloc_checksum: "sha256:200776fac271093e7c2f21edd6d62657ecd2be578d9
 # air-gapped hosts.
 cassandra_jemalloc_url: "https://github.com/jemalloc/jemalloc/releases/download/\
   {{ cassandra_jemalloc_version }}/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2"
+# Folder the build runs in (a temp folder is made under it and removed after).
+# It must allow exec: /tmp is often mounted noexec on hardened hosts. A missing
+# folder is created as root, 0755; an existing one is used as it is.
+cassandra_jemalloc_build_dir: /usr/local/src
 # Path written to CASSANDRA_LIBJEMALLOC in cassandra-env.sh. Set by the role
 # (the GitHub build, or the OS library it finds). A value set here wins, and
 # then nothing is downloaded or built.
