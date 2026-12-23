@@ -19,7 +19,7 @@ DOCUMENTATION = r"""
       is dropped, so that package is unknown.
     - The file also holds C(version_core), which returns the leading x.y.z of a version string, or an empty string,
       C(axonops_pinned_warning), which returns the warning line for one entry,
-      and C(axonops_safe_url), which returns a URL without any user name or password.
+      and C(axonops_safe_url), which returns the URL, or C(the configured URL) for a URL the check refuses.
   options:
     _input:
       description:

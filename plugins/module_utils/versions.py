@@ -16,7 +16,7 @@ import re
 import socket
 import threading
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 from ansible.module_utils.urls import open_url
 
@@ -151,16 +151,13 @@ def url_problem(url):
 
 
 def safe_url(url):
-    """Return the URL without any user name or password, for messages and results."""
-    if not isinstance(url, str):
-        return ""
-    try:
-        parts = urlsplit(url.strip())
-    except ValueError:
+    """Return the URL for messages and results, or "the configured URL" when url_problem refuses it.
+
+    A refused URL can hold a user name or password, so it is never shown.
+    """
+    if url_problem(url):
         return "the configured URL"
-    if "@" not in parts.netloc:
-        return url.strip()
-    return urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+    return url.strip()
 
 
 def _size_text(max_bytes):
