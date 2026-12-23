@@ -27,5 +27,5 @@
     - role: java
       vars:
         java_use_zulu: true
-        #java_pkg: openjdk-11-jre-headless
+        # java_pkg: openjdk-11-jre-headless
     - role: cassandra

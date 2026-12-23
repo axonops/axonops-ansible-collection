@@ -1,0 +1,37 @@
+---
+# One case of "Verify the jemalloc source check on other install layouts":
+# write cassandra-env.sh where the layout keeps it, run the source check and
+# compare the result.
+- name: "GIVEN — the conf folder of the {{ verify_case.name }}"
+  ansible.builtin.file:
+    path: "{{ _verify_env | dirname }}"
+    state: directory
+    mode: "0755"
+  vars:
+    _verify_env: >-
+      {{ verify_pkg_env if verify_case.format == 'pkg'
+         else verify_case.root ~ '/cassandra/conf/cassandra-env.sh' }}
+
+- name: "GIVEN — cassandra-env.sh of the {{ verify_case.name }}"
+  ansible.builtin.copy:
+    dest: >-
+      {{ verify_pkg_env if verify_case.format == 'pkg'
+         else verify_case.root ~ '/cassandra/conf/cassandra-env.sh' }}
+    content: "{{ verify_case.env }}\n"
+    mode: "0644"
+
+- name: "WHEN — the source check runs for the {{ verify_case.name }}"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../tasks/jemalloc-source.yml"
+  vars:
+    cassandra_install_format: "{{ verify_case.format }}"
+    cassandra_install_root: "{{ verify_case.root }}"
+
+- name: "THEN — the {{ verify_case.name }} gets the expected source"
+  ansible.builtin.assert:
+    that:
+      - _cassandra_jemalloc_detected_source == verify_case.source
+      - _cassandra_jemalloc_keep_path == verify_case.keep
+    fail_msg: >-
+      {{ verify_case.name }}: got source {{ _cassandra_jemalloc_detected_source | default('unset') }}
+      and keep path '{{ _cassandra_jemalloc_keep_path | default('unset') }}',
+      expected {{ verify_case.source }} and '{{ verify_case.keep }}'

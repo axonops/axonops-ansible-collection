@@ -138,7 +138,8 @@
           removed: {{ verify_packages_before | difference(ansible_facts.packages.keys() | sort) }})
 
 # The role runs again with the converge variables but without
-# cassandra_jemalloc_source, as after an upgrade of the collection.
+# cassandra_jemalloc_source, as after an upgrade of the collection. An
+# unrelated /opt/jemalloc build exists; cassandra-env.sh decides.
 - name: Verify an existing host keeps the OS package
   hosts: all
   vars:
@@ -158,6 +159,20 @@
       ansible.builtin.stat:
         path: "{{ cassandra_env_path }}"
       register: verify_existing_env_before
+
+    - name: GIVEN — the lib folder of a jemalloc 5.3.0 build
+      ansible.builtin.file:
+        path: /opt/jemalloc/5.3.0/lib
+        state: directory
+        mode: "0755"
+
+    - name: GIVEN — an unrelated jemalloc build under /opt/jemalloc
+      ansible.builtin.copy:
+        dest: /opt/jemalloc/5.3.0/lib/libjemalloc.so.2
+        content: ""
+        owner: root
+        group: root
+        mode: "0755"
   roles:
     - role: cassandra
   handlers:
@@ -173,7 +188,7 @@
 
     - name: THEN — check that nothing was built
       ansible.builtin.stat:
-        path: /opt/jemalloc
+        path: /opt/jemalloc/5.4.0
       register: verify_existing_opt
 
     - name: THEN — the OS package is kept, nothing changes and Cassandra is not restarted
@@ -191,6 +206,99 @@
           an existing host did not keep the OS package
           (message={{ _cassandra_jemalloc_source_msg.msg | default('none') }},
           restart notified={{ verify_existing_restart | default(false) }})
+
+    - name: Remove the unrelated jemalloc build
+      ansible.builtin.file:
+        path: /opt/jemalloc
+        state: absent
+
+# The source check reads CASSANDRA_LIBJEMALLOC from the cassandra-env.sh of a
+# package install, or of a tar install under another cassandra_install_root.
+- name: Verify the jemalloc source check on other install layouts
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - ../../defaults/main.yml
+  vars:
+    verify_pkg_env: "{{ '/etc/cassandra/cassandra-env.sh' if ansible_os_family == 'Debian' else '/etc/cassandra/conf/cassandra-env.sh' }}"
+    verify_root: /srv/jemalloc-layout-test
+    verify_cases:
+      - name: package install on an older GitHub build
+        format: pkg
+        root: /opt
+        env: 'CASSANDRA_LIBJEMALLOC="/opt/jemalloc/5.3.0/lib/libjemalloc.so.2"'
+        source: github
+        keep: /opt/jemalloc/5.3.0/lib/libjemalloc.so.2
+      - name: package install on the OS library
+        format: pkg
+        root: /opt
+        env: 'CASSANDRA_LIBJEMALLOC="/usr/lib64/libjemalloc.so.2"'
+        source: os
+        keep: ""
+      - name: tar install under another root on the OS library
+        format: tar
+        root: /srv/jemalloc-layout-test
+        env: 'CASSANDRA_LIBJEMALLOC="/usr/lib/x86_64-linux-gnu/libjemalloc.so.2"'
+        source: os
+        keep: ""
+      - name: tar install under another root without the setting
+        format: tar
+        root: /srv/jemalloc-layout-test
+        env: "# stock cassandra-env.sh"
+        source: github
+        keep: ""
+      - name: tar install under another root on a build that is gone
+        format: tar
+        root: /srv/jemalloc-layout-test
+        env: 'CASSANDRA_LIBJEMALLOC="/opt/jemalloc/5.2.0/lib/libjemalloc.so.2"'
+        source: github
+        keep: ""
+  tasks:
+    - name: GIVEN — whether /etc/cassandra exists before the test
+      ansible.builtin.stat:
+        path: /etc/cassandra
+      register: verify_etc_cassandra
+
+    - name: GIVEN — the lib folder of a jemalloc 5.3.0 build
+      ansible.builtin.file:
+        path: /opt/jemalloc/5.3.0/lib
+        state: directory
+        mode: "0755"
+
+    - name: GIVEN — an older GitHub build
+      ansible.builtin.copy:
+        dest: /opt/jemalloc/5.3.0/lib/libjemalloc.so.2
+        content: ""
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: WHEN — the source check runs for each layout
+      ansible.builtin.include_tasks: tasks/layout-case.yml
+      loop: "{{ verify_cases }}"
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.name }}"
+
+    - name: WHEN — the source check runs where no cassandra-env.sh exists
+      ansible.builtin.include_tasks: ../../tasks/jemalloc-source.yml
+      vars:
+        cassandra_install_root: /srv/jemalloc-layout-missing
+
+    - name: THEN — a host without cassandra-env.sh gets the GitHub build
+      ansible.builtin.assert:
+        that:
+          - _cassandra_jemalloc_detected_source == 'github'
+          - _cassandra_jemalloc_keep_path == ''
+
+    - name: Remove the test layouts
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /opt/jemalloc
+        - "{{ verify_root }}"
+        - "{{ '/etc/cassandra' if not verify_etc_cassandra.stat.exists else verify_pkg_env }}"
 
 - name: Verify switching an existing host to the GitHub build
   hosts: all
@@ -217,7 +325,8 @@
         cassandra_jemalloc_source: github
 
     - name: THEN — gcc is looked up on the PATH
-      ansible.builtin.shell: command -v gcc
+      # command -v is a shell builtin
+      ansible.builtin.shell: command -v gcc  # noqa: command-instead-of-shell
       register: verify_switch_gcc
       changed_when: false
       failed_when: false
