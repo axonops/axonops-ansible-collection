@@ -400,8 +400,9 @@
 # CASSANDRA_LIBJEMALLOC at it, leave nothing world-writable and no build
 # leftovers. A later pinned version MUST NOT rebuild or restart a host that
 # already uses a build. The build MUST remove exactly the packages it added,
-# clean up after an interrupted build, honour cassandra_jemalloc_build_dir
-# and reject an unsupported OS family. A user-set
+# only warn about the record of an interrupted build, honour
+# cassandra_jemalloc_build_dir and reject an unsupported OS family unless the
+# user set the library path. A user-set
 # cassandra_libjemalloc_path MUST be kept, with nothing downloaded or built.
 - name: Verify jemalloc built from GitHub
   hosts: all
@@ -572,38 +573,36 @@
     verify_build_dir: /var/lib/jemalloc-build-test
   tasks:
 
-    - name: GIVEN — a package left by an interrupted build
+    - name: GIVEN — a package that an interrupted build installed
       ansible.builtin.package:
         name: bc
         state: present
 
-    - name: GIVEN — the package record of that interrupted build
-      ansible.builtin.copy:
-        dest: /opt/jemalloc/.build-packages
-        content: '["bc"]'
-        owner: root
-        group: root
-        mode: "0600"
+    # Packages installed since may depend on the recorded ones, so the role
+    # only warns about them
+    - name: WHEN — the jemalloc tasks find the record of an interrupted build
+      ansible.builtin.include_tasks: tasks/record-case.yml
+      loop:
+        - name: a valid record
+          content: '["bc"]'
+          mode: "0600"
+          warning: "They are left installed: bc."
+        - name: a record that is not 0600
+          content: '["bc"]'
+          mode: "0644"
+          warning: "is not a root-owned 0600 file"
+        - name: a record that is not a list
+          content: '{"bc": 1}'
+          mode: "0600"
+          warning: "is not a root-owned 0600 file"
+      loop_control:
+        loop_var: verify_record_case
+        label: "{{ verify_record_case.name }}"
 
-    - name: WHEN — the jemalloc tasks run while the 5.4.0 build is present
-      ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
-      vars:
-        cassandra_jemalloc_source: github
-
-    - name: THEN — gather the installed packages
-      ansible.builtin.package_facts:
-
-    - name: THEN — check the package record
-      ansible.builtin.stat:
-        path: /opt/jemalloc/.build-packages
-      register: verify_record
-
-    - name: THEN — the package of the interrupted build is removed with its record
-      ansible.builtin.assert:
-        that:
-          - "'bc' not in ansible_facts.packages"
-          - not verify_record.stat.exists
-        fail_msg: the role did not clean up after an interrupted build
+    - name: Remove the package of the interrupted build
+      ansible.builtin.package:
+        name: bc
+        state: absent
 
     # Later tasks of the role can install gcc again: on Debian and Ubuntu the
     # cqlsh venv installs python3-pip, which recommends build-essential. So the
@@ -721,6 +720,25 @@
         that:
           - verify_jemalloc_tmp.matched == 0
         fail_msg: "jemalloc temp files left: {{ verify_jemalloc_tmp.files | map(attribute='path') | list }}"
+
+    - name: WHEN — the jemalloc tasks run on an unsupported OS family with a user-set path
+      block:
+        - name: Include the jemalloc tasks as on Suse with cassandra_libjemalloc_path set
+          ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
+          vars:
+            cassandra_libjemalloc_path: /opt/custom/libjemalloc.so.2
+            ansible_os_family: Suse
+      rescue:
+        - name: Record the failure
+          ansible.builtin.set_fact:
+            verify_family_path_failed: true
+            verify_family_path_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: THEN — a user-set path needs no supported OS family
+      ansible.builtin.assert:
+        that:
+          - not (verify_family_path_failed | default(false) | bool)
+        fail_msg: "a user-set path failed on Suse: {{ verify_family_path_msg | default('') }}"
 
     - name: GIVEN — a user-set library path
       ansible.builtin.set_fact:
