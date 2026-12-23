@@ -1,0 +1,207 @@
+---
+# Upgrades the AxonOps server (axon-server), one host at a time. It refuses a downgrade, prints
+# the versions before and after, and waits until axon-server listens again on its API port and
+# its agent port.
+#
+#   ansible-playbook axonops.axonops.upgrade_server -i inventory -e axon_server_version=2.1.0
+#
+# WARNING: use the same inventory and vault as the install. The server role runs again and
+# writes /etc/axonops/axon-server.yml from them, so a setting that is missing falls back to the
+# role default. Run with --check first. When the "Configure axon-server" task reports a change,
+# compare the inventory and the vault with the ones from the install.
+#
+# axon_server_version is required: a version in the AxonOps repository, or latest for the
+# newest one. Set latest in the inventory, not with -e. Upgrade axon-dash first, with
+# upgrade_dash: axon-server 2.1.0 or later needs axon-dash 2.1.0 or later. Each host gets
+# upgrade_wait_timeout seconds (default 300) for each port to listen; after that the run stops.
+- name: Upgrade the AxonOps server one host at a time
+  hosts: "{{ axon_server_hosts | default('axonops_server') }}"
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  environment:
+    # needrestart on Ubuntu only lists the services to restart, it does not ask.
+    NEEDRESTART_MODE: l
+  vars:
+    _requested: "{{ axon_server_version | default('', true) | string | trim }}"
+    _latest: "{{ _requested == 'latest' }}"
+    _debian: "{{ ansible_facts['os_family'] == 'Debian' }}"
+    # The installed version, without the package revision.
+    _installed: "{{ (ansible_facts.packages['axon-server'] | default([{'version': ''}]))[0].version | split('-') | first }}"
+    _api_listen: "{{ axon_server_api_listen_address | default('', true) }}"
+    _agents_listen: "{{ axon_server_listen_address | default('0.0.0.0', true) }}"
+    _api_host: "{{ '127.0.0.1' if _api_listen in ['', '0.0.0.0'] else _api_listen }}"
+    _agents_host: "{{ '127.0.0.1' if _agents_listen == '0.0.0.0' else _agents_listen }}"
+    _api_port: "{{ axon_server_listen_port | default(8080, true) | int }}"
+    _agents_port: "{{ axon_server_agents_port | default(1888, true) | int }}"
+    _wait: "{{ upgrade_wait_timeout | default(300, true) | int }}"
+  pre_tasks:
+    - name: Check that axon_server_version is set
+      ansible.builtin.assert:
+        that: _requested | length > 0
+        fail_msg: Set axon_server_version to the version to install, or to latest. Nothing was changed.
+        quiet: true
+
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Remember the installed version
+      ansible.builtin.set_fact:
+        _server_before: "{{ _installed }}"
+
+    - name: Check that axon-server is installed
+      ansible.builtin.assert:
+        that: _server_before | length > 0
+        fail_msg: >-
+          axon-server is not installed on {{ inventory_hostname }}, so there is nothing to upgrade.
+          Nothing was changed. Install it with the server role first.
+        quiet: true
+
+    # So that latest finds the newest version and a pin is checked against current lists.
+    - name: Refresh the package lists
+      ansible.builtin.apt:
+        update_cache: true
+      check_mode: false
+      changed_when: false
+      when: _debian | bool
+
+    # apt-cache policy prints the newest version as "Candidate:", apt-cache madison prints
+    # "package | version | source" for each version. dnf refreshes the AxonOps metadata here.
+    - name: Read the versions of axon-server in the repository
+      ansible.builtin.command:
+        argv: >-
+          {{ ['apt-cache', 'policy' if _latest | bool else 'madison', 'axon-server'] if _debian | bool else
+             ['dnf', 'repoquery', '--refresh', '--quiet']
+             + (['--latest-limit', '1'] if _latest | bool else ['--showduplicates'])
+             + ['--queryformat', _format, '--disablerepo=*', '--enablerepo=axonops*', 'axon-server'] }}
+      vars:
+        # One version and release per line.
+        _format: "%{version}-%{release}\n"
+      register: _server_repo
+      changed_when: false
+      check_mode: false
+
+    - name: Remember the versions in the repository
+      ansible.builtin.set_fact:
+        _server_available: >-
+          {{ (_server_repo.stdout_lines | select('match', '^\s*Candidate:') | map('regex_replace', '^\s*Candidate:\s*', '')
+              | map('trim') | reject('eq', '(none)') | list)
+             if _debian | bool and _latest | bool else
+             (_server_repo.stdout_lines | map('regex_replace', '^[^|]*[|]\s*([^|\s]+)\s*[|].*$', '\1')
+              | map('trim') | reject('eq', '') | list) }}
+
+    # A version matches with or without the package revision: 2.1.0 matches 2.1.0-1.
+    - name: Check that the version is in the repository
+      ansible.builtin.assert:
+        that: _matches | length > 0
+        fail_msg: >-
+          axon-server {{ '' if _latest | bool else _requested ~ ' ' }}was not found in the AxonOps
+          repository on {{ inventory_hostname }}. Nothing was changed.
+        quiet: true
+      vars:
+        _matches: >-
+          {{ _server_available if _latest | bool else
+             _server_available | select('match', '^' ~ (_requested | regex_escape) ~ '(-|$)') | list }}
+
+    # apt needs the exact package version, so on Debian and Ubuntu the target is the version
+    # from the repository. With latest and nothing newer there, the target is the installed
+    # version.
+    - name: Work out the target version
+      ansible.builtin.set_fact:
+        _server_target: >-
+          {{ (_newest if _newest | split('-') | first is version(_server_before, '>')
+              else ansible_facts.packages['axon-server'][0].version)
+             if _latest | bool else
+             ((_server_available | select('match', '^' ~ (_requested | regex_escape) ~ '(-|$)') | first)
+              if _debian | bool else _requested) }}
+      vars:
+        _newest: "{{ _server_available | first }}"
+
+    - name: Refuse a downgrade
+      ansible.builtin.assert:
+        that: _server_target | split('-') | first is version(_server_before, '>=')
+        fail_msg: >-
+          Refusing to downgrade axon-server on {{ inventory_hostname }} from {{ _server_before }}
+          to {{ _requested }}. Nothing was changed.
+        quiet: true
+
+    # The role gets the target as an include parameter, and a value passed with -e takes its
+    # place. With -e axon_server_version=latest the role would keep the installed version. The
+    # task var stands for the include parameter here; a value from -e overrides it as well.
+    - name: Check that the server role gets the target version
+      ansible.builtin.assert:
+        that: (axon_server_version | string | split('-') | first) == (_server_target | split('-') | first)
+        fail_msg: >-
+          axon_server_version=latest cannot be passed with -e, because a value from -e also takes
+          the place of the version that upgrade_server works out for the server role. Set
+          axon_server_version: latest in the inventory, or pass a version number with -e.
+          Nothing was changed.
+        quiet: true
+      vars:
+        axon_server_version: "{{ _server_target }}"
+
+    - name: Print the planned versions
+      ansible.builtin.debug:
+        msg: "axon-server {{ _server_before }} -> {{ _server_target | split('-') | first }}"
+    # The warnings about newer releases come from the AxonOps version check (issue #272).
+
+  tasks:
+    # include_role and not roles: with roles:, the role default of axon_server_version would be
+    # set already in pre_tasks, and the check that it is set would always pass. The role's own
+    # check stops here when axon-dash on the host is older than the target needs.
+    - name: Upgrade axon-server with the server role
+      ansible.builtin.include_role:
+        name: axonops.axonops.server
+      vars:
+        axon_server_version: "{{ _server_target }}"
+        axon_server_state: present
+
+  post_tasks:
+    - name: Restart axon-server if it changed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check the upgraded server
+      when: not ansible_check_mode
+      block:
+        - name: Read the state of axon-server
+          ansible.builtin.command:
+            argv: [systemctl, is-active, axon-server]
+          register: _server_state
+          changed_when: false
+          failed_when: false
+          until: _server_state.stdout | trim == 'active'
+          retries: 6
+          delay: 5
+
+        - name: Check that axon-server is active
+          ansible.builtin.assert:
+            that: _server_state.stdout | trim == 'active'
+            fail_msg: >-
+              axon-server on {{ inventory_hostname }} is {{ _server_state.stdout | trim | default('unknown', true) }}
+              after the upgrade, not active. Check journalctl -u axon-server.
+            quiet: true
+
+        - name: Wait until axon-server listens on the API port
+          ansible.builtin.wait_for:
+            host: "{{ _api_host }}"
+            port: "{{ _api_port | int }}"
+            timeout: "{{ _wait | int }}"
+            msg: >-
+              axon-server on {{ inventory_hostname }} did not listen on port {{ _api_port }} within
+              {{ _wait }} seconds.
+
+        - name: Wait until axon-server listens on the agent port
+          ansible.builtin.wait_for:
+            host: "{{ _agents_host }}"
+            port: "{{ _agents_port | int }}"
+            timeout: "{{ _wait | int }}"
+            msg: >-
+              axon-server on {{ inventory_hostname }} did not listen on port {{ _agents_port }} within
+              {{ _wait }} seconds.
+
+        - name: Read the installed packages after the upgrade
+          ansible.builtin.package_facts:
+
+        - name: Print the versions before and after
+          ansible.builtin.debug:
+            msg: "axon-server {{ _server_before }} -> {{ _installed }}"
