@@ -44,7 +44,13 @@
         that: "'molecule-pem-key-marker' in (verify_pem.content | b64decode)"
       no_log: true
 
+    # Read as YAML, so that the check holds whether or not the template quotes the value.
     - name: The rendered cassandra.yaml holds the keystore password
       ansible.builtin.assert:
-        that: "'keystore_password: molecule-keystore-secret' in (verify_yaml.content | b64decode)"
+        that: >-
+          'molecule-keystore-secret' in
+          [verify_cassandra_yaml.server_encryption_options.keystore_password | default(''),
+           verify_cassandra_yaml.client_encryption_options.keystore_password | default('')]
+      vars:
+        verify_cassandra_yaml: "{{ verify_yaml.content | b64decode | from_yaml }}"
       no_log: true
