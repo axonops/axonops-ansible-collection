@@ -159,9 +159,17 @@ in the [./examples](./examples) directory. There are two sections:
 | Playbook | Purpose |
 |----------|---------|
 | `axonops.axonops.check_versions` | Report the AxonOps packages installed on each host against the latest releases. Changes nothing. See [version_check](docs/roles/version_check.md) |
+| `axonops.axonops.check_apache_versions` | Report Apache Cassandra and Kafka on each host against the latest release of their line. Changes nothing. See [version_check](docs/roles/version_check.md#apache-cassandra-and-kafka) |
 
 ```bash
 ansible-playbook -i inventory axonops.axonops.check_versions
+ansible-playbook -i inventory axonops.axonops.check_apache_versions
+```
+
+Both reports run in one command, with one request for each source:
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_versions axonops.axonops.check_apache_versions
 ```
 
 ## Container image

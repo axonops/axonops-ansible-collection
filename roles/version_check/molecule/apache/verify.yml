@@ -1,0 +1,84 @@
+---
+- name: Verify the requests and the messages
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _dir: "{{ lookup('ansible.builtin.env', 'VERSION_STUB_DIR') }}"
+    _could_not: "Could not check the latest Apache releases at "
+  tasks:
+    - name: Check that the stub folder is set
+      ansible.builtin.assert:
+        that: _dir | length > 0
+        fail_msg: VERSION_STUB_DIR is empty. Run this scenario through molecule, which sets it.
+        quiet: true
+
+    # Read once: the log grows with the output of this play.
+    - name: Read the stub request log and the log of the converge run
+      ansible.builtin.set_fact:
+        version_check_requests: "{{ lookup('ansible.builtin.file', _dir ~ '/version-stub.log') | split('\n') | select | map('from_json') | list }}"
+        version_check_log: >-
+          {{ (lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'ANSIBLE_LOG_PATH'))
+              .split('PLAY [Apache version check converge]'))[-1] }}
+      no_log: true
+
+    - name: Assert one request per URL for the whole run
+      ansible.builtin.assert:
+        that:
+          - version_check_requests | selectattr('port', 'equalto', item.port) | list | length == item.count
+        fail_msg: "Port {{ item.port }} got {{ version_check_requests | selectattr('port', 'equalto', item.port) | list | length }} requests"
+      loop:
+        # Three batches with serial: 1, a later play, both components and the report.
+        - {port: 38481, count: 1}
+        # Three hosts, a site that does not answer.
+        - {port: 38482, count: 1}
+        # The check turned off.
+        - {port: 38484, count: 0}
+
+    - name: Assert every request is a bare GET of the configured path
+      ansible.builtin.assert:
+        that:
+          - item.method == 'GET'
+          - item.path == '/json/foundation/releases.json'
+          - item.body == ''
+          - item.headers.keys() | map('lower') | select('in', ['cookie', 'authorization']) | list == []
+          - item.headers['User-Agent'] == 'ansible-httpget'
+      loop: "{{ version_check_requests }}"
+      loop_control:
+        label: "{{ item.port }} {{ item.method }} {{ item.path }}"
+
+    - name: Assert each message is printed as expected
+      ansible.builtin.assert:
+        that:
+          - version_check_log.count(item.text) == item.count
+        fail_msg: "Expected {{ item.count }} of {{ item.text }}, found {{ version_check_log.count(item.text) }}"
+      loop:
+        # One warning and one newer line per host in the serial play.
+        - text: '"msg": "WARNING: Apache Cassandra 4.1.10 is pinned (cassandra_version), but the latest 4.1 release is 4.1.12."'
+          count: 3
+        # The serial play, and 4.1.12 in the later play.
+        - text: '"msg": "INFO: A newer Apache Cassandra release line exists: 5.0 (latest 5.0.9)."'
+          count: 6
+        - text: "INFO: A newer Apache"
+          count: 6
+        - text: "WARNING: Apache Cassandra 4.1.12 is pinned"
+          count: 0
+        - text: "WARNING: Apache Cassandra 5.0.9 is pinned"
+          count: 0
+        - text: '"msg": "WARNING: Apache Kafka 4.4.0 is pinned (kafka_version), but the latest 4.4 release is 4.4.1."'
+          count: 3
+        # Once per run for each URL that could not be checked, whatever the number of hosts.
+        - text: '"msg": "{{ _could_not }}http://127.0.0.1:38482/json/foundation/releases.json: no answer within 5 seconds. No Apache version hints are shown."'
+          count: 1
+        - text: "{{ _could_not }}http://127.0.0.1:38483/json/foundation/releases.json: "
+          count: 1
+        - text: "{{ _could_not }}"
+          count: 2
+        - text: '"msg": "The latest Apache release check is turned off (apache_version_check_enabled is false)."'
+          count: 1
+        # Hosts with neither component print no report line.
+        - text: '"msg": "Apache Cassandra '
+          count: 0
+        - text: '"msg": "Apache Kafka '
+          count: 0
+      loop_control:
+        label: "{{ item.text }}"

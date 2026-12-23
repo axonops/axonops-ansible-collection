@@ -8,17 +8,21 @@ on:
     paths:
       - 'roles/version_check/**'
       - 'plugins/modules/latest_versions.py'
+      - 'plugins/modules/apache_releases.py'
       - 'plugins/module_utils/versions.py'
       - 'plugins/filter/versions.py'
       - 'playbooks/check_versions.yml'
+      - 'playbooks/check_apache_versions.yml'
       - '.github/workflows/version-check-molecule.yml'
   pull_request:
     paths:
       - 'roles/version_check/**'
       - 'plugins/modules/latest_versions.py'
+      - 'plugins/modules/apache_releases.py'
       - 'plugins/module_utils/versions.py'
       - 'plugins/filter/versions.py'
       - 'playbooks/check_versions.yml'
+      - 'playbooks/check_apache_versions.yml'
       - '.github/workflows/version-check-molecule.yml'
 
 permissions:
@@ -30,7 +34,7 @@ defaults:
 
 jobs:
   molecule:
-    name: Molecule Version Check (${{ matrix.distro }})
+    name: Molecule Version Check (${{ matrix.scenario }} / ${{ matrix.distro }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -43,6 +47,9 @@ jobs:
           - ubuntu2604
           - debian12
           - debian13
+        scenario:
+          - default
+          - apache
 
     steps:
       - name: Check out the codebase.
@@ -60,10 +67,10 @@ jobs:
         run: ansible-galaxy collection install $GITHUB_WORKSPACE --force
 
       - name: Run Molecule test
-        run: molecule -v test
+        run: molecule -v test -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
-          MOLECULE_INSTANCE_NAME: version-check-${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: version-check-${{ matrix.scenario }}-${{ matrix.distro }}

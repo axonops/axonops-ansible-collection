@@ -20,6 +20,10 @@ DOCUMENTATION = r"""
     - The file also holds C(version_core), which returns the leading x.y.z of a version string, or an empty string,
       C(axonops_pinned_warning), which returns the warning line for one entry,
       and C(axonops_safe_url), which returns the URL, or C(the configured URL) for a URL the check refuses.
+    - It also holds C(apache_version_result), which compares an Apache Cassandra or Kafka version with the
+      C(releases) of the M(axonops.axonops.apache_releases) module. Its arguments are the component, the pinned
+      version, the installed version and the release lines of that component. It returns C(component), C(installed),
+      C(pinned), C(line), C(latest_in_line), C(upgrade_available), C(newer_line) and C(newer_line_latest).
   options:
     _input:
       description:
@@ -60,6 +64,7 @@ RETURN = r"""
 """
 
 from ansible_collections.axonops.axonops.plugins.module_utils.versions import (
+    apache_hint,
     format_version,
     is_version_value,
     parse_version,
@@ -129,9 +134,21 @@ def axonops_pinned_warning(entry):
         entry["package"], entry["pinned"], entry["variable"], entry["latest"])
 
 
+def apache_version_result(component, pinned, installed, project_lines):
+    """Return the Apache check entry for one component (cassandra or kafka).
+
+    The pinned version is compared when set, otherwise the installed one.
+    project_lines is the component's entry of the apache_releases module result.
+    """
+    entry = {"component": _text(component), "installed": _text(installed), "pinned": _text(pinned)}
+    entry.update(apache_hint(entry["pinned"] or entry["installed"], project_lines))
+    return entry
+
+
 class FilterModule(object):
     def filters(self):
         return {
+            "apache_version_result": apache_version_result,
             "axonops_version_results": axonops_version_results,
             "axonops_pinned_warning": axonops_pinned_warning,
             "version_core": version_core,

@@ -180,8 +180,30 @@ Once every node is on the new version, rewrite the SSTables on each node, one no
 nodetool upgradesstables
 ```
 
+### What the role reports
+
+Before the install, the role compares `cassandra_version` with the newest Apache Cassandra release of the same `major.minor` line, from the public Apache `releases.json`:
+
+```text
+WARNING: Apache Cassandra 4.1.10 is pinned (cassandra_version), but the latest 4.1 release is 4.1.12.
+INFO: A newer Apache Cassandra release line exists: 5.0 (latest 5.0.9).
+```
+
+- The `WARNING` line means a patch release of the same line is out. `apache_version_check_fail_on_outdated: true` turns it into a failure before any download or package change.
+- The `INFO` line names the highest newer line. It is information only and never fails. A move to a new line is a bigger step than a patch release: read the upgrade notes of the target version first.
+- Pre-releases never count.
+
+To see where each host stands before an upgrade:
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_apache_versions
+```
+
+It prints one line per installed component, for example `Apache Cassandra 4.1.10: latest 4.1 release 4.1.12: upgrade available; newer line 5.0 (5.0.9)`, and changes nothing. `apache_version_check_hosts` limits the hosts (default `all`). See [Latest version check](roles/cassandra.md#latest-version-check).
+
 ### Things to know
 
+- The `cassandra` role now includes `axonops.axonops.version_check` and uses the module and filters of the collection. Install the collection (`ansible-galaxy collection install axonops.axonops`). A copy of the role folders on `roles_path` alone does not work any more.
 - Upgrade one major version at a time and read the Cassandra `NEWS.txt` for the target version first.
 - Do not change the schema, add or remove nodes, or run repairs while the cluster has mixed versions.
 - Take a snapshot before starting: `nodetool snapshot -t pre-upgrade`.
@@ -216,6 +238,27 @@ The tar install extracts the new `kafka_version` to its own directory and update
 - Upgrade one broker at a time and wait until there are no under-replicated partitions before moving on.
 - For KRaft clusters, upgrade the controllers first, then the brokers, and finalise the metadata version at the end with `kafka-features.sh`.
 - Follow the upgrade notes in the Apache Kafka documentation for the target version.
+
+### What the role reports
+
+Before the install, the role compares `kafka_version` with the newest Apache Kafka release of the same `major.minor` line, from the public Apache `releases.json`:
+
+```text
+WARNING: Apache Kafka 4.3.1 is pinned (kafka_version), but the latest 4.3 release is 4.3.2.
+INFO: A newer Apache Kafka release line exists: 4.4 (latest 4.4.0).
+```
+
+- The `WARNING` line means a patch release of the same line is out. `apache_version_check_fail_on_outdated: true` turns it into a failure before any download or package change.
+- The `INFO` line names the highest newer line. It is information only and never fails. A move to a new line is a bigger step than a patch release: read the upgrade notes of the target version first.
+- Pre-releases never count.
+
+To see where each host stands before an upgrade:
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_apache_versions
+```
+
+It prints one line per installed component, for example `Apache Kafka 4.3.1: latest 4.3 release 4.3.2: upgrade available; newer line 4.4 (4.4.0)`, and changes nothing. `apache_version_check_hosts` limits the hosts (default `all`). See [Latest version check](roles/kafka.md#latest-version-check).
 
 ## AxonOps dashboard
 
