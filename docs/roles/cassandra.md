@@ -330,7 +330,7 @@ Before the install, the role compares `cassandra_version` with the newest Apache
 |----------|------|---------|---------|
 | `apache_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
 | `apache_version_check_url` | str | `https://projects.apache.org/json/foundation/releases.json` | The release list, or a mirror that serves the same JSON object: a full copy, or one trimmed to the `cassandra` and `kafka` keys |
-| `apache_version_check_host` | str | `localhost` | The host the request runs from. It needs Python and access to the URL |
+| `apache_version_check_host` | str | `localhost` | The host the request runs from. It needs Python (3.6 or later on a managed host) and access to the URL |
 | `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change |
 
 Set these in inventory or play variables. They are separate from the `axonops_version_check_*` variables of the AxonOps check, so each check can be switched off or pointed at a mirror on its own.
@@ -369,9 +369,9 @@ It never fails when the release list could not be read, or for a newer line alon
 
 - A bare `GET` to `apache_version_check_url`, with the same request rules as the AxonOps check: no query string, body, cookies or `Authorization` header, a generic User-Agent, TLS certificates validated and the proxy environment variables honoured. Nothing about the hosts, the cluster or the organisation is sent. No other Apache site is contacted for the check.
 - At most 5 seconds in total and at most 10 MB of the answer.
-- Only `https://` and `http://` URLs are used, and redirects are not followed. A URL with a user name or password is refused, with no request, and messages and results show it without them. Plain `http` has no integrity protection, so prefer `https` for a mirror too.
+- Only `https://` and `http://` URLs are used, and redirects are not followed. A URL with a user name or password is refused, with no request, and messages and results show `the configured URL` in place of it. The same applies to any other URL the check refuses. Plain `http` has no integrity protection, so prefer `https` for a mirror too.
 - The check host must be `localhost` or a host in the inventory. Any other name gives the reason `apache_version_check_host <name> is not in the inventory`, with no request.
-- At most one request per run for each URL and check host, also with `serial`. One request covers both Cassandra and Kafka.
+- At most one request per run for each URL and check host, also with `serial`. One request covers both Cassandra and Kafka. With `strategy: free` the other hosts wait up to 7 seconds for the host that fetches.
 - A timeout, a connection or TLS error, a status other than 200, or an answer that is not a JSON object prints this once, and the play goes on without hints:
 
   ```text
@@ -384,7 +384,7 @@ It never fails when the release list could not be read, or for a newer line alon
 
 The role sets two facts on each host:
 
-- `apache_latest_releases`: `checked`, `reason`, `url` and `releases`, the newest release of each line per project.
+- `apache_latest_releases`: `checked`, `reason`, `url`, `releases`, the newest release of each line per project, and `elapsed`, the seconds the request took (`0` when no request ran).
 - `apache_version_check_results`, keyed by component. `installed` is the version on the host before the install, or empty:
 
   ```yaml

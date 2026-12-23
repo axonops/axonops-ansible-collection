@@ -183,7 +183,7 @@ The role also compares Apache Cassandra and Kafka versions with the newest relea
 |----------|------|---------|-------------|
 | `apache_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
 | `apache_version_check_url` | str | `https://projects.apache.org/json/foundation/releases.json` | The release list, or a mirror that serves the same JSON object: a full copy, or one trimmed to the `cassandra` and `kafka` keys |
-| `apache_version_check_host` | str | `localhost` | The host the request runs from. It needs Python and access to the URL |
+| `apache_version_check_host` | str | `localhost` | The host the request runs from. It needs Python (3.6 or later on a managed host) and access to the URL |
 | `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change. It never fails when the list could not be read, or for a newer line alone |
 
 `playbooks/check_apache_versions.yml` also reads `apache_version_check_hosts` (default `all`).
@@ -194,7 +194,7 @@ The role also compares Apache Cassandra and Kafka versions with the newest relea
 - The line of a version is its first two numbers. A version is behind when the newest release of its line is newer, part by part as numbers.
 - The highest line above the version's line is reported as a newer line. It is information only.
 - A version with no leading `x.y.z`, or whose line is not in the list, gives no hint. The development build rule of the AxonOps check does not apply.
-- The request follows the same rules as the AxonOps check: a bare `GET`, at most 5 seconds, at most one request per run for each URL and check host, `https` and `http` URLs only, no user name or password in the URL, and no redirects. The check host must be `localhost` or a host in the inventory. At most 10 MB of the answer is read. One request covers both projects.
+- The request follows the same rules as the AxonOps check: a bare `GET`, at most 5 seconds, at most one request per run for each URL and check host, `https` and `http` URLs only, no user name or password in the URL, and no redirects. The check host must be `localhost` or a host in the inventory. With `strategy: free` the other hosts wait up to 7 seconds for the host that fetches. A refused URL shows as `the configured URL`. At most 10 MB of the answer is read. One request covers both projects.
 - Only release lines `x.y` with a newest release `x.y.z` reach the results, so no newline, terminal escape or template text from the answer reaches a message.
 
 ### Messages
@@ -224,7 +224,7 @@ Cassandra is read from the `cassandra` package, otherwise from the target of the
 
 ### Results
 
-- `apache_latest_releases`: `checked`, `reason`, `url` and `releases`, the newest release of each line per project, for example `{cassandra: {"4.1": "4.1.12", "5.0": "5.0.9"}, kafka: {"4.4": "4.4.0"}}`.
+- `apache_latest_releases`: `checked`, `reason`, `url`, `releases`, the newest release of each line per project, and `elapsed`, the seconds the request took (`0` when no request ran), for example `{cassandra: {"4.1": "4.1.12", "5.0": "5.0.9"}, kafka: {"4.4": "4.4.0"}}`.
 - `apache_version_check_results`: keyed by component, with `component`, `installed`, `pinned`, `line`, `latest_in_line`, `upgrade_available`, `newer_line` and `newer_line_latest`. With the check off, it is not changed.
 
 ### Entry points
