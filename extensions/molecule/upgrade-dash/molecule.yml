@@ -24,8 +24,7 @@ provisioner:
   inventory:
     group_vars:
       axonops_server:
-        # axon-reporting is not published to the public repositories yet, so CI does not
-        # cover it. Turn this on once the package ships.
+        # This scenario keeps axon-reporting off.
         axon_dash_reporting_enabled: false
 scenario:
   test_sequence:

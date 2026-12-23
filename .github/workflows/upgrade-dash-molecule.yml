@@ -24,8 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The same platforms as dash-molecule.yml. axon-reporting is not covered while that
-        # package is not published.
+        # The same platforms as dash-molecule.yml. The scenario keeps axon-reporting off.
         distro:
           - rockylinux9
           - rockylinux10

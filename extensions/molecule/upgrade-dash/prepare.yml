@@ -22,7 +22,7 @@
           [Install]
           WantedBy=multi-user.target
 
-    # axon-dash does not listen on its port until it reaches axon-server.
+    # axon-server must be running and reachable for axon-dash.
     - name: Start the stub axon-server
       ansible.builtin.systemd:
         name: server-stub

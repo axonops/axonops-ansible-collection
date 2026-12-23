@@ -1,5 +1,5 @@
-"""Stand-in for axon-server on 127.0.0.1:8080: axon-dash starts to listen only once it reaches
-axon-server. Answers every request with an empty JSON object and logs the paths."""
+"""Stand-in for axon-server on 127.0.0.1:8080, which axon-dash needs to reach. Answers every
+request with an empty JSON object and logs the paths."""
 import http.server
 
 
