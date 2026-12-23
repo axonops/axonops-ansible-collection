@@ -1,15 +1,15 @@
 ---
 # Runs a playbook with unsafe settings and checks that it stops with the expected message.
-# Variables: case.playbook, case.extra (settings for -e), case.message.
+# Variables: case.playbook, case.extra (settings for -e), case.message. With case.ok the run
+# must succeed instead; with case.check it runs with --check; case.absent is text the output
+# must not contain.
 - name: "Run {{ case.playbook }} with {{ case.extra | to_json }}"
   ansible.builtin.command:
-    argv:
-      - ansible-playbook
-      - -i
-      - "{{ inventory_dir }}"
-      - "{{ playbook_dir }}/../../../playbooks/{{ case.playbook }}.yml"
-      - -e
-      - "{{ settings | combine(case.extra) | to_json }}"
+    argv: >-
+      {{ ['ansible-playbook', '-i', inventory_dir,
+          playbook_dir ~ '/../../../playbooks/' ~ case.playbook ~ '.yml',
+          '-e', settings | combine(case.extra) | to_json]
+         + (['--check'] if case.check | default(false) else []) }}
   environment:
     # Plain output, with each message on one line.
     ANSIBLE_STDOUT_CALLBACK: ansible.builtin.json
@@ -19,4 +19,9 @@
   become: false
   register: refused
   changed_when: false
-  failed_when: refused.rc == 0 or case.message not in (refused.stdout | default('')) ~ (refused.stderr | default(''))
+  # The output is read here and not through a task var: in a looped include,
+  # ansible-core 2.17 gives such a var an empty value in failed_when.
+  failed_when: >-
+    (refused.rc == 0) != (case.ok | default(false))
+    or case.message not in (refused.stdout ~ refused.stderr)
+    or (case.absent | default('') | length > 0 and case.absent in (refused.stdout ~ refused.stderr))
