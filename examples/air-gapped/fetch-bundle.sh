@@ -109,7 +109,7 @@ for cmd in curl python3; do
 done
 
 skip_warning() {
-  printf 'WARNING: --skip-signatures: only checksums are checked, no signatures. See "Re-check signatures offline" in README.md.\n' >&2
+  printf 'WARNING: --skip-signatures: only checksums are checked, no signatures. See "Re-check Signatures Offline" in README.md.\n' >&2
 }
 
 # gpgv only checks signatures and reads no GnuPG configuration. gpg is the

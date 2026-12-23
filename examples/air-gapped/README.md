@@ -63,7 +63,7 @@ export OPENLDAP_ADMIN_PASSWORD LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD 
 |------|---------|
 | [`axon-server.yml`](axon-server.yml) | The playbook. It installs the whole stack from the bundle |
 | [`vars/RedHat.yml`](vars/RedHat.yml), [`vars/Debian.yml`](vars/Debian.yml) | OS family settings, loaded by the playbook |
-| [`fetch-bundle.sh`](fetch-bundle.sh) | Run on a connected machine. Downloads every artifact, checks it against the publisher's checksum or signature and writes `SHA256SUMS` |
+| [`fetch-bundle.sh`](fetch-bundle.sh) | Run on a connected machine. Downloads every artifact, checks it against the publisher's checksum and signature and writes `SHA256SUMS` |
 | [`simulate-airgap.sh`](simulate-airgap.sh) | Testing only. Blocks outbound traffic on a disposable host so you can prove the install works offline |
 | [`inventory`](inventory) | Sample inventory with one `axonops_server` host |
 
@@ -95,7 +95,8 @@ export OPENLDAP_ADMIN_PASSWORD LDAP_SUPERUSER_PASSWORD LDAP_ADMIN_USER_PASSWORD 
 **Bundle machine**
 
 - `bash`, `curl`, `python3` and `sha256sum`, `sha512sum` or `shasum`. Linux and macOS both work.
-- Optional: `gpg`. With it, the script also checks that the AxonOps apt metadata is signed by the AxonOps repository key.
+- `gpgv` or `gpg` from GnuPG. The script uses `gpgv` when it is installed and falls back to `gpg`. It runs both with an empty temporary home directory, so settings in `~/.gnupg`, such as `use-keyboxd`, have no effect. Debian and Ubuntu ship `gpgv`. On RHEL, install `gnupg2`. On macOS, install `gnupg` with Homebrew.
+- Without `gpgv` or `gpg`, the script stops. `--skip-signatures` checks the checksums only and prints a warning at the start and at the end. The signatures and keys are still saved in the bundle, so they can be checked later. See [Re-check Signatures Offline](#re-check-signatures-offline).
 
 ## Examples
 
@@ -112,7 +113,7 @@ Run `./fetch-bundle.sh --help` for every option. If a version does not exist in 
 
 ### One bundle for a mixed estate
 
-`--os all` downloads both the RPMs and the debs into one bundle (~1.7 GB). The playbook picks the right half for each host.
+`--os all` downloads both the RPMs and the debs into one bundle (~1.8 GB). The playbook picks the right half for each host.
 
 ```bash
 ./fetch-bundle.sh --os all
@@ -176,7 +177,7 @@ Each role gets its packages in a different way. This is how the playbook keeps e
 
 Each OS family needs one more workaround:
 
-- **RHEL:** the AxonOps RPMs are not GPG-signed. The online install works because the repository files set `gpgcheck=0`. The offline paths of the `agent` and `dash` roles install local RPM files without `disable_gpg_check`, so `dnf` rejects them. The playbook sets `disable_gpg_check: true` through `module_defaults` on those two roles only. This also applies to the OS packages those roles install. `fetch-bundle.sh` checks every RPM against the checksum in the AxonOps repository metadata.
+- **RHEL:** the AxonOps RPMs are not GPG-signed. The online install works because the repository files set `gpgcheck=0`. The offline paths of the `agent` and `dash` roles install local RPM files without `disable_gpg_check`, so `dnf` rejects them. The playbook sets `disable_gpg_check: true` through `module_defaults` on those two roles only. This also applies to the OS packages those roles install. `fetch-bundle.sh` checks every RPM against the checksum in the signed AxonOps repository metadata. See [What the Bundle Script Verifies](#what-the-bundle-script-verifies).
 - **Debian/Ubuntu:** the `agent`, `server` and `dash` roles always download the AxonOps signing key with `get_url`. Even when the file is already there, `get_url` makes a conditional request unless it has a checksum. The playbook copies the key from the bundle to the path the roles use. It then sets that key's checksum through `module_defaults` on those three roles, so `get_url` keeps the file and makes no request.
 
 ### Third-party components
@@ -188,24 +189,96 @@ Each OS family needs one more workaround:
 | `java` | OS repositories, or Zulu from Azul | The role always adds Azul's online repository on EL10, on Debian 13+ and on Ubuntu, so there the playbook skips it and installs the bundled Zulu 17 package. Debian 13 has no OpenJDK 17. EL8/9 and Debian 12 use the distro OpenJDK 17 through the role |
 | `openldap` | OS repositories (+ `epel-release` on RHEL) | `openldap_install_epel: false`. EPEL must already be configured on RHEL |
 
+## What the Bundle Script Verifies
+
+`fetch-bundle.sh` checks every download against the checksum and the OpenPGP signature its publisher provides. A signature counts only when GnuPG reports it as valid and the primary key fingerprint of the signer matches the pinned fingerprint. A key that comes from the same server as the file is not trusted on its own. Apache Cassandra is the one exception, as described below.
+
+| Artifact | Checksum | Signature | Key source | Pinned primary key fingerprint |
+|----------|----------|-----------|------------|--------------------------------|
+| AxonOps yum metadata (`repomd.xml`) | Covered by the signature | `repomd.xml.asc` | `repomd.xml.key` in the repository | `35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3` |
+| AxonOps yum metadata files and RPMs | sha256 from the signed `repomd.xml`, then from `primary.xml.gz` | None, the RPMs are not signed | Chain from the signed `repomd.xml` | As above |
+| AxonOps apt metadata (`Release`, `InRelease`) | Covered by the signatures | `Release.gpg`, and `InRelease` is signed inline | `repo-signing-key.gpg` in the repository | `35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3` |
+| AxonOps apt `Packages` indexes and debs | sha256 from the signed `Release`, then from `Packages` | None, apt checks the chain | Chain from the signed `Release` | As above |
+| Apache Cassandra tarball | `.sha256` from the Apache server | `.asc` from the Apache server | `KEYS` from the same base URL (`downloads.apache.org` or `archive.apache.org`) | None. Any key in `KEYS` is accepted, and the script logs the signer |
+| OpenSearch tarball | `.sha512` from `artifacts.opensearch.org` | `.sig` from `artifacts.opensearch.org` | `https://artifacts.opensearch.org/publickeys/opensearch-release.pgp` | `A8B2D9E04CD51FEF6AA2DB53BA81D99981191457` |
+| Search Guard TLS tool | sha256 pinned in the script | `.asc` from Maven Central | `https://keys.openpgp.org/vks/v1/by-fingerprint/<pin>` | `31DD60A4C9762C29D2C85407750268B651EDB2FE` |
+| Zulu 17 JRE | sha256 from the Azul package metadata | `signatures[0].url` in the Azul package metadata | `https://repos.azul.com/azul-repo.key` | `27BC0C8CB3D81623F59BDADCB1998361219BD9C9` |
+
+Notes:
+
+- **AxonOps RPMs are not signed.** The chain from the signed `repomd.xml` to the sha256 of each RPM still holds.
+- **apt reads `InRelease` first.** The script checks that `InRelease` and `Release` list the same package indexes.
+- **Cassandra `KEYS` comes from the same server as the tarball.** The signature catches a broken mirror or a corrupt download. It does not protect against a compromise of the Apache server.
+- **Expired keys.** A signature from an expired key counts only if it was made before the key expired. The OpenSearch signing subkey expires on 2027-03-06. Releases signed before that date still pass. If the script stops because a key expired, check the publisher for a new key, or rerun with `--skip-signatures`.
+- **Failures.** The script stops at the first failed check and names the file. It deletes a downloaded file that fails its signature check. It writes `SHA256SUMS` only at the end of a complete run.
+- **Mirrors and other keys.** Every download URL and every pin can be overridden with an environment variable: `AXONOPS_YUM`, `AXONOPS_APT`, `AXONOPS_APT_SUITE`, `APACHE_DOWNLOADS`, `APACHE_ARCHIVE`, `OPENSEARCH_DOWNLOADS`, `TLSTOOL_URL`, `TLSTOOL_SHA256`, `AZUL_API`, `AXONOPS_KEY_FINGERPRINT`, `OPENSEARCH_KEY_URL`, `OPENSEARCH_KEY_FINGERPRINT`, `TLSTOOL_KEY_URL`, `TLSTOOL_KEY_FINGERPRINT`, `AZUL_KEY_URL` and `AZUL_KEY_FINGERPRINT`. The defaults are at the top of `fetch-bundle.sh`.
+
 ## Bundle Layout
 
 ```text
 bundle/
 ├── SHA256SUMS                                  checksum of every file, for transfer checks
 ├── repo/                                       --os el: partial copy of https://packages.axonops.com/yum
-│   ├── repodata/                               repomd.xml, primary/filelists/other.xml.gz
+│   ├── repodata/                               repomd.xml, repomd.xml.asc, repomd.xml.key, primary/filelists/other.xml.gz
 │   └── Packages/                               <sha256>-axon-server-2.1.0-1.x86_64.rpm, ...
 ├── apt/                                        --os debian: partial copy of https://packages.axonops.com/apt
 │   ├── repo-signing-key.gpg                    AxonOps repository key
 │   ├── dists/axonops-apt/                      InRelease, Release, Release.gpg, main/binary-{amd64,all}/Packages
 │   └── pool/axonops-apt/                       axon-server_2.1.0_amd64_<hash>.deb, ...
+├── signatures/                                 third-party signatures, keys and checksum files
+│   ├── apache-cassandra-5.0.9-bin.tar.gz.asc   signature; .sha256 next to it
+│   ├── apache-cassandra-KEYS                   Apache Cassandra release keys
+│   ├── opensearch-3.8.0-linux-x64.tar.gz.sig   signature; .sha512 next to it
+│   ├── opensearch-release.pgp                  OpenSearch release key
+│   ├── search-guard-tlstool-1.5.tar.gz.asc     signature
+│   ├── search-guard-tlstool-key.asc            Search Guard key
+│   ├── zulu17.<build>-...rpm.sig, .deb.sig     signatures; the Azul package metadata (.json) next to them
+│   └── azul-repo.key                           Azul key
 ├── apache-cassandra-5.0.9-bin.tar.gz
 ├── opensearch-3.8.0-linux-x64.tar.gz
 ├── search-guard-tlstool-1.5.tar.gz
 ├── zulu17.<build>-ca-jre17.<version>-linux.x86_64.rpm   --os el (skip with --no-zulu)
 └── zulu17.<build>-ca-jre17.<version>-linux_amd64.deb    --os debian (skip with --no-zulu)
 ```
+
+## Re-check Signatures Offline
+
+Every signature and key stays in the bundle. Run these commands in `bundle/` to check the signatures again, for example on the control node or after a run with `--skip-signatures`. `gpgv` only reads binary keyrings, so `gpg --dearmor` converts each key first.
+
+```bash
+cd bundle
+k=$(mktemp -d)
+
+# AxonOps apt and yum metadata
+gpg --dearmor < apt/repo-signing-key.gpg > "$k/axonops.gpg"
+gpgv --status-fd 1 --keyring "$k/axonops.gpg" apt/dists/axonops-apt/Release.gpg apt/dists/axonops-apt/Release | grep VALIDSIG
+gpgv --status-fd 1 --keyring "$k/axonops.gpg" apt/dists/axonops-apt/InRelease | grep VALIDSIG
+gpg --dearmor < repo/repodata/repomd.xml.key > "$k/axonops-yum.gpg"
+gpgv --status-fd 1 --keyring "$k/axonops-yum.gpg" repo/repodata/repomd.xml.asc repo/repodata/repomd.xml | grep VALIDSIG
+
+# Apache Cassandra
+gpg --dearmor < signatures/apache-cassandra-KEYS > "$k/cassandra.gpg"
+gpgv --status-fd 1 --keyring "$k/cassandra.gpg" \
+  signatures/apache-cassandra-5.0.9-bin.tar.gz.asc apache-cassandra-5.0.9-bin.tar.gz | grep VALIDSIG
+
+# OpenSearch
+gpg --dearmor < signatures/opensearch-release.pgp > "$k/opensearch.gpg"
+gpgv --status-fd 1 --keyring "$k/opensearch.gpg" \
+  signatures/opensearch-3.8.0-linux-x64.tar.gz.sig opensearch-3.8.0-linux-x64.tar.gz | grep VALIDSIG
+
+# Search Guard TLS tool
+gpg --dearmor < signatures/search-guard-tlstool-key.asc > "$k/tlstool.gpg"
+gpgv --status-fd 1 --keyring "$k/tlstool.gpg" \
+  signatures/search-guard-tlstool-1.5.tar.gz.asc search-guard-tlstool-1.5.tar.gz | grep VALIDSIG
+
+# Zulu 17 JRE
+gpg --dearmor < signatures/azul-repo.key > "$k/azul.gpg"
+for f in zulu17*.rpm zulu17*.deb; do
+  [ -f "$f" ] && gpgv --status-fd 1 --keyring "$k/azul.gpg" "signatures/$f.sig" "$f" | grep VALIDSIG
+done
+```
+
+Each check prints one `VALIDSIG` line. The last field of that line is the primary key fingerprint. Compare it with the pinned fingerprint in [What the Bundle Script Verifies](#what-the-bundle-script-verifies). For Cassandra, the key only has to be in `KEYS`. `gpgv` prints `BAD signature` and exits with a non-zero status when a file does not match its signature. On the target, dnf and apt check the package checksums against the signed metadata.
 
 ## Variables
 
@@ -250,6 +323,11 @@ grep 'Successfully subscribed' /var/log/axonops/axon-agent.log
 
 | Symptom | Cause and fix |
 |---------|---------------|
+| `bad signature on <file>` | The file does not match its signature. The script removed it. Run the script again. If the error persists, do not use the file |
+| `<file> is signed by key <id>, which is not in the publisher's key file` | The signing key is missing from the downloaded key file. Check the publisher for a new key file, or set the matching `*_KEY_URL` variable |
+| `<file> is signed by <fingerprint>, not by the pinned key <pin>` | The file is signed by a different key. Check with the publisher whether the key changed. To use another key, set the matching `*_KEY_FINGERPRINT` variable, as described in [What the Bundle Script Verifies](#what-the-bundle-script-verifies) |
+| `... that key expired on <date>, before the file was signed` | The publisher signed the file with an expired key. Check the publisher for a new key, or rerun with `--skip-signatures` |
+| `gpgv or gpg is required to check signatures` | Install GnuPG on the bundle machine, or rerun with `--skip-signatures` |
 | `Missing from .../bundle: [...]` | The bundle does not match the playbook versions or the OS family. Rerun `fetch-bundle.sh` with the same versions and the right `--os` |
 | `... reached packages.axonops.com` | The host is not air-gapped. Block egress, or set `offline_assert_no_internet=false` |
 | `Failed to validate GPG signature for axon-...` | RHEL: a role installed a local RPM without the `module_defaults` from this playbook. Keep the `module_defaults` blocks when you copy the roles section |
