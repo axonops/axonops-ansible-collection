@@ -1,0 +1,37 @@
+---
+- name: Read the users of the host
+  ansible.builtin.getent:
+    database: passwd
+
+# Checked before any change, so a typo stops the role on a clean host.
+- name: Fail when a user in nodetool_users does not exist
+  ansible.builtin.fail:
+    msg: >-
+      These users in nodetool_users do not exist on {{ inventory_hostname }}:
+      {{ _nodetool_missing | join(', ') }}. Create them first, or remove them from nodetool_users.
+  vars:
+    _nodetool_missing: "{{ nodetool_users | difference(ansible_facts.getent_passwd.keys() | list) }}"
+  when: _nodetool_missing | length > 0
+
+- name: List the system users that are skipped
+  ansible.builtin.debug:
+    msg: >-
+      These users in nodetool_system_users do not exist and are not added to
+      the {{ nodetool_group }} group: {{ _nodetool_skipped | join(', ') }}
+  vars:
+    _nodetool_skipped: "{{ nodetool_system_users | difference(ansible_facts.getent_passwd.keys() | list) }}"
+  when: _nodetool_skipped | length > 0
+
+- name: Create the nodetool group
+  ansible.builtin.group:
+    name: "{{ nodetool_group }}"
+    state: present
+
+# append: true keeps the other groups of each user. The role never removes a
+# user from a group.
+- name: Add the users to the nodetool group
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: "{{ nodetool_group }}"
+    append: true
+  loop: "{{ (nodetool_system_users | intersect(ansible_facts.getent_passwd.keys() | list) + nodetool_users) | unique }}"

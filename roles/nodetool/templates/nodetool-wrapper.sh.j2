@@ -1,0 +1,62 @@
+#!/bin/sh
+# {{ ansible_managed }}
+#
+# nodetool wrapper. It adds the JMX login from a file when the caller gives
+# none, writes one log record for each call and then runs the real nodetool.
+
+NODETOOL_REAL="{{ nodetool_cassandra_home }}/bin/nodetool"
+NODETOOL_CREDENTIALS="{{ nodetool_credentials_file }}"
+NODETOOL_JMX_USER="{{ nodetool_jmx_user }}"
+
+# The client options are read from here, not from the conf folder of Cassandra.
+CASSANDRA_CONF="{{ nodetool_conf_dir }}"
+export CASSANDRA_CONF
+
+# A login given by the caller wins: the wrapper then adds nothing.
+has_login=no
+for arg in "$@"; do
+  case "$arg" in
+    -u | -u=* | --username | --username=* | \
+    -pw | -pw=* | --password | --password=* | \
+    -pwf | -pwf=* | --password-file | --password-file=*)
+      has_login=yes
+      ;;
+  esac
+done
+
+# The record keeps the arguments as the caller gave them, with any password
+# replaced by ***.
+record=""
+hide_next=no
+for arg in "$@"; do
+  if [ "$hide_next" = yes ]; then
+    arg='***'
+    hide_next=no
+  else
+    case "$arg" in
+      -pw | --password) hide_next=yes ;;
+      -pw=*) arg='-pw=***' ;;
+      --password=*) arg='--password=***' ;;
+    esac
+  fi
+  record="$record${record:+ }$arg"
+done
+
+added_login=no
+if [ "$has_login" = no ] && [ -f "$NODETOOL_CREDENTIALS" ]; then
+  set -- -u "$NODETOOL_JMX_USER" -pwf "$NODETOOL_CREDENTIALS" "$@"
+  added_login=yes
+fi
+
+user=$(id -un 2>/dev/null)
+login=${SUDO_USER:-$(logname 2>/dev/null)}
+login=${login:-$user}
+cwd=$(pwd 2>/dev/null)
+
+# nodetool still runs when the record cannot be written.
+if ! logger -p "{{ nodetool_log_facility }}.notice" -t "{{ nodetool_log_tag }}" -- \
+  "user=$user login=$login cwd=$cwd added_login=$added_login args=$record" 2>/dev/null; then
+  echo "nodetool: warning: logger failed, this call has no log record" >&2
+fi
+
+exec "$NODETOOL_REAL" "$@"

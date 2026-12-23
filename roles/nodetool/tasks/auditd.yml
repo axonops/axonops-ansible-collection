@@ -1,0 +1,52 @@
+---
+- name: Remove the audit rule
+  ansible.builtin.file:
+    path: /etc/audit/rules.d/nodetool.rules
+    state: absent
+  notify: Load the audit rules
+  when: not nodetool_auditd_enabled
+
+- name: Add the audit rule
+  when: nodetool_auditd_enabled
+  block:
+    - name: Install auditd
+      ansible.builtin.package:
+        name: "{{ 'auditd' if ansible_facts['os_family'] == 'Debian' else 'audit' }}"
+        state: present
+
+    - name: Start auditd
+      ansible.builtin.service:
+        name: auditd
+        state: started
+        enabled: true
+
+    # The rule needs the real path: /opt/cassandra is a link to the folder of
+    # the installed version.
+    - name: Read the path of nodetool
+      ansible.builtin.stat:
+        path: "{{ nodetool_cassandra_home }}/bin/nodetool"
+      register: _nodetool_binary
+
+    - name: Read the path of the Cassandra home
+      ansible.builtin.stat:
+        path: "{{ nodetool_cassandra_home }}"
+      register: _nodetool_home
+
+    - name: Fail when nodetool is missing
+      ansible.builtin.fail:
+        msg: "{{ nodetool_cassandra_home }}/bin/nodetool does not exist. Set nodetool_cassandra_home."
+      when: not _nodetool_binary.stat.exists
+
+    - name: Write the audit rule
+      ansible.builtin.template:
+        src: auditd.rules.j2
+        dest: /etc/audit/rules.d/nodetool.rules
+        owner: root
+        group: root
+        mode: "0640"
+      vars:
+        nodetool_real_path: >-
+          {{ _nodetool_binary.stat.lnk_source if _nodetool_binary.stat.islnk
+          else (_nodetool_home.stat.lnk_source ~ '/bin/nodetool') if _nodetool_home.stat.islnk
+          else _nodetool_binary.stat.path }}
+      notify: Load the audit rules

@@ -1,0 +1,21 @@
+---
+# Each step reads the result of the steps before it, so the order matters.
+- name: Group and users
+  ansible.builtin.import_tasks: users.yml
+  tags: [nodetool, nodetool_users]
+
+- name: Configuration folder and JMX credentials
+  ansible.builtin.import_tasks: config.yml
+  tags: [nodetool, nodetool_config]
+
+- name: Wrapper
+  ansible.builtin.import_tasks: wrapper.yml
+  tags: [nodetool, nodetool_wrapper]
+
+- name: Shell completion and profile
+  ansible.builtin.import_tasks: shell.yml
+  tags: [nodetool, nodetool_shell]
+
+- name: Audit rule
+  ansible.builtin.import_tasks: auditd.yml
+  tags: [nodetool, nodetool_auditd]
