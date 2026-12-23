@@ -160,25 +160,7 @@
       ansible.builtin.include_tasks: tasks/check_restart.yml
       when: _restart and _upgrade_agents_plan | length > 1 and _upgrade_agents_plan[1].change
 
-    # Optional: newer release hints from the AxonOps version check, when it ran in this play
-    # and set axonops_version_check_results. Without it, this step is skipped.
-    - name: Warn about newer agent releases
-      ansible.builtin.debug:
-        msg: >-
-          WARNING: {{ item.name }} {{ item.target }} is the target on {{ inventory_hostname }}, but the
-          latest release is {{ _check.latest }}.
-      loop: "{{ _upgrade_agents_plan }}"
-      loop_control:
-        label: "{{ item.name }}"
-      vars:
-        _check: >-
-          {{ (axonops_version_check_results.values() if axonops_version_check_results is mapping
-              else axonops_version_check_results) | selectattr('package', 'defined')
-             | selectattr('package', 'equalto', item.name) | first | default({}) }}
-      when:
-        - axonops_version_check_results is defined
-        - _check.latest | default('') | length > 0
-        - (_check.latest | split('-') | first) is version(item.target | split('-') | first, '>')
+    # Newer release warnings come from the version check of #272, in a later change.
 
 - name: Upgrade the agents one node at a time
   hosts: "{{ cassandra_hosts | default('cassandra') }}"
