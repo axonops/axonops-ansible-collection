@@ -1,54 +1,65 @@
 ---
 # Works out where jemalloc comes from when cassandra_jemalloc_source is not set.
 # main.yml imports this before the install tasks, so it sees the host as it was
-# before this run:
-#   - /opt/jemalloc exists (an earlier GitHub build by this role): github
-#   - Cassandra is already installed (tar or package): os, so an upgrade of the
-#     collection does not change CASSANDRA_LIBJEMALLOC and restart the node
-#   - otherwise, a new host: github
+# before this run. It reads CASSANDRA_LIBJEMALLOC from the cassandra-env.sh
+# that Cassandra uses now:
+#   - no cassandra-env.sh, or no CASSANDRA_LIBJEMALLOC in it: github (a new
+#     host, or a first run that stopped early)
+#   - the pinned GitHub build: github (nothing to build again)
+#   - another build under /opt/jemalloc that still exists: keep that path, so
+#     a newer pinned version does not rebuild and restart the node
+#   - any other library (an OS package): os
 # jemalloc.yml checks the result and prints which source it uses and why.
 
-- name: Check for an earlier jemalloc build from GitHub
+- name: Check the CASSANDRA_LIBJEMALLOC that Cassandra uses now
   when: cassandra_jemalloc_source is not defined
-  ansible.builtin.stat:
-    path: /opt/jemalloc
-  register: _cassandra_jemalloc_opt
+  vars:
+    # The paths install-tar.yml and install-pkg.yml use for the config folder
+    _cassandra_jemalloc_env: >-
+      {{ (cassandra_install_root ~ '/cassandra/conf') if cassandra_install_format == 'tar'
+         else ('/etc/cassandra' if ansible_os_family == 'Debian' else '/etc/cassandra/conf') }}/cassandra-env.sh
+  block:
+    - name: Read CASSANDRA_LIBJEMALLOC from cassandra-env.sh
+      ansible.builtin.command:
+        argv: [grep, -E, '^CASSANDRA_LIBJEMALLOC=', "{{ _cassandra_jemalloc_env }}"]
+      register: _cassandra_jemalloc_env_line
+      changed_when: false
+      failed_when: _cassandra_jemalloc_env_line.rc > 2
+      check_mode: false
 
-# The tar install links {{ cassandra_install_root }}/cassandra to the unpacked
-# folder; the folder of the configured version is checked as well.
-- name: Check for a tar install of Cassandra
-  when: cassandra_jemalloc_source is not defined
-  ansible.builtin.stat:
-    path: "{{ item }}"
-  loop:
-    - "{{ cassandra_install_root }}/cassandra"
-    - "{{ cassandra_install_root }}/apache-cassandra-{{ cassandra_version }}"
-  register: _cassandra_jemalloc_tar_paths
+    - name: Record the library in cassandra-env.sh
+      ansible.builtin.set_fact:
+        _cassandra_jemalloc_env_file: "{{ _cassandra_jemalloc_env }}"
+        _cassandra_jemalloc_current: >-
+          {{ (_cassandra_jemalloc_env_line.stdout_lines | last | default('')
+              | regex_replace('^CASSANDRA_LIBJEMALLOC=', '') | trim | trim('"') | trim("'"))
+             if _cassandra_jemalloc_env_line.rc == 0 else '' }}
 
-- name: Check for a Cassandra package
-  when: cassandra_jemalloc_source is not defined
-  ansible.builtin.command:
-    argv: "{{ ['rpm', '-q', 'cassandra'] if ansible_os_family == 'RedHat' else ['dpkg-query', '-W', '--showformat=${Status}', 'cassandra'] }}"
-  register: _cassandra_jemalloc_pkg_query
-  changed_when: false
-  failed_when: false
-  check_mode: false
+    - name: Check the GitHub build in cassandra-env.sh
+      when: _cassandra_jemalloc_current is match('/opt/jemalloc/')
+      ansible.builtin.stat:
+        path: "{{ _cassandra_jemalloc_current }}"
+      register: _cassandra_jemalloc_current_stat
 
 - name: Record the jemalloc source to use
   vars:
-    _opt_build: "{{ cassandra_jemalloc_source is not defined and _cassandra_jemalloc_opt.stat.exists }}"
-    _tar_installed: >-
-      {{ cassandra_jemalloc_source is not defined
-         and (_cassandra_jemalloc_tar_paths.results | selectattr('stat.exists') | list | length > 0) }}
-    _pkg_installed: >-
-      {{ cassandra_jemalloc_source is not defined
-         and _cassandra_jemalloc_pkg_query.rc | default(1) == 0
-         and (ansible_os_family == 'RedHat' or 'ok installed' in _cassandra_jemalloc_pkg_query.stdout | default('')) }}
+    _env: "{{ _cassandra_jemalloc_env_file | default('cassandra-env.sh') }}"
+    _cur: "{{ _cassandra_jemalloc_current | default('') if cassandra_jemalloc_source is not defined else '' }}"
+    _pinned: "/opt/jemalloc/{{ cassandra_jemalloc_version }}/lib/libjemalloc.so.2"
+    _case: >-
+      {{ 'set' if cassandra_jemalloc_source is defined
+         else 'new' if _cur == ''
+         else 'pinned' if _cur == _pinned
+         else 'os' if _cur is not match('/opt/jemalloc/')
+         else 'keep' if _cassandra_jemalloc_current_stat.stat.exists | default(false)
+         else 'gone' }}
   ansible.builtin.set_fact:
-    _cassandra_jemalloc_detected_source: >-
-      {{ 'github' if _opt_build | bool else ('os' if (_tar_installed | bool or _pkg_installed | bool) else 'github') }}
+    _cassandra_jemalloc_detected_source: "{{ 'os' if _case == 'os' else 'github' }}"
+    _cassandra_jemalloc_keep_path: "{{ _cur if _case == 'keep' else '' }}"
     _cassandra_jemalloc_source_reason: >-
-      {{ 'cassandra_jemalloc_source is set' if cassandra_jemalloc_source is defined
-         else ('/opt/jemalloc holds an earlier build from this role' if _opt_build | bool
-         else ('Cassandra is already installed on this host' if (_tar_installed | bool or _pkg_installed | bool)
-         else 'Cassandra is not installed on this host yet')) }}
+      {{ {'set': 'cassandra_jemalloc_source is set',
+          'new': 'Cassandra on this host does not use jemalloc yet',
+          'pinned': 'Cassandra already uses it',
+          'gone': 'the library in ' ~ _env ~ ' (' ~ _cur ~ ') is missing',
+          'keep': 'Cassandra uses it',
+          'os': 'Cassandra is already installed on this host and uses ' ~ _cur}[_case] }}
