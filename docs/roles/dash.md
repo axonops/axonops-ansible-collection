@@ -47,7 +47,7 @@ packages manually once Reports v2 is confirmed working.
 |----------|---------|-------------|
 | `axon_dash_reporting_enabled` | `true` | Install and run the `axon-reporting` service alongside `axon-dash` |
 | `axon_dash_reporting_url` | `http://127.0.0.1:8081` | `AXON_REPORTING_URL`; where `axon-dash` reaches the reporting service. Required for reporting; written as `axon-dash.reporting_url` |
-| `axon_reporting_state` | `present` | State of the reporting package: `present` or `absent` |
+| `axon_reporting_state` | `present` | State of the reporting package: `present`, `latest` or `absent`. `present` and `latest` start the service and enable it at boot when `axon_reporting_start_at_boot` is true. |
 | `axon_reporting_version` | `""` (latest) | Specific `axon-reporting` version to install, or empty for latest |
 | `axon_reporting_start_at_boot` | `true` | Enable the reporting service to start at boot |
 | `axon_reporting_download_path` | _unset_ | Offline install: path on the control node to the `axon-reporting` `.rpm` |

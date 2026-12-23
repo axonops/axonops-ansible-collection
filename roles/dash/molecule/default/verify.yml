@@ -20,8 +20,7 @@
           - "'reporting_url:' in axon_dash_config_text"
           - "axon_dash_reporting_url in axon_dash_config_text"
         fail_msg: >-
-          Expected axon-dash.reporting_url to be templated from axon_dash_reporting_url
-          even when axon_dash_reporting_enabled is false.
+          Expected axon-dash.reporting_url to be templated from axon_dash_reporting_url.
 
     - name: Check that an incompatible axon-dash is rejected
       block:
@@ -63,3 +62,23 @@
     - name: Log rotation is off by default
       ansible.builtin.assert:
         that: not verify_logrotate.stat.exists
+
+    - name: Wait for axon-reporting to be active  # noqa: command-instead-of-module
+      ansible.builtin.command: systemctl is-active axon-reporting
+      register: dash_verify_reporting_active
+      until: dash_verify_reporting_active.stdout == 'active'
+      retries: 6
+      delay: 5
+      changed_when: false
+      failed_when: dash_verify_reporting_active.stdout != 'active'
+
+    - name: Read whether axon-reporting is enabled  # noqa: command-instead-of-module
+      ansible.builtin.command: systemctl is-enabled axon-reporting
+      register: dash_verify_reporting_enabled
+      changed_when: false
+      failed_when: false
+
+    - name: Assert axon-reporting is enabled at boot
+      ansible.builtin.assert:
+        that: dash_verify_reporting_enabled.stdout == 'enabled'
+        fail_msg: "systemctl is-enabled axon-reporting printed '{{ dash_verify_reporting_enabled.stdout }}'."
