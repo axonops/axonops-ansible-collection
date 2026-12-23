@@ -25,6 +25,23 @@
           - installed | split('-') | first is version(older, '>')
         fail_msg: "axon-server is {{ installed }}, which is not newer than {{ older }} from prepare."
 
+    # With the same inventory as the install, only the package changes.
+    - name: Read the checksum of axon-server.yml from prepare
+      ansible.builtin.slurp:
+        src: /root/upgrade-server-config.sha1
+      register: prepared_config
+
+    - name: Read axon-server.yml
+      ansible.builtin.stat:
+        path: /etc/axonops/axon-server.yml
+        get_checksum: true
+      register: server_config
+
+    - name: Check that axon-server.yml is unchanged
+      ansible.builtin.assert:
+        that: server_config.stat.checksum == prepared_config.content | b64decode | trim
+        fail_msg: The upgrade changed the content of axon-server.yml, with the same inventory as the install.
+
     - name: Read the state of axon-server
       ansible.builtin.command:
         argv: [systemctl, is-active, axon-server]

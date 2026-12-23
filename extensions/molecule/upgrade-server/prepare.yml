@@ -88,6 +88,18 @@
         timeout: 300
       loop: [8080, 1888]
 
+    - name: Read axon-server.yml
+      ansible.builtin.stat:
+        path: /etc/axonops/axon-server.yml
+        get_checksum: true
+      register: server_config
+
+    - name: Write down the checksum of axon-server.yml
+      ansible.builtin.copy:
+        dest: /root/upgrade-server-config.sha1
+        mode: "0644"
+        content: "{{ server_config.stat.checksum }}\n"
+
     - name: Read the process of axon-server
       ansible.builtin.command:
         argv: [systemctl, show, --property=MainPID, --value, axon-server]
