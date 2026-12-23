@@ -2,6 +2,54 @@
 - name: Verify
   hosts: all
   tasks:
+    - name: Read the permissions of axon-server.yml
+      ansible.builtin.stat:
+        path: /etc/axonops/axon-server.yml
+      register: axon_server_config_file
+
+    - name: axon-server.yml is not world-readable
+      ansible.builtin.assert:
+        that:
+          - axon_server_config_file.stat.mode == '0640'
+          - axon_server_config_file.stat.pw_name == 'axonops'
+          - axon_server_config_file.stat.gr_name == 'axonops'
+        fail_msg: >-
+          axon-server.yml is {{ axon_server_config_file.stat.mode }}
+          {{ axon_server_config_file.stat.pw_name }}:{{ axon_server_config_file.stat.gr_name }},
+          expected 0640 axonops:axonops.
+
+    - name: Read the mode of the configuration folder
+      ansible.builtin.stat:
+        path: /etc/axonops
+      register: axon_server_config_dir
+
+    # The package closes this folder to other users, but the kafka role opens it.
+    # Open it here too, so that only the mode of the file protects it.
+    - name: Read axon-server.yml as another user, with the folder open
+      block:
+        - name: Open the configuration folder
+          ansible.builtin.file:
+            path: /etc/axonops
+            state: directory
+            mode: "0755"
+
+        - name: Read axon-server.yml as another user
+          ansible.builtin.command: runuser -u nobody -- cat /etc/axonops/axon-server.yml
+          register: axon_server_config_nobody
+          changed_when: false
+          failed_when: false
+      always:
+        - name: Put the mode of the configuration folder back
+          ansible.builtin.file:
+            path: /etc/axonops
+            state: directory
+            mode: "{{ axon_server_config_dir.stat.mode }}"
+
+    - name: axon-server.yml cannot be read by another user
+      ansible.builtin.assert:
+        that: axon_server_config_nobody.rc != 0
+        fail_msg: "The user nobody can read axon-server.yml."
+
     - name: Read rendered axon-server.yml
       ansible.builtin.slurp:
         src: /etc/axonops/axon-server.yml
