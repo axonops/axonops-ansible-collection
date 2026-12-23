@@ -1,0 +1,182 @@
+---
+- name: Verify the inline PEM key passwords in cassandra.yaml
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  vars:
+    _yaml: "{{ verify_yaml.content | b64decode | from_yaml }}"
+    _server: "{{ _yaml.server_encryption_options.ssl_context_factory.parameters }}"
+    _client: "{{ _yaml.client_encryption_options.ssl_context_factory.parameters }}"
+  tasks:
+    - name: Read cassandra.yaml
+      ansible.builtin.slurp:
+        src: "/opt/apache-cassandra-{{ cassandra_version }}/conf/cassandra.yaml"
+      register: verify_yaml
+      no_log: true
+
+    - name: The file parses as YAML
+      ansible.builtin.assert:
+        that: _yaml is mapping
+
+    - name: Each password is written exactly
+      ansible.builtin.assert:
+        that: item.got == item.want
+        fail_msg: "{{ item.name }} is {{ item.got | to_json }}, expected {{ item.want | to_json }}."
+      loop:
+        - name: server private_key_password
+          got: "{{ _server.private_key_password | default('(missing)') }}"
+          want: "{{ cassandra_ssl_internode_pem_private_key_password }}"
+        - name: server outbound_private_key_password
+          got: "{{ _server.outbound_private_key_password | default('(missing)') }}"
+          want: "{{ cassandra_ssl_internode_pem_outbound_private_key_password }}"
+        - name: client private_key_password
+          got: "{{ _client.private_key_password | default('(missing)') }}"
+          want: "{{ cassandra_ssl_client_pem_private_key_password }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+# The template with the role defaults and the inline keys of vars/render.yml.
+# Nothing is installed.
+- name: Verify the rendered template with other passwords
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - ../../defaults/main.yml
+    - "../../vars/cassandra-{{ verify_version[:3] }}.yml"
+    - vars/render.yml
+  vars:
+    # defaults/main.yml sets cassandra_version too, and vars_files win over the inventory.
+    # hostvars still has the version of the scenario.
+    verify_version: "{{ hostvars[inventory_hostname].cassandra_version }}"
+    verify_template: "../../templates/{{ verify_version[:3] }}.x/cassandra.yaml.j2"
+  tasks:
+    - name: The template of the scenario's Cassandra version exists
+      ansible.builtin.assert:
+        that: (playbook_dir ~ '/' ~ verify_template) is file
+        fail_msg: "{{ verify_template }} does not exist for Cassandra {{ verify_version }}."
+
+    # YAML reads these differently, or not at all, when they are written without quotes.
+    - name: Passwords with YAML characters are written exactly
+      ansible.builtin.assert:
+        that:
+          - _server.private_key_password == item ~ ' 1'
+          - _server.outbound_private_key_password == item ~ ' 2'
+          - _client.private_key_password == item ~ ' 3'
+        fail_msg: >-
+          Read back {{ [_server.private_key_password, _server.outbound_private_key_password,
+          _client.private_key_password] | to_json }} for {{ item | to_json }}.
+      loop:
+        - '"starts with a double quote'
+        - "'starts with a single quote"
+        - 'back\slash \\ \n \" and a double " quote'
+        - '# starts with a hash'
+        - 'a #comment'
+        - 'key: value'
+        - '- dash'
+        - '? question'
+        - '&anchor'
+        - '*alias'
+        - '!tag'
+        - '%percent'
+        - '@at'
+        - '`backtick'
+        - '|pipe'
+        - '>fold'
+        - '[list]'
+        - '{map: 1}'
+        - ' leading space'
+        - "tab\there"
+        - 'pässwörd'
+      vars:
+        cassandra_ssl_internode_pem_private_key_password: "{{ item ~ ' 1' }}"
+        cassandra_ssl_internode_pem_outbound_private_key_password: "{{ item ~ ' 2' }}"
+        cassandra_ssl_client_pem_private_key_password: "{{ item ~ ' 3' }}"
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options.ssl_context_factory.parameters }}"
+        _client: "{{ _yaml.client_encryption_options.ssl_context_factory.parameters }}"
+
+    # Written without quotes, these turn into a boolean, a number or null.
+    - name: Passwords that YAML reads as other types stay strings
+      ansible.builtin.assert:
+        that:
+          - _server.private_key_password is string
+          - _server.private_key_password == item
+          - _server.outbound_private_key_password == item
+          - _client.private_key_password == item
+        fail_msg: >-
+          Read back {{ [_server.private_key_password, _server.outbound_private_key_password,
+          _client.private_key_password] | to_json }} for {{ item | to_json }}.
+      loop: ['yes', 'no', 'true', 'null', '~', '123', '0x1F', '1e3', '0777']
+      vars:
+        cassandra_ssl_internode_pem_private_key_password: "{{ item }}"
+        cassandra_ssl_internode_pem_outbound_private_key_password: "{{ item }}"
+        cassandra_ssl_client_pem_private_key_password: "{{ item }}"
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options.ssl_context_factory.parameters }}"
+        _client: "{{ _yaml.client_encryption_options.ssl_context_factory.parameters }}"
+
+    # A number in the inventory, such as 123 without quotes, must still be written as a string.
+    - name: A password given as a number is written as a string
+      ansible.builtin.assert:
+        that:
+          - _server.private_key_password is string
+          - _server.private_key_password == '123'
+          - _server.outbound_private_key_password == '123'
+          - _client.private_key_password == '123'
+        fail_msg: >-
+          Read back {{ [_server.private_key_password, _server.outbound_private_key_password,
+          _client.private_key_password] | to_json }} for the number 123.
+      vars:
+        cassandra_ssl_internode_pem_private_key_password: 123
+        cassandra_ssl_internode_pem_outbound_private_key_password: 123
+        cassandra_ssl_client_pem_private_key_password: 123
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options.ssl_context_factory.parameters }}"
+        _client: "{{ _yaml.client_encryption_options.ssl_context_factory.parameters }}"
+
+    # 0 and false without quotes are values too: they are written, not left out.
+    - name: A password given as 0 or false is written as a string
+      ansible.builtin.assert:
+        that:
+          - _server.private_key_password | default('absent') == item | string
+          - _server.outbound_private_key_password | default('absent') == item | string
+          - _client.private_key_password | default('absent') == item | string
+        fail_msg: >-
+          Read back {{ [_server.private_key_password | default('absent'),
+          _server.outbound_private_key_password | default('absent'),
+          _client.private_key_password | default('absent')] | to_json }} for {{ item | to_json }}.
+      loop: [0, false]
+      vars:
+        cassandra_ssl_internode_pem_private_key_password: "{{ item }}"
+        cassandra_ssl_internode_pem_outbound_private_key_password: "{{ item }}"
+        cassandra_ssl_client_pem_private_key_password: "{{ item }}"
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options.ssl_context_factory.parameters }}"
+        _client: "{{ _yaml.client_encryption_options.ssl_context_factory.parameters }}"
+
+    # A variable left blank in the inventory is null, not an empty string.
+    - name: Null passwords are left out
+      ansible.builtin.assert:
+        that:
+          - _server | select('search', 'password') | length == 0
+          - _client | select('search', 'password') | length == 0
+        fail_msg: "Null passwords were written: {{ (_server | dict2items + _client | dict2items) | selectattr('key', 'search', 'password') | items2dict | to_json }}."
+      vars:
+        cassandra_ssl_internode_pem_private_key_password: null
+        cassandra_ssl_internode_pem_outbound_private_key_password: null
+        cassandra_ssl_client_pem_private_key_password: null
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options.ssl_context_factory.parameters }}"
+        _client: "{{ _yaml.client_encryption_options.ssl_context_factory.parameters }}"
+
+    - name: Empty passwords are left out
+      ansible.builtin.assert:
+        that:
+          - _server | select('search', 'password') | length == 0
+          - _client | select('search', 'password') | length == 0
+          - _server.outbound_private_key | trim == 'OUTKEY'
+      vars:
+        _yaml: "{{ lookup('ansible.builtin.template', verify_template) | from_yaml }}"
+        _server: "{{ _yaml.server_encryption_options.ssl_context_factory.parameters }}"
+        _client: "{{ _yaml.client_encryption_options.ssl_context_factory.parameters }}"

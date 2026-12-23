@@ -52,6 +52,8 @@ jobs:
           - pem-tls
           - pem-files
           - pem-files-4.1
+          - pem-inline-password
+          - pem-inline-password-4.1
         exclude:
           # cassandra-3.11-pkg exercises the RedHat yum pkg-install path only —
           # Debian/Ubuntu don't have a 3.11 apt repo (tar install only, see README).
