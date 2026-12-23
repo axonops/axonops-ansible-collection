@@ -1,0 +1,67 @@
+---
+name: Air-gapped bundle
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'examples/air-gapped/**'
+      - 'tests/air-gapped/**'
+      - '.github/workflows/air-gapped-bundle.yml'
+  pull_request:
+    paths:
+      - 'examples/air-gapped/**'
+      - 'tests/air-gapped/**'
+      - '.github/workflows/air-gapped-bundle.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    name: Signed fixtures (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS runs the script with its own bash 3.2 and BSD tools.
+        include:
+          - os: ubuntu-latest
+            bash: bash
+          - os: macos-latest
+            bash: /bin/bash
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install GnuPG.
+        if: runner.os == 'macOS'
+        run: command -v gpg >/dev/null || brew install gnupg
+
+      - name: Install test dependencies.
+        run: pip3 install pytest
+
+      - name: Run the fixture tests.
+        env:
+          FETCH_BUNDLE_BASH: ${{ matrix.bash }}
+        run: python -m pytest tests/air-gapped -v
+
+  live:
+    name: Live download
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Download the bundle from the publishers.
+        run: ./examples/air-gapped/fetch-bundle.sh --os all -o bundle
+
+      - name: Check the bundle against SHA256SUMS.
+        run: (cd bundle && sha256sum -c SHA256SUMS)
