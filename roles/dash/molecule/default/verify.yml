@@ -20,8 +20,7 @@
           - "'reporting_url:' in axon_dash_config_text"
           - "axon_dash_reporting_url in axon_dash_config_text"
         fail_msg: >-
-          Expected axon-dash.reporting_url to be templated from axon_dash_reporting_url
-          even when axon_dash_reporting_enabled is false.
+          Expected axon-dash.reporting_url to be templated from axon_dash_reporting_url.
 
     - name: Check that an incompatible axon-dash is rejected
       block:
