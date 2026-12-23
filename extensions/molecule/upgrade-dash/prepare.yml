@@ -5,16 +5,41 @@
   hosts: axonops_server
   become: true
   tasks:
+    - name: Copy the stub axon-server
+      ansible.builtin.copy:
+        src: server_stub.py
+        dest: /opt/server_stub.py
+        mode: "0644"
+
+    - name: Create a service for the stub axon-server
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/server-stub.service
+        mode: "0644"
+        content: |
+          [Service]
+          ExecStart=/usr/bin/python3 /opt/server_stub.py
+
+          [Install]
+          WantedBy=multi-user.target
+
+    # axon-dash does not listen on its port until it reaches axon-server.
+    - name: Start the stub axon-server
+      ansible.builtin.systemd:
+        name: server-stub
+        state: started
+        enabled: true
+        daemon_reload: true
+
     - name: Add the AxonOps package source
       ansible.builtin.include_role:
         name: axonops.axonops.dash
-        tasks_from: "repo/{{ ansible_os_family }}.yml"
+        tasks_from: "repo/{{ ansible_facts['os_family'] }}.yml"
 
     - name: Find the second newest axon-dash in the repository
       ansible.builtin.shell:
         cmd: >-
           set -o pipefail;
-          {{ list_versions[ansible_os_family] }} | grep -v '^$' | sort -uV | tail -n 2 | head -n 1
+          {{ list_versions[ansible_facts['os_family']] }} | grep -v '^$' | sort -uV | tail -n 2 | head -n 1
         executable: /bin/bash
       vars:
         list_versions:
