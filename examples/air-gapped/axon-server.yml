@@ -64,8 +64,8 @@
     cassandra_archive_url: "{{ cassandra_download_url }}"
     # The cqlsh virtualenv is built with pip from PyPI.
     cassandra_cqlsh_venv_enabled: false
-    # jemalloc comes from the OS repository mirror. The default GitHub build
-    # downloads from github.com and needs a compiler from the mirror.
+    # jemalloc comes from the OS repository mirror. This is the default; it is
+    # set here so the play never builds from github.com.
     cassandra_jemalloc_source: os
     # The role installs cqlai from a GitHub release URL; cassandra_cqlai_binary
     # points at the copy in the bundle (see vars/).
