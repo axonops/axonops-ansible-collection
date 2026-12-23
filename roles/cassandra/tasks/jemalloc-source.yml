@@ -1,5 +1,6 @@
 ---
-# Works out where jemalloc comes from when cassandra_jemalloc_source is not set.
+# Works out where jemalloc comes from when cassandra_jemalloc_source is not set,
+# and which library the os mode keeps.
 # main.yml imports this before the install tasks, so it sees the host as it was
 # before this run. It reads CASSANDRA_LIBJEMALLOC from the cassandra-env.sh
 # that Cassandra uses now:
@@ -9,15 +10,19 @@
 #   - another build under /opt/jemalloc that still exists: keep that path, so
 #     a newer pinned version does not rebuild and restart the node
 #   - any other library (an OS package): os
-# jemalloc.yml checks the result and prints which source it uses and why.
+#   - a shell variable or "-": stop and ask for cassandra_jemalloc_source
+# The path is read whatever the source, so the os mode can keep the library
+# Cassandra uses now. jemalloc.yml checks the result and prints which source
+# it uses and why.
 
 - name: Check the CASSANDRA_LIBJEMALLOC that Cassandra uses now
-  when: cassandra_jemalloc_source is not defined
   vars:
-    # The paths install-tar.yml and install-pkg.yml use for the config folder
+    # The folder the cassandra-env.sh template is written to. For tar the
+    # cassandra link is used: it points at the version that runs now, also
+    # when cassandra_version is raised in this run.
     _cassandra_jemalloc_env: >-
-      {{ (cassandra_install_root ~ '/cassandra/conf') if cassandra_install_format == 'tar'
-         else ('/etc/cassandra' if ansible_os_family == 'Debian' else '/etc/cassandra/conf') }}/cassandra-env.sh
+      {{ cassandra_conf_dir | default((cassandra_install_root ~ '/cassandra/conf') if cassandra_install_format == 'tar'
+         else ('/etc/cassandra' if ansible_os_family == 'Debian' else '/etc/cassandra/conf')) }}/cassandra-env.sh
   block:
     - name: Read CASSANDRA_LIBJEMALLOC from cassandra-env.sh
       ansible.builtin.command:
@@ -32,19 +37,38 @@
         _cassandra_jemalloc_env_file: "{{ _cassandra_jemalloc_env }}"
         _cassandra_jemalloc_current: >-
           {{ (_cassandra_jemalloc_env_line.stdout_lines | last | default('')
-              | regex_replace('^CASSANDRA_LIBJEMALLOC=', '') | trim | trim('"') | trim("'"))
+              | regex_replace('^CASSANDRA_LIBJEMALLOC=', '') | regex_replace('\s+#.*$', '')
+              | trim | trim('"') | trim("'"))
              if _cassandra_jemalloc_env_line.rc == 0 else '' }}
 
-    - name: Check the GitHub build in cassandra-env.sh
-      when: _cassandra_jemalloc_current is match('/opt/jemalloc/')
+    - name: Check the library in cassandra-env.sh
+      when: _cassandra_jemalloc_current is match('/')
       ansible.builtin.stat:
         path: "{{ _cassandra_jemalloc_current }}"
       register: _cassandra_jemalloc_current_stat
 
+# A path set by the user wins over all of this, so then nothing is guessed.
+- name: Check that CASSANDRA_LIBJEMALLOC in cassandra-env.sh is a path
+  when:
+    - cassandra_jemalloc_source is not defined
+    - >-
+      cassandra_libjemalloc_path is not defined
+      or (_cassandra_jemalloc_auto_path is defined and cassandra_libjemalloc_path == _cassandra_jemalloc_auto_path)
+  ansible.builtin.assert:
+    that:
+      - _cassandra_jemalloc_current is not match('[$]')
+      - _cassandra_jemalloc_current != '-'
+    fail_msg: >-
+      jemalloc: CASSANDRA_LIBJEMALLOC in {{ _cassandra_jemalloc_env_file }} is
+      '{{ _cassandra_jemalloc_current }}', which is not a library path. Set
+      cassandra_jemalloc_source to 'github' or 'os', and cassandra_libjemalloc_path
+      if Cassandra must keep this value.
+    quiet: true
+
 - name: Record the jemalloc source to use
   vars:
     _env: "{{ _cassandra_jemalloc_env_file | default('cassandra-env.sh') }}"
-    _cur: "{{ _cassandra_jemalloc_current | default('') if cassandra_jemalloc_source is not defined else '' }}"
+    _cur: "{{ _cassandra_jemalloc_current | default('') }}"
     _pinned: "/opt/jemalloc/{{ cassandra_jemalloc_version }}/lib/libjemalloc.so.2"
     _case: >-
       {{ 'set' if cassandra_jemalloc_source is defined
@@ -56,6 +80,10 @@
   ansible.builtin.set_fact:
     _cassandra_jemalloc_detected_source: "{{ 'os' if _case == 'os' else 'github' }}"
     _cassandra_jemalloc_keep_path: "{{ _cur if _case == 'keep' else '' }}"
+    # An existing library outside /opt/jemalloc that the os mode keeps as it is
+    _cassandra_jemalloc_os_path: >-
+      {{ _cur if (_cur is match('/') and _cur is not match('/opt/jemalloc/')
+                  and (_cassandra_jemalloc_current_stat.stat.exists | default(false))) else '' }}
     _cassandra_jemalloc_source_reason: >-
       {{ {'set': 'cassandra_jemalloc_source is set',
           'new': 'Cassandra on this host does not use jemalloc yet',
