@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - 'release/**'
     paths:
       - 'galaxy.yml'
       - 'meta/**'
@@ -26,6 +27,7 @@ on:
       - 'docs/**'
       - 'ci/check-collection-package.sh'
       - '.github/workflows/collection-package.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
