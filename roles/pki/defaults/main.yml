@@ -79,5 +79,5 @@ pki_client_jks: false
 pki_client_truststore_password: ""
 # Host that runs keytool, in a temporary folder. The CA host needs no Java.
 pki_cassandra_group: cassandra
-pki_keytool_host: "{{ groups[pki_cassandra_group | default('cassandra')][0] }}"
+pki_keytool_host: "{{ (groups[pki_cassandra_group] | default([]) + ['']) | first }}"
 pki_keytool_path: keytool

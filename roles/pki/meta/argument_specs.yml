@@ -213,8 +213,10 @@ argument_specs:
         description: Password of the truststores. At least 6 characters. Passed to C(keytool) in an environment variable only.
       pki_keytool_host:
         type: str
-        default: "{{ groups[pki_cassandra_group | default('cassandra')][0] }}"
-        description: Host that runs C(keytool). The first host of O(pki_cassandra_group) by default.
+        default: "{{ (groups[pki_cassandra_group] | default([]) + ['']) | first }}"
+        description:
+          - Host that runs C(keytool). It needs Java only. The first host of O(pki_cassandra_group) by default.
+          - Empty when that group has no host. The role then stops with a message that names this variable.
       pki_keytool_path:
         type: str
         default: keytool

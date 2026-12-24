@@ -33,7 +33,7 @@
     that: pki_keytool_host | default('', true) | length > 0
     fail_msg: >-
       pki_keytool_host is not set, and the inventory group {{ pki_cassandra_group }} (pki_cassandra_group)
-      has no host. Set pki_keytool_host to a host with Java.
+      has no host. Set pki_keytool_host to a host with Java, or pki_cassandra_group to a group with a host.
     quiet: true
 
 - name: Create the files for the application
