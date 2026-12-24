@@ -1,0 +1,55 @@
+---
+dependency:
+  name: galaxy
+  options:
+    ignore-errors: true
+driver:
+  name: docker
+platforms:
+  - name: ${MOLECULE_INSTANCE_NAME:-"cassandra-access"}
+    image: "geerlingguy/docker-${MOLECULE_DISTRO:-rockylinux9}-ansible:latest"
+    command: ${MOLECULE_DOCKER_COMMAND:-""}
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+    groups:
+      - cassandra
+provisioner:
+  name: ansible
+  options:
+    # CI checks converge.log for the test passwords, with --diff and -vvv on.
+    diff: true
+    vvv: true
+  playbooks:
+    prepare: prepare.yml
+    converge: converge.yml
+    side_effect: side_effect.yml
+    verify: verify.yml
+  inventory:
+    group_vars:
+      all:
+        cassandra_version: "5.0.9"
+        cassandra_dc: dc1
+        cassandra_jmx_password: molecule-jmx-password
+        # Audit events go to /var/log/cassandra/audit/audit.log. verify.yml checks that
+        # the password of CREATE ROLE is not in it.
+        cassandra_audit_log_enabled: true
+        cassandra_audit_logging_options:
+          enabled: true
+          logger:
+            - class_name: FileAuditLogger
+          included_categories: DDL,DCL,AUTH,ERROR
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - verify
+    - destroy

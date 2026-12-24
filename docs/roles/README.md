@@ -92,6 +92,11 @@ Optional. Installs an OpenLDAP directory with users and groups, for people who h
 
 **Use when**: AxonOps users need to log in, and there is no LDAP server or Active Directory to connect to. With an existing directory, only the [server](server.md#ldap-configuration) role is needed.
 
+#### [cassandra_access](cassandra_access.md)
+Replaces the default Cassandra superuser, sets the replication of `system_auth`, and creates database roles and users. Runs once, on the first Cassandra node.
+
+**Use when**: A Cassandra cluster with `PasswordAuthenticator` still has the default login `cassandra`, or needs roles and users managed from the inventory.
+
 ### Security Roles (continued)
 
 #### [pki_agent](pki_agent.md)
@@ -138,6 +143,7 @@ Deploys an AxonOps stack (OpenSearch, axon-server, axon-dash, one to three Cassa
 | **java** | Java installation | Cassandra, Elastic |
 | **openldap** | LDAP directory for people who have none (optional) | Server |
 | **pki_agent** | OpenBao-managed certificates | Cassandra, OpenSearch nodes |
+| **cassandra_access** | Superuser, database roles and users | Cassandra nodes (runs once) |
 | **preflight** | System validation | Before any installation |
 | **docker** | Docker CE and Compose plugin | Devcluster |
 | **devcluster** | Docker Compose dev/demo stack (not for production) | Docker |

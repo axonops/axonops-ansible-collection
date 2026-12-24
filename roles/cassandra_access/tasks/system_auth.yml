@@ -1,0 +1,115 @@
+---
+# Step 2: NetworkTopologyStrategy for system_auth, with min(cassandra_access_system_auth_rf_max,
+# nodes in the datacenter) copies in each datacenter. The nodes are counted from the inventory
+# group, not from the play, so --limit does not lower the factor.
+- name: Read the datacenters and the replication of system_auth
+  ansible.builtin.include_tasks: cql.yml
+  vars:
+    _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
+    _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
+    _cassandra_access_cql: |
+      CONSISTENCY LOCAL_QUORUM;
+      SELECT JSON data_center FROM system.local;
+      SELECT JSON data_center FROM system.peers_v2;
+      SELECT JSON replication FROM system_schema.keyspaces WHERE keyspace_name = 'system_auth';
+    _cassandra_access_cql_secret: false
+
+- name: Work out the wanted replication
+  run_once: true
+  vars:
+    _inventory_dcs: >-
+      {{ groups[cassandra_access_group] | map('extract', hostvars) | map(attribute='cassandra_dc', default='default')
+         | map('string') | list }}
+  block:
+    - name: Keep the datacenters and the current replication
+      ansible.builtin.set_fact:
+        _cassandra_access_inventory_dcs: "{{ _inventory_dcs }}"
+        _cassandra_access_cluster_dcs: >-
+          {{ _cassandra_access_cql_result.rows | selectattr('data_center', 'defined')
+             | map(attribute='data_center') | unique | sort }}
+        _cassandra_access_replication: >-
+          {{ (_cassandra_access_cql_result.rows | selectattr('replication', 'defined') | first).replication }}
+        _cassandra_access_rf: {}
+
+    - name: The datacenters of the cluster and of the inventory are the same
+      ansible.builtin.assert:
+        that: _cassandra_access_cluster_dcs == _cassandra_access_inventory_dcs | unique | sort
+        fail_msg: >-
+          The cluster has the datacenters {{ _cassandra_access_cluster_dcs | join(', ') }}, but the hosts of
+          {{ cassandra_access_group }} have {{ _cassandra_access_inventory_dcs | unique | sort | join(', ') }}
+          in cassandra_dc. Set cassandra_dc for each host, and list every node in the group.
+        quiet: true
+
+    - name: Count the copies for each datacenter
+      ansible.builtin.set_fact:
+        _cassandra_access_rf: >-
+          {{ _cassandra_access_rf | combine({item: [cassandra_access_system_auth_rf_max | int,
+             _cassandra_access_inventory_dcs | select('eq', item) | list | length] | min}) }}
+      loop: "{{ _cassandra_access_inventory_dcs | unique | sort }}"
+
+- name: Keep whether the replication changes
+  ansible.builtin.set_fact:
+    _cassandra_access_rf_change: >-
+      {{ _cassandra_access_replication['class'] is not search('NetworkTopologyStrategy$') or _current != _wanted }}
+  run_once: true
+  vars:
+    _current: >-
+      {{ _cassandra_access_replication | dict2items | rejectattr('key', 'eq', 'class') | items2dict }}
+    _wanted: "{{ dict(_cassandra_access_rf.keys() | zip(_cassandra_access_rf.values() | map('string'))) }}"
+
+# The marker is written before the change, so that a repair that fails or is interrupted runs
+# again in the preflight of the next run, before step 1.
+- name: Change the replication of system_auth
+  when: _cassandra_access_rf_change | bool
+  block:
+    - name: Create the folder of the marker
+      ansible.builtin.file:
+        path: "{{ cassandra_access_repair_marker | dirname }}"
+        state: directory
+        owner: root
+        mode: "0700"
+      run_once: true
+      delegate_to: "{{ _cassandra_access_host }}"
+      when: cassandra_access_repair | bool
+
+    - name: Mark the repair of system_auth as pending
+      ansible.builtin.copy:
+        dest: "{{ cassandra_access_repair_marker }}"
+        content: "The replication of system_auth changed. cassandra_access repairs it on each node, then removes this file.\n"
+        owner: root
+        mode: "0600"
+      run_once: true
+      delegate_to: "{{ _cassandra_access_host }}"
+      when: cassandra_access_repair | bool
+
+    - name: Set NetworkTopologyStrategy for system_auth
+      ansible.builtin.include_tasks: cql.yml
+      vars:
+        _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
+        _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
+        _cassandra_access_cql: >-
+          ALTER KEYSPACE system_auth WITH replication =
+          {{ "{'class': 'NetworkTopologyStrategy'" }}{% for dc, rf in _cassandra_access_rf.items() %}, '{{ dc | replace("'", "''") }}': {{ rf }}{% endfor %}};
+        _cassandra_access_cql_secret: false
+        _cassandra_access_cql_changed: true
+
+- name: Repair system_auth
+  when:
+    - cassandra_access_repair | bool
+    - _cassandra_access_rf_change | bool
+  block:
+    - name: Repair system_auth on each host, one at a time
+      ansible.builtin.include_tasks: nodetool.yml
+      loop: "{{ groups[cassandra_access_group] }}"
+      loop_control:
+        loop_var: _cassandra_access_node
+      vars:
+        _cassandra_access_nodetool_commands:
+          - [repair, --full, system_auth]
+
+    - name: Remove the marker once every host is repaired
+      ansible.builtin.file:
+        path: "{{ cassandra_access_repair_marker }}"
+        state: absent
+      run_once: true
+      delegate_to: "{{ _cassandra_access_host }}"

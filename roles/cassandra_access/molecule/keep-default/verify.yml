@@ -1,0 +1,55 @@
+---
+# Acceptance criterion 12. CI checks converge.log for the warning.
+- name: Verify that the default superuser still logs in
+  hosts: cassandra
+  gather_facts: true
+  tasks:
+    - name: The login molecule_admin and cassandra both log in
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      loop:
+        - {user: molecule_admin, password: molecule-admin-password, cql: "LIST ROLES;", allowed: true}
+        - {user: cassandra, password: cassandra, cql: "LIST ROLES;", allowed: true}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.user }}: {{ verify_case.cql }}"
+
+    - name: Read molecule_admin
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_admin
+        _cassandra_access_cql_password: molecule-admin-password
+        _cassandra_access_cql: "SELECT JSON can_login, is_superuser FROM system_auth.roles WHERE role = 'molecule_admin';"
+        _cassandra_access_cql_secret: false
+
+    - name: The login molecule_admin is a superuser that logs in
+      ansible.builtin.assert:
+        that:
+          - _cassandra_access_cql_result.rows[0].can_login is true
+          - _cassandra_access_cql_result.rows[0].is_superuser is true
+
+    - name: Read the roles of the list
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_admin
+        _cassandra_access_cql_password: molecule-admin-password
+        _cassandra_access_cql: |
+          SELECT JSON role, member_of FROM system_auth.roles WHERE role IN ('molecule_team', 'molecule_base', 'select');
+          SELECT JSON role, resource, permissions FROM system_auth.role_permissions WHERE role = 'select';
+        _cassandra_access_cql_secret: false
+
+    - name: The roles exist, molecule_team is a member of molecule_base, and select can read the table
+      ansible.builtin.assert:
+        that:
+          - _roles | map(attribute='role') | sort == ['molecule_base', 'molecule_team', 'select']
+          - "'molecule_base' in (_roles | selectattr('role', 'eq', 'molecule_team') | first).member_of"
+          - "'SELECT' in (_grants | selectattr('resource', 'eq', 'data/molecule_app/t') | first).permissions"
+      vars:
+        _roles: "{{ _cassandra_access_cql_result.rows | selectattr('resource', 'undefined') | list }}"
+        _grants: "{{ _cassandra_access_cql_result.rows | selectattr('resource', 'defined') | list }}"
+
+    - name: Check that no login file is left
+      ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml

@@ -1,0 +1,44 @@
+---
+# An interrupted run: molecule_admin exists, cassandra still logs in as a superuser, the
+# replication of system_auth was changed but not repaired, and a killed run left its login
+# folder behind.
+- name: Install Cassandra and create molecule_admin by hand as cassandra
+  ansible.builtin.import_playbook: ../resources/prepare.yml
+  vars:
+    molecule_prepare_cql: >-
+      CREATE ROLE IF NOT EXISTS molecule_admin WITH PASSWORD = 'molecule-admin-password'
+      AND SUPERUSER = true AND LOGIN = true;
+      ALTER KEYSPACE system_auth WITH replication = {'class': 'NetworkTopologyStrategy', 'dc1': 1};
+
+- name: Leave the marker of a pending repair and the folder of a killed run
+  hosts: cassandra
+  gather_facts: false
+  tasks:
+    - name: Create the folder of the marker
+      ansible.builtin.file:
+        path: /var/lib/cassandra-access
+        state: directory
+        owner: root
+        mode: "0700"
+
+    - name: Write the marker of a pending repair of system_auth
+      ansible.builtin.copy:
+        dest: /var/lib/cassandra-access/system_auth_repair_pending
+        content: "pending\n"
+        owner: root
+        mode: "0600"
+
+    - name: Create the login folder of a killed run
+      ansible.builtin.file:
+        path: /tmp/cassandra-access-killed
+        state: directory
+        owner: root
+        mode: "0700"
+
+    # Not a real login: the file only has to be found and removed.
+    - name: Write the login file of a killed run
+      ansible.builtin.copy:
+        dest: /tmp/cassandra-access-killed/credentials
+        content: "[PlainTextAuthProvider]\n"
+        owner: root
+        mode: "0600"

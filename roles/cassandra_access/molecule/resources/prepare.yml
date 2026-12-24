@@ -1,0 +1,114 @@
+---
+# Installs Cassandra 5.0.9 with the java and cassandra roles, waits until the default login
+# works, and creates the test keyspaces. The prepare.yml of each scenario imports this play.
+# molecule_prepare_cql adds statements that run as cassandra after the keyspaces.
+- name: Install Cassandra 5.0.9
+  hosts: all
+  vars:
+    cassandra_cluster_name: cassandra-access
+    cassandra_rack: rack1
+    cassandra_max_heap_size: 512M
+    cassandra_install_format: tar
+    cassandra_start_on_install: true
+    cassandra_seeds: "{{ ansible_default_ipv4.address }}"
+    molecule_cqlsh: /opt/cassandra-cqlsh-venv/bin/cqlsh
+    molecule_tls: "{{ cassandra_ssl_client_encryption_enabled | default(false) | bool }}"
+  pre_tasks:
+    - name: Workaround missing man1 dir in test containers
+      ansible.builtin.file:
+        path: /usr/share/man/man1
+        state: directory
+        mode: "0755"
+
+    - name: Refresh apt cache (Debian family)
+      when: ansible_os_family == "Debian"
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+  roles:
+    - role: java
+      vars:
+        java_use_zulu: true
+    - role: cassandra
+  post_tasks:
+    - name: Wait for the CQL port
+      ansible.builtin.wait_for:
+        host: "{{ ansible_default_ipv4.address }}"
+        port: 9042
+        timeout: 300
+
+    - name: Create the test keyspaces as cassandra
+      block:
+        - name: Create a folder for the default login
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: molecule-prepare-
+          register: cassandra_access_test_dir
+
+        # The default password of a new node, not a secret.
+        - name: Write the default login
+          ansible.builtin.copy:
+            dest: "{{ cassandra_access_test_dir.path }}/credentials"
+            content: |
+              [PlainTextAuthProvider]
+              username = cassandra
+              password = cassandra
+            mode: "0600"
+
+        - name: Write cqlshrc
+          ansible.builtin.copy:
+            dest: "{{ cassandra_access_test_dir.path }}/cqlshrc"
+            content: |
+              [connection]
+              {% if molecule_tls %}
+              ssl = true
+
+              [ssl]
+              certfile = {{ cassandra_access_ssl_ca_file }}
+              validate = true
+              {% endif %}
+            mode: "0600"
+
+        # The default superuser is created about 10 seconds after the start.
+        - name: Wait until the default login works
+          ansible.builtin.command:
+            argv:
+              - "{{ molecule_cqlsh }}"
+              - --cqlshrc
+              - "{{ cassandra_access_test_dir.path }}/cqlshrc"
+              - --credentials
+              - "{{ cassandra_access_test_dir.path }}/credentials"
+              - "{{ ansible_default_ipv4.address }}"
+              - "9042"
+            stdin: "SELECT release_version FROM system.local;"
+          register: cassandra_access_test_login
+          until: cassandra_access_test_login.rc == 0
+          retries: 30
+          delay: 5
+          changed_when: false
+
+        - name: Create the keyspaces molecule_app and molecule_other
+          ansible.builtin.command:
+            argv:
+              - "{{ molecule_cqlsh }}"
+              - --cqlshrc
+              - "{{ cassandra_access_test_dir.path }}/cqlshrc"
+              - --credentials
+              - "{{ cassandra_access_test_dir.path }}/credentials"
+              - "{{ ansible_default_ipv4.address }}"
+              - "9042"
+            stdin: |
+              CREATE KEYSPACE IF NOT EXISTS molecule_app WITH replication = {'class': 'NetworkTopologyStrategy', 'dc1': 1};
+              CREATE TABLE IF NOT EXISTS molecule_app.t (id int PRIMARY KEY, v text);
+              CREATE KEYSPACE IF NOT EXISTS molecule_other WITH replication = {'class': 'NetworkTopologyStrategy', 'dc1': 1};
+              CREATE TABLE IF NOT EXISTS molecule_other.t (id int PRIMARY KEY, v text);
+              {{ molecule_prepare_cql | default('') }}
+          register: cassandra_access_test_setup
+          failed_when: cassandra_access_test_setup.rc != 0 or '<stdin>:' in cassandra_access_test_setup.stderr
+          changed_when: true
+      always:
+        - name: Remove the folder with the default login
+          ansible.builtin.file:
+            path: "{{ cassandra_access_test_dir.path }}"
+            state: absent
+          when: cassandra_access_test_dir.path is defined

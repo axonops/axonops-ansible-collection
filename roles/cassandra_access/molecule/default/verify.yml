@@ -1,0 +1,375 @@
+---
+- name: Verify the superuser, system_auth, the example roles and the users
+  hosts: cassandra
+  gather_facts: true
+  vars_files:
+    - vars/main.yml
+  vars:
+    verify_admin: {user: molecule_admin, password: molecule-admin-password}
+    verify_login: "SELECT release_version FROM system.local;"
+  tasks:
+    # Acceptance criterion 1
+    - name: The login molecule_admin lists the roles, and the default login is refused
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      loop:
+        - {user: molecule_admin, password: molecule-admin-password, cql: "LIST ROLES;", allowed: true}
+        - {user: cassandra, password: cassandra, cql: "{{ verify_login }}", allowed: false, error: AuthenticationFailed}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.user }}: {{ verify_case.cql }}"
+
+    # Acceptance criterion 2
+    - name: Read the role cassandra
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: "SELECT JSON can_login, is_superuser FROM system_auth.roles WHERE role = 'cassandra';"
+        _cassandra_access_cql_secret: false
+
+    - name: The role cassandra can neither log in nor act as a superuser
+      ansible.builtin.assert:
+        that:
+          - _cassandra_access_cql_result.rows | length == 1
+          - _cassandra_access_cql_result.rows[0].can_login is false
+          - _cassandra_access_cql_result.rows[0].is_superuser is false
+
+    # Acceptance criterion 3
+    - name: Read the replication of system_auth
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: "SELECT JSON replication FROM system_schema.keyspaces WHERE keyspace_name = 'system_auth';"
+        _cassandra_access_cql_secret: false
+
+    - name: The keyspace system_auth uses NetworkTopologyStrategy with one copy in dc1
+      ansible.builtin.assert:
+        that:
+          - "_replication['class'] is search('NetworkTopologyStrategy$')"
+          - "_replication | dict2items | rejectattr('key', 'eq', 'class') | items2dict == {'dc1': '1'}"
+      vars:
+        _replication: "{{ _cassandra_access_cql_result.rows[0].replication }}"
+
+    # Acceptance criterion 4
+    - name: Remove what an earlier verify run created
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: |
+          DROP KEYSPACE IF EXISTS molecule_new;
+          DROP TABLE IF EXISTS molecule_app.t3;
+          DROP ROLE IF EXISTS molecule_made;
+        _cassandra_access_cql_secret: false
+
+    - name: Each example role allows and refuses what its table says
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      loop:
+        - {user: molecule_ro, password: molecule-ro-password, cql: "SELECT * FROM molecule_app.t;", allowed: true}
+        - {user: molecule_ro, password: molecule-ro-password, cql: "INSERT INTO molecule_app.t (id, v) VALUES (1, 'a');", allowed: false, error: Unauthorized}
+        - {user: molecule_ro, password: molecule-ro-password, cql: "SELECT * FROM molecule_other.t;", allowed: false, error: Unauthorized}
+        - {user: molecule_ro, password: molecule-ro-password, cql: "SELECT role FROM system_auth.roles;", allowed: false, error: Unauthorized}
+        - {user: molecule_rw, password: molecule-rw-password, cql: "SELECT * FROM molecule_app.t;", allowed: true}
+        - {user: molecule_rw, password: molecule-rw-password, cql: "INSERT INTO molecule_app.t (id, v) VALUES (2, 'b');", allowed: true}
+        - {user: molecule_rw, password: molecule-rw-password, cql: "CREATE TABLE molecule_app.t2 (id int PRIMARY KEY);", allowed: false, error: Unauthorized}
+        - {user: molecule_rw, password: molecule-rw-password, cql: "SELECT * FROM molecule_other.t;", allowed: false, error: Unauthorized}
+        - user: molecule_dba
+          password: molecule-dba-password
+          cql: "CREATE KEYSPACE molecule_new WITH replication = {'class': 'NetworkTopologyStrategy', 'dc1': 1};"
+          allowed: true
+        - {user: molecule_dba, password: molecule-dba-password, cql: "CREATE TABLE molecule_app.t3 (id int PRIMARY KEY);", allowed: true}
+        - {user: molecule_dba, password: molecule-dba-password, cql: "DROP TABLE molecule_app.t3;", allowed: true}
+        - {user: molecule_dba, password: molecule-dba-password, cql: "CREATE ROLE molecule_nope;", allowed: false, error: Unauthorized}
+        - {user: molecule_sec, password: molecule-sec-password, cql: "CREATE ROLE molecule_made;", allowed: true}
+        - {user: molecule_sec, password: molecule-sec-password, cql: "GRANT readonly TO molecule_made;", allowed: true}
+        - {user: molecule_sec, password: molecule-sec-password, cql: "SELECT * FROM molecule_app.t;", allowed: false, error: Unauthorized}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.user }}: {{ verify_case.cql }}"
+
+    - name: Remove what the checks created
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: |
+          DROP KEYSPACE IF EXISTS molecule_new;
+          DROP ROLE IF EXISTS molecule_made;
+        _cassandra_access_cql_secret: false
+
+    # Acceptance criterion 7. side_effect.yml checks that the run reported a change.
+    - name: The new password of molecule_reader logs in, the old one is refused
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      loop:
+        - {user: molecule_reader, password: molecule-reader-password-2, cql: "{{ verify_login }}", allowed: true}
+        - {user: molecule_reader, password: molecule-reader-password, cql: "{{ verify_login }}", allowed: false, error: AuthenticationFailed}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.user }}: {{ verify_case.cql }}"
+
+    # Acceptance criterion 8
+    - name: Look for molecule_gone
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: "SELECT JSON role FROM system_auth.roles WHERE role = 'molecule_gone';"
+        _cassandra_access_cql_secret: false
+
+    - name: The user molecule_gone no longer exists
+      ansible.builtin.assert:
+        that: _cassandra_access_cql_result.rows | length == 0
+
+    - name: Check that no login file is left
+      ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml
+
+- name: Settle the open questions of the issue
+  hosts: cassandra
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  vars:
+    verify_admin: {user: molecule_admin, password: molecule-admin-password}
+    verify_nodetool: /opt/cassandra/bin/nodetool
+    verify_jmx: [-u, cassandra, -pwf, /opt/apache-cassandra-5.0.9/conf/jmxremote.password]
+    verify_login: "SELECT release_version FROM system.local;"
+  tasks:
+    # Does SELECT ON ALL KEYSPACES let a role read salted_hash from system_auth.roles?
+    - name: Create a role with only SELECT ON ALL KEYSPACES
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: |
+          DROP ROLE IF EXISTS molecule_peek;
+          CREATE ROLE molecule_peek WITH PASSWORD = 'molecule-peek-password' AND LOGIN = true;
+          GRANT SELECT ON ALL KEYSPACES TO molecule_peek;
+
+    - name: Read salted_hash as that role
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_peek
+        _cassandra_access_cql_password: molecule-peek-password
+        _cassandra_access_cql: "SELECT JSON role, salted_hash FROM system_auth.roles WHERE role = 'molecule_admin';"
+        _cassandra_access_cql_check: true
+        _cassandra_access_cql_secret: false
+
+    - name: Keep the result
+      ansible.builtin.set_fact:
+        cassandra_access_test_salted_hash_readable: "{{ _cassandra_access_cql_result.ok and _cassandra_access_cql_result.rows | length == 1 }}"
+        cassandra_access_test_salted_hash_error: "{{ _cassandra_access_cql_result.stderr | regex_search('code=\\d+ \\[[^]]+\\][^\\n]*') }}"
+
+    - name: Remove the role
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: "DROP ROLE IF EXISTS molecule_peek;"
+        _cassandra_access_cql_secret: false
+
+    # Can the role security grant a superuser role?
+    - name: Grant molecule_admin to a new role as molecule_sec
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_sec
+        _cassandra_access_cql_password: molecule-sec-password
+        _cassandra_access_cql: |
+          CREATE ROLE IF NOT EXISTS molecule_probe;
+          GRANT molecule_admin TO molecule_probe;
+        _cassandra_access_cql_check: true
+        _cassandra_access_cql_secret: false
+
+    - name: Keep the result
+      ansible.builtin.set_fact:
+        cassandra_access_test_security_grants_superuser: "{{ _cassandra_access_cql_result.ok }}"
+        cassandra_access_test_security_error: "{{ _cassandra_access_cql_result.stderr | regex_search('code=\\d+ \\[[^]]+\\][^\\n]*') }}"
+
+    - name: Remove the role
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: "DROP ROLE IF EXISTS molecule_probe;"
+        _cassandra_access_cql_secret: false
+
+    # Do invalidatecredentialscache and invalidaterolescache work on 5.0, and at once?
+    - name: Create a role for the cache checks
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: |
+          DROP ROLE IF EXISTS molecule_cache;
+          CREATE ROLE molecule_cache WITH PASSWORD = 'molecule-cache-a-password' AND LOGIN = true;
+
+    - name: Log in once with the first password, so that the caches hold it
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      loop:
+        - {user: molecule_cache, password: molecule-cache-a-password, cql: "{{ verify_login }}", allowed: true}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.user }}"
+
+    - name: Change the password
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: "ALTER ROLE molecule_cache WITH PASSWORD = 'molecule-cache-b-password';"
+
+    - name: Try the old password before the cache is cleared
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_cache
+        _cassandra_access_cql_password: molecule-cache-a-password
+        _cassandra_access_cql: "{{ verify_login }}"
+        _cassandra_access_cql_check: true
+
+    - name: Keep the result
+      ansible.builtin.set_fact:
+        cassandra_access_test_old_password_cached: "{{ _cassandra_access_cql_result.ok }}"
+        cassandra_access_test_start: "{{ now().timestamp() }}"
+
+    - name: Clear the credentials cache
+      ansible.builtin.command:
+        argv: "{{ [verify_nodetool] + verify_jmx + ['invalidatecredentialscache'] }}"
+      changed_when: false
+
+    - name: Try the old password after the cache is cleared
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_cache
+        _cassandra_access_cql_password: molecule-cache-a-password
+        _cassandra_access_cql: "{{ verify_login }}"
+        _cassandra_access_cql_check: true
+
+    - name: Keep the result
+      ansible.builtin.set_fact:
+        cassandra_access_test_old_password_after_invalidate: "{{ _cassandra_access_cql_result.ok }}"
+        cassandra_access_test_seconds_credentials: "{{ (now().timestamp() - cassandra_access_test_start | float) | round(1) }}"
+
+    - name: Turn off the login of the role
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: "ALTER ROLE molecule_cache WITH LOGIN = false;"
+        _cassandra_access_cql_secret: false
+
+    - name: Try the login before the roles cache is cleared
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_cache
+        _cassandra_access_cql_password: molecule-cache-b-password
+        _cassandra_access_cql: "{{ verify_login }}"
+        _cassandra_access_cql_check: true
+
+    - name: Keep the result
+      ansible.builtin.set_fact:
+        cassandra_access_test_login_false_cached: "{{ _cassandra_access_cql_result.ok }}"
+        cassandra_access_test_start: "{{ now().timestamp() }}"
+
+    - name: Clear the roles cache
+      ansible.builtin.command:
+        argv: "{{ [verify_nodetool] + verify_jmx + ['invalidaterolescache'] }}"
+      changed_when: false
+
+    - name: Try the login after the roles cache is cleared
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_cache
+        _cassandra_access_cql_password: molecule-cache-b-password
+        _cassandra_access_cql: "{{ verify_login }}"
+        _cassandra_access_cql_check: true
+
+    - name: Keep the result
+      ansible.builtin.set_fact:
+        cassandra_access_test_login_false_after_invalidate: "{{ _cassandra_access_cql_result.ok }}"
+        cassandra_access_test_seconds_roles: "{{ (now().timestamp() - cassandra_access_test_start | float) | round(1) }}"
+
+    - name: Remove the role
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: "{{ verify_admin.user }}"
+        _cassandra_access_cql_password: "{{ verify_admin.password }}"
+        _cassandra_access_cql: "DROP ROLE IF EXISTS molecule_cache;"
+        _cassandra_access_cql_secret: false
+
+    # Does the audit log hide the passwords of CREATE ROLE and ALTER ROLE?
+    - name: Read the audit log
+      ansible.builtin.slurp:
+        src: /var/log/cassandra/audit/audit.log
+      register: cassandra_access_test_audit
+      no_log: true
+
+    - name: Keep the result
+      ansible.builtin.set_fact:
+        cassandra_access_test_audit_has_create_role: "{{ 'CREATE ROLE' in _audit }}"
+        cassandra_access_test_audit_has_password: >-
+          {{ ['molecule-admin-password', 'molecule-reader-password', 'molecule-cache-a-password', 'molecule-cache-b-password']
+             | select('in', _audit) | list | length > 0 }}
+      vars:
+        _audit: "{{ cassandra_access_test_audit.content | b64decode }}"
+
+    - name: Read the version of cqlsh
+      ansible.builtin.command: /opt/cassandra-cqlsh-venv/bin/cqlsh --version
+      register: cassandra_access_test_cqlsh_version
+      changed_when: false
+
+    - name: Show the results
+      ansible.builtin.debug:
+        msg:
+          - "{{ cassandra_access_test_cqlsh_version.stdout }}"
+          - "SELECT ON ALL KEYSPACES reads salted_hash: {{ cassandra_access_test_salted_hash_readable }} {{ cassandra_access_test_salted_hash_error }}"
+          - "security grants a superuser role: {{ cassandra_access_test_security_grants_superuser }} {{ cassandra_access_test_security_error }}"
+          - "Old password works after ALTER ROLE, before invalidatecredentialscache: {{ cassandra_access_test_old_password_cached }}"
+          - "Old password works after invalidatecredentialscache: {{ cassandra_access_test_old_password_after_invalidate }} ({{ cassandra_access_test_seconds_credentials }} s)"
+          - "Login works after LOGIN = false, before invalidaterolescache: {{ cassandra_access_test_login_false_cached }}"
+          - "Login works after invalidaterolescache: {{ cassandra_access_test_login_false_after_invalidate }} ({{ cassandra_access_test_seconds_roles }} s)"
+          - "Audit log has CREATE ROLE: {{ cassandra_access_test_audit_has_create_role }}, has a test password: {{ cassandra_access_test_audit_has_password }}"
+
+    - name: The measured results still hold
+      ansible.builtin.assert:
+        that:
+          - cassandra_access_test_salted_hash_readable is false
+          - cassandra_access_test_old_password_after_invalidate is false
+          - cassandra_access_test_login_false_after_invalidate is false
+          - cassandra_access_test_audit_has_create_role
+          - cassandra_access_test_audit_has_password is false
