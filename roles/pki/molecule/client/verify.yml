@@ -370,16 +370,37 @@
       run_once: true
       register: pki_verify_check_before
 
-    - name: Run a new application with a client certificate in check mode
-      check_mode: true
-      block:
-        - name: Run tasks_from client for audit in check mode
-          ansible.builtin.include_role:
-            name: axonops.axonops.pki
-            tasks_from: client
-          vars:
-            pki_client_name: audit
-            pki_client_certificate: true
+    # A real --check run. check_mode: true on a task does not set ansible_check_mode.
+    - name: Write the inventory of the check mode run  # noqa: run-once[task]
+      ansible.builtin.copy:
+        dest: "{{ pki_verify_state }}/check-inventory.yml"
+        mode: "0600"
+        content: "{{ pki_verify_inv | to_nice_yaml }}"
+      vars:
+        pki_verify_conn: "{{ {'ansible_connection': ansible_connection} | combine({'ansible_docker_extra_args': ansible_docker_extra_args} if ansible_docker_extra_args is defined else {}) }}"
+        pki_verify_inv:
+          all:
+            vars:
+              pki_client_truststore_password: "{{ pki_client_truststore_password }}"
+              pki_client_ca_passphrase: "{{ pki_client_ca_passphrase }}"
+          cassandra:
+            hosts: "{{ {inventory_hostname: pki_verify_conn} }}"
+      delegate_to: localhost
+      run_once: true
+      no_log: true
+      diff: false
+
+    - name: Run the playbook in check mode for a new application with a client certificate  # noqa: run-once[task]
+      ansible.builtin.command:
+        argv: [ansible-playbook, --check, -i, "{{ pki_verify_state }}/check-inventory.yml", axonops.axonops.issue_client_certificate, -e, pki_client_name=audit, -e, pki_client_certificate=true, -e, "pki_dir={{ pki_dir }}"]
+      environment:
+        ANSIBLE_FORCE_COLOR: "0"
+        ANSIBLE_NOCOLOR: "1"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_check_run
+      changed_when: false
+      failed_when: false
 
     - name: Read the checksums of pki_dir after the check mode run  # noqa: run-once[task]
       ansible.builtin.find:
@@ -394,9 +415,11 @@
     - name: Check mode names the new application and changes nothing
       ansible.builtin.assert:
         that:
-          - pki_renewed_clients == [pki_dir ~ '/clients/audit']
+          - pki_verify_check_run.rc == 0
+          - "pki_verify_check_run.stdout is search('pki_renewed_clients: \\[.' ~ pki_dir ~ '/clients/audit.\\]')"
           - pki_verify_check_after.files | map(attribute='path') | sort == pki_verify_check_before.files | map(attribute='path') | sort
           - pki_verify_check_after.files | selectattr('checksum', 'defined') | items2dict(key_name='path', value_name='checksum') == pki_verify_check_before.files | selectattr('checksum', 'defined') | items2dict(key_name='path', value_name='checksum')
+        fail_msg: "{{ pki_verify_check_run.stdout }} {{ pki_verify_check_run.stderr }}"
 
     - name: Run an application with a numeric truststore password
       ansible.builtin.include_role:
