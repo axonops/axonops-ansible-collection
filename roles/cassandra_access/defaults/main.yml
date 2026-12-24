@@ -1,0 +1,86 @@
+---
+# Inventory group of the Cassandra nodes. CQL runs once, on the first host of the group.
+cassandra_access_group: cassandra
+
+# cqlsh on the first host of the group, from the venv that the cassandra role installs.
+cassandra_access_cqlsh: >-
+  {{ hostvars[_cassandra_access_first_host].cassandra_cqlsh_venv_path
+     | default(cassandra_cqlsh_venv_path | default('/opt/cassandra-cqlsh-venv')) }}/bin/cqlsh
+
+# Address and port that cqlsh connects to: those of the first host of the group.
+cassandra_access_address: >-
+  {{ hostvars[_cassandra_access_first_host].cassandra_rpc_address
+     | default(hostvars[_cassandra_access_first_host].ansible_default_ipv4.address)
+     | default(cassandra_rpc_address | default(ansible_default_ipv4.address)) }}
+cassandra_access_port: >-
+  {{ hostvars[_cassandra_access_first_host].cassandra_native_transport_port
+     | default(cassandra_native_transport_port | default(9042)) }}
+
+# Client TLS. cassandra_access_ssl_ca_file is the CA chain file on the first host of the
+# group. Any CA chain file on the node works. The pki role, once it is in the collection,
+# will write one to /etc/cassandra/tls/client-ca-chain.pem.
+cassandra_access_ssl: >-
+  {{ hostvars[_cassandra_access_first_host].cassandra_ssl_client_encryption_enabled
+     | default(cassandra_ssl_client_encryption_enabled | default(false)) }}
+cassandra_access_ssl_ca_file: ""
+
+# The new superuser. Both are required. Keep the password in Ansible Vault.
+cassandra_access_superuser_name: ""
+cassandra_access_superuser_password: ""
+
+# Password of the default superuser cassandra on a new node.
+cassandra_access_default_password: cassandra
+
+# Disable the login of cassandra once the new superuser works.
+cassandra_access_disable_default_superuser: true
+
+# system_auth gets this many copies in each datacenter at most.
+cassandra_access_system_auth_rf_max: 3
+
+# Run nodetool repair --full system_auth on each node after a change of its replication.
+cassandra_access_repair: true
+
+# File on the first host of the group that marks a repair of system_auth as pending. The role
+# writes it before it changes the replication, and removes it once every node is repaired, so
+# a failed or interrupted repair runs again on the next run.
+cassandra_access_repair_marker: /var/lib/cassandra-access/system_auth_repair_pending
+
+# nodetool on each node. The cassandra role sets cassandra_home_dir in the same play. A
+# separate play against a tar install needs the full path, for example
+# /opt/cassandra/bin/nodetool.
+cassandra_access_nodetool: >-
+  {{ (_cassandra_access_node_home ~ '/bin/nodetool') if _cassandra_access_node_home | length > 0 else 'nodetool' }}
+
+# Seconds to wait for a change of a login to take effect, after the auth caches are cleared.
+cassandra_access_cache_wait: 180
+
+# Application keyspaces. resource: keyspaces in cassandra_access_roles means each of these.
+cassandra_access_keyspaces: []
+
+# Roles without a login. Grants are additive: a permission removed from this list is not
+# revoked. The four roles and their rights are an opinion, see docs/roles/cassandra_access.md.
+cassandra_access_roles:
+  - name: readonly
+    permissions:
+      - {permission: SELECT, resource: keyspaces}
+  - name: readwrite
+    permissions:
+      - {permission: SELECT, resource: keyspaces}
+      - {permission: MODIFY, resource: keyspaces}
+  - name: dba
+    permissions:
+      - {permission: CREATE, resource: ALL KEYSPACES}
+      - {permission: ALTER, resource: keyspaces}
+      - {permission: DROP, resource: keyspaces}
+      - {permission: SELECT, resource: keyspaces}
+      - {permission: MODIFY, resource: keyspaces}
+  - name: security
+    permissions:
+      - {permission: CREATE, resource: ALL ROLES}
+      - {permission: ALTER, resource: ALL ROLES}
+      - {permission: DROP, resource: ALL ROLES}
+      - {permission: AUTHORIZE, resource: ALL ROLES}
+      - {permission: DESCRIBE, resource: ALL ROLES}
+
+# Users with a login: {name, password, roles, state}. Keep the passwords in Ansible Vault.
+cassandra_access_users: []

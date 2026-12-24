@@ -99,6 +99,11 @@ Installs a `nodetool` wrapper that adds the JMX login from a password file and w
 
 **Use when**: Cassandra runs with `cassandra_jmx_password`, and people or services need `nodetool` without the password on the command line and without the `cassandra` group.
 
+#### [cassandra_access](cassandra_access.md)
+Replaces the default Cassandra superuser, sets the replication of `system_auth`, and creates database roles and users. Runs once, on the first Cassandra node.
+
+**Use when**: A Cassandra cluster with `PasswordAuthenticator` still has the default login `cassandra`, or needs roles and users managed from the inventory.
+
 ### Security Roles (continued)
 
 #### [pki](pki.md)
@@ -157,6 +162,7 @@ Deploys an AxonOps stack (OpenSearch, axon-server, axon-dash, one to three Cassa
 | **nodetool** | nodetool wrapper, JMX login and records | Cassandra nodes |
 | **pki** | Private CA and node certificates | Cassandra nodes |
 | **pki_agent** | OpenBao-managed certificates | Cassandra, OpenSearch nodes |
+| **cassandra_access** | Superuser, database roles and users | Cassandra nodes (runs once) |
 | **preflight** | System validation | Before any installation |
 | **version_check** | Installed and pinned AxonOps versions against the latest releases | Agent, server, dash |
 | **docker** | Docker CE and Compose plugin | Devcluster |
