@@ -1,0 +1,171 @@
+---
+# _cassandra_access_phase login: step 1, find the login that works.
+# _cassandra_access_phase replace: step 3, create the new superuser, and step 4, disable the
+# default one.
+#
+# _cassandra_access_login_user names the login for the later steps. Its password is never
+# kept in a fact: it is cassandra_access_superuser_password or cassandra_access_default_password.
+- name: Find the login that works
+  when: _cassandra_access_phase == 'login'
+  block:
+    - name: Try the login of the new superuser
+      ansible.builtin.include_tasks: cql.yml
+      vars:
+        _cassandra_access_cql_user: "{{ cassandra_access_superuser_name }}"
+        _cassandra_access_cql_password: "{{ cassandra_access_superuser_password }}"
+        _cassandra_access_cql: "SELECT release_version FROM system.local;"
+        _cassandra_access_cql_check: true
+        _cassandra_access_cql_secret: false
+
+    - name: Keep the result of the new superuser
+      ansible.builtin.set_fact:
+        _cassandra_access_superuser_works: "{{ _cassandra_access_cql_result.ok }}"
+      run_once: true
+
+    # A new node creates cassandra about 10 seconds after the start, so try for 30 seconds.
+    - name: Try the default login
+      ansible.builtin.include_tasks: cql.yml
+      vars:
+        _cassandra_access_cql_user: cassandra
+        _cassandra_access_cql_password: "{{ cassandra_access_default_password }}"
+        _cassandra_access_cql: "SELECT release_version FROM system.local;"
+        _cassandra_access_cql_check: true
+        _cassandra_access_cql_secret: false
+        _cassandra_access_cql_until: ok
+        _cassandra_access_cql_wait: 30
+      when: not (_cassandra_access_superuser_works | bool)
+
+    - name: Stop when no login works
+      ansible.builtin.fail:
+        msg: >-
+          Neither {{ cassandra_access_superuser_name }} nor cassandra can log in. If the password of
+          {{ cassandra_access_superuser_name }} was changed, set cassandra_access_superuser_password to the current one.
+      run_once: true
+      when:
+        - not (_cassandra_access_superuser_works | bool)
+        - not (_cassandra_access_cql_result.ok | bool)
+
+    - name: Use the login that works
+      ansible.builtin.set_fact:
+        _cassandra_access_login_user: "{{ cassandra_access_superuser_name if _cassandra_access_superuser_works | bool else 'cassandra' }}"
+        _cassandra_access_create_superuser: "{{ not (_cassandra_access_superuser_works | bool) }}"
+      run_once: true
+
+- name: Create the new superuser and disable the default one
+  when: _cassandra_access_phase == 'replace'
+  vars:
+    _quoted_password: "{{ cassandra_access_superuser_password | replace(\"'\", \"''\") }}"
+  block:
+    # Step 3
+    - name: Create the new superuser
+      when: _cassandra_access_create_superuser | bool
+      block:
+        - name: Look for the new superuser
+          ansible.builtin.include_tasks: cql.yml
+          vars:
+            _cassandra_access_cql_user: cassandra
+            _cassandra_access_cql_password: "{{ cassandra_access_default_password }}"
+            _cassandra_access_cql: "SELECT JSON role FROM system_auth.roles WHERE role = '{{ cassandra_access_superuser_name }}';"
+            _cassandra_access_cql_secret: false
+
+        - name: Stop when the new superuser exists with another password
+          ansible.builtin.fail:
+            msg: >-
+              Neither {{ cassandra_access_superuser_name }} nor cassandra can log in. If the password of
+              {{ cassandra_access_superuser_name }} was changed, set cassandra_access_superuser_password to the current one.
+          run_once: true
+          when: _cassandra_access_cql_result.rows | length > 0
+
+        - name: Create the new superuser
+          ansible.builtin.include_tasks: cql.yml
+          vars:
+            _cassandra_access_cql_user: cassandra
+            _cassandra_access_cql_password: "{{ cassandra_access_default_password }}"
+            _cassandra_access_cql: >-
+              CREATE ROLE IF NOT EXISTS {{ cassandra_access_superuser_name }}
+              WITH PASSWORD = '{{ _quoted_password }}' AND SUPERUSER = true AND LOGIN = true;
+            _cassandra_access_cql_changed: true
+
+        - name: Clear the auth caches
+          ansible.builtin.include_tasks: caches.yml
+
+        - name: Wait until the new superuser logs in
+          ansible.builtin.include_tasks: cql.yml
+          vars:
+            _cassandra_access_cql_user: "{{ cassandra_access_superuser_name }}"
+            _cassandra_access_cql_password: "{{ cassandra_access_superuser_password }}"
+            _cassandra_access_cql: "SELECT release_version FROM system.local;"
+            _cassandra_access_cql_secret: false
+            _cassandra_access_cql_until: ok
+
+        - name: Use the new superuser from here on
+          ansible.builtin.set_fact:
+            _cassandra_access_login_user: "{{ cassandra_access_superuser_name }}"
+          run_once: true
+
+    # Step 4
+    - name: Disable the default superuser
+      when: cassandra_access_disable_default_superuser | bool
+      block:
+        - name: Read the role cassandra
+          ansible.builtin.include_tasks: cql.yml
+          vars:
+            _cassandra_access_cql_user: "{{ cassandra_access_superuser_name }}"
+            _cassandra_access_cql_password: "{{ cassandra_access_superuser_password }}"
+            _cassandra_access_cql: "SELECT JSON can_login, is_superuser FROM system_auth.roles WHERE role = 'cassandra';"
+            _cassandra_access_cql_secret: false
+
+        # A block condition is checked again for each task in it, also for the tasks that cql.yml
+        # includes. It must not read _cassandra_access_cql_result, which those tasks change.
+        - name: Keep whether cassandra can still log in or act as a superuser
+          ansible.builtin.set_fact:
+            _cassandra_access_default_active: >-
+              {{ _cassandra_access_cql_result.rows | selectattr('can_login') | list | length > 0
+                 or _cassandra_access_cql_result.rows | selectattr('is_superuser') | list | length > 0 }}
+          run_once: true
+
+        - name: Give cassandra a random password and take away its login and superuser rights
+          when: _cassandra_access_default_active | bool
+          block:
+            # The random password is never kept. cassandra can no longer log in.
+            - name: Disable cassandra
+              ansible.builtin.include_tasks: cql.yml
+              vars:
+                _cassandra_access_cql_user: "{{ cassandra_access_superuser_name }}"
+                _cassandra_access_cql_password: "{{ cassandra_access_superuser_password }}"
+                _cassandra_access_cql: >-
+                  ALTER ROLE cassandra WITH PASSWORD =
+                  '{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}'
+                  AND SUPERUSER = false AND LOGIN = false;
+                _cassandra_access_cql_changed: true
+
+            - name: Clear the auth caches
+              ansible.builtin.include_tasks: caches.yml
+
+        # On every run, so that an interrupted run cannot leave the default login active.
+        - name: Check that the default login is refused
+          ansible.builtin.include_tasks: cql.yml
+          vars:
+            _cassandra_access_cql_user: cassandra
+            _cassandra_access_cql_password: "{{ cassandra_access_default_password }}"
+            _cassandra_access_cql: "SELECT release_version FROM system.local;"
+            _cassandra_access_cql_check: true
+            _cassandra_access_cql_secret: false
+            _cassandra_access_cql_until: refused
+
+        - name: Stop when the default login still works
+          ansible.builtin.fail:
+            msg: >-
+              The login as cassandra with cassandra_access_default_password still works after
+              {{ cassandra_access_cache_wait }} seconds.
+          run_once: true
+          when: _cassandra_access_cql_result.ok | bool
+
+    - name: Warn that the default login still works
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: cassandra_access_disable_default_superuser is false, so the default superuser cassandra
+          still logs in with its password. Switch every tool and agent to {{ cassandra_access_superuser_name }},
+          then run the role again with cassandra_access_disable_default_superuser set to true.
+      run_once: true
+      when: not (cassandra_access_disable_default_superuser | bool)

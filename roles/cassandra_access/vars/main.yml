@@ -1,0 +1,12 @@
+---
+# Password of the login that the steps use. It is never kept in a fact.
+_cassandra_access_login_password: >-
+  {{ cassandra_access_superuser_password if _cassandra_access_login_user == cassandra_access_superuser_name
+     else cassandra_access_default_password }}
+
+# How system_auth.role_permissions names the resources of GRANT.
+_cassandra_access_resource_names:
+  ALL KEYSPACES: data
+  ALL ROLES: roles
+  ALL FUNCTIONS: functions
+  ALL MBEANS: mbean

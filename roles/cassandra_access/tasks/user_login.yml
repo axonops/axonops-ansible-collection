@@ -1,0 +1,16 @@
+---
+# Tries the login of one user, and keeps the name when it fails. Needs _cassandra_access_user.
+- name: Try the login of {{ _cassandra_access_user }}
+  ansible.builtin.include_tasks: cql.yml
+  vars:
+    _cassandra_access_cql_user: "{{ _cassandra_access_user }}"
+    _cassandra_access_cql_password: "{{ (cassandra_access_users | selectattr('name', 'eq', _cassandra_access_user) | first).password }}"
+    _cassandra_access_cql: "SELECT release_version FROM system.local;"
+    _cassandra_access_cql_check: true
+    _cassandra_access_cql_secret: false
+
+- name: Keep the user when the login failed
+  ansible.builtin.set_fact:
+    _cassandra_access_new_passwords: "{{ _cassandra_access_new_passwords + [_cassandra_access_user] }}"
+  run_once: true
+  when: not (_cassandra_access_cql_result.ok | bool)

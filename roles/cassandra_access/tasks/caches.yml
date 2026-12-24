@@ -1,0 +1,13 @@
+---
+# Clears the credentials, roles and permissions caches on each host of the group, one host at
+# a time, after a change of a password, a login right, a role grant or a permission.
+- name: Clear the auth caches on each host
+  ansible.builtin.include_tasks: nodetool.yml
+  loop: "{{ groups[cassandra_access_group] }}"
+  loop_control:
+    loop_var: _cassandra_access_node
+  vars:
+    _cassandra_access_nodetool_commands:
+      - [invalidatecredentialscache]
+      - [invalidaterolescache]
+      - [invalidatepermissionscache]

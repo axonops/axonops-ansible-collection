@@ -1,0 +1,136 @@
+---
+argument_specs:
+  main:
+    short_description: Replace the default Cassandra superuser, and manage database roles and users
+    description:
+      - Creates a new superuser, disables the default superuser C(cassandra), sets the replication of C(system_auth),
+        and creates roles without a login and users with a login.
+      - CQL runs once, with C(cqlsh) on the first host of O(cassandra_access_group). The login is in a temporary file
+        that only root can read, and the CQL goes to C(cqlsh) on stdin.
+    author:
+      - AxonOps Limited
+    options:
+      cassandra_access_group:
+        type: str
+        default: cassandra
+        description: Inventory group of the Cassandra nodes. CQL runs on its first host, nodetool on each host.
+      cassandra_access_cqlsh:
+        type: path
+        default: /opt/cassandra-cqlsh-venv/bin/cqlsh
+        description: C(cqlsh) from the venv that the M(axonops.axonops.cassandra) role installs.
+      cassandra_access_address:
+        type: str
+        description: Address that C(cqlsh) connects to. Defaults to C(cassandra_rpc_address), else the default IPv4 address.
+      cassandra_access_port:
+        type: int
+        default: 9042
+        description: CQL port. Defaults to C(cassandra_native_transport_port).
+      cassandra_access_ssl:
+        type: bool
+        default: false
+        description: Connect with TLS. Defaults to C(cassandra_ssl_client_encryption_enabled).
+      cassandra_access_ssl_ca_file:
+        type: path
+        default: ""
+        description: CA chain file on the Cassandra node that C(cqlsh) checks the node certificate with. Required with TLS.
+      cassandra_access_superuser_name:
+        type: str
+        default: ""
+        description: Name of the new superuser. Required. Must not be C(cassandra).
+      cassandra_access_superuser_password:
+        type: str
+        default: ""
+        no_log: true
+        description: Password of the new superuser. Required. Keep it in Ansible Vault.
+      cassandra_access_default_password:
+        type: str
+        default: cassandra
+        description: Password of the default superuser C(cassandra) on a new node.
+      cassandra_access_disable_default_superuser:
+        type: bool
+        default: true
+        description:
+          - Give C(cassandra) a random password and take away its login and superuser rights.
+          - With V(false), the role prints a warning that the default login still works.
+      cassandra_access_system_auth_rf_max:
+        type: int
+        default: 3
+        description: Most copies of C(system_auth) in each datacenter. Each datacenter gets this or its number of nodes, whichever is lower.
+      cassandra_access_repair:
+        type: bool
+        default: true
+        description: Run C(nodetool repair --full system_auth) on each host, one at a time, after a change of the replication.
+      cassandra_access_nodetool:
+        type: str
+        default: nodetool
+        description: >-
+          Path of nodetool. Defaults to C(cassandra_home_dir)/bin/nodetool when the M(axonops.axonops.cassandra) role ran
+          in the same play, else C(nodetool).
+      cassandra_access_cache_wait:
+        type: int
+        default: 180
+        description: Seconds to wait for a change of a login to take effect, after the auth caches are cleared.
+      cassandra_access_keyspaces:
+        type: list
+        elements: str
+        default: []
+        description: Application keyspaces. A permission with C(resource=keyspaces) is granted on each of them.
+      cassandra_access_roles:
+        type: list
+        elements: dict
+        description: Roles without a login. Grants are additive. A permission removed from the list is not revoked.
+        options:
+          name:
+            type: str
+            required: true
+            description: Role name.
+          state:
+            type: str
+            choices: [present, absent]
+            default: present
+            description: V(absent) drops the role.
+          permissions:
+            type: list
+            elements: dict
+            default: []
+            description: Permissions to grant.
+            options:
+              permission:
+                type: str
+                required: true
+                description: For example C(SELECT), C(MODIFY), C(CREATE), C(ALTER), C(DROP), C(AUTHORIZE) or C(DESCRIBE).
+              resource:
+                type: str
+                required: true
+                description: >-
+                  C(keyspaces) for each keyspace in O(cassandra_access_keyspaces), or a resource as written in CQL, for
+                  example C(ALL KEYSPACES), C(KEYSPACE app), C(TABLE app.t) or C(ALL ROLES).
+          member_of:
+            type: list
+            elements: str
+            default: []
+            description: Other roles to grant to this role. Additive, like the permissions.
+      cassandra_access_users:
+        type: list
+        elements: dict
+        default: []
+        description: Users with a login.
+        options:
+          name:
+            type: str
+            required: true
+            description: User name.
+          password:
+            type: str
+            no_log: true
+            description: Password. Required when O(cassandra_access_users[].state=present). Keep it in Ansible Vault.
+          roles:
+            type: list
+            elements: str
+            default: []
+            description: Roles to grant to the user.
+          state:
+            type: str
+            choices: [present, absent]
+            default: present
+            description: V(absent) drops the user.

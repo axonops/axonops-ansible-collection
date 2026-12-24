@@ -1,0 +1,116 @@
+---
+# Step 5: users with a login. Loops go over the names only, so that no password is printed.
+- name: Read the roles and what they are members of
+  ansible.builtin.include_tasks: cql.yml
+  vars:
+    _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
+    _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
+    _cassandra_access_cql: "SELECT JSON role, member_of FROM system_auth.roles;"
+    _cassandra_access_cql_secret: false
+
+- name: Work out the users to create, check and drop
+  ansible.builtin.set_fact:
+    _cassandra_access_existing: "{{ _existing | map(attribute='role') | list }}"
+    _cassandra_access_members: "{{ dict(_existing | map(attribute='role') | zip(_existing | map(attribute='member_of'))) }}"
+    _cassandra_access_users_new: "{{ _present | reject('in', _existing | map(attribute='role')) | list }}"
+    _cassandra_access_users_check: "{{ _present | select('in', _existing | map(attribute='role')) | list }}"
+    _cassandra_access_users_drop: "{{ _absent | select('in', _existing | map(attribute='role')) | list }}"
+  run_once: true
+  vars:
+    _existing: "{{ _cassandra_access_cql_result.rows }}"
+    _present: >-
+      {{ cassandra_access_users | rejectattr('state', 'defined') | map(attribute='name') | list
+         + cassandra_access_users | selectattr('state', 'defined') | selectattr('state', 'eq', 'present')
+         | map(attribute='name') | list }}
+    _absent: >-
+      {{ cassandra_access_users | selectattr('state', 'defined') | selectattr('state', 'eq', 'absent')
+         | map(attribute='name') | list }}
+
+- name: Create the new users
+  ansible.builtin.include_tasks: cql.yml
+  vars:
+    _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
+    _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
+    _cassandra_access_cql: |
+      {% for user in cassandra_access_users if user.name in _cassandra_access_users_new %}
+      CREATE ROLE IF NOT EXISTS {{ user.name }} WITH PASSWORD = '{{ user.password | replace("'", "''") }}' AND LOGIN = true;
+      {% endfor %}
+    _cassandra_access_cql_changed: true
+  when: _cassandra_access_users_new | length > 0
+
+# A login that fails means a new password, or a user without the login right.
+- name: Check the password of each user that exists
+  ansible.builtin.include_tasks: user_login.yml
+  loop: "{{ _cassandra_access_users_check }}"
+  loop_control:
+    loop_var: _cassandra_access_user
+
+- name: Set the new passwords
+  when: _cassandra_access_new_passwords | length > 0
+  block:
+    - name: Set the password and the login right of each user whose login failed
+      ansible.builtin.include_tasks: cql.yml
+      vars:
+        _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
+        _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
+        _cassandra_access_cql: |
+          {% for user in cassandra_access_users if user.name in _cassandra_access_new_passwords %}
+          ALTER ROLE {{ user.name }} WITH PASSWORD = '{{ user.password | replace("'", "''") }}' AND LOGIN = true;
+          {% endfor %}
+        _cassandra_access_cql_changed: true
+
+    - name: Clear the auth caches after the new passwords
+      ansible.builtin.include_tasks: caches.yml
+
+    - name: Wait until each new password logs in
+      ansible.builtin.include_tasks: cql.yml
+      vars:
+        _cassandra_access_cql_user: "{{ _cassandra_access_user }}"
+        _cassandra_access_cql_password: "{{ (cassandra_access_users | selectattr('name', 'eq', _cassandra_access_user) | first).password }}"
+        _cassandra_access_cql: "SELECT release_version FROM system.local;"
+        _cassandra_access_cql_secret: false
+        _cassandra_access_cql_until: ok
+      loop: "{{ _cassandra_access_new_passwords }}"
+      loop_control:
+        loop_var: _cassandra_access_user
+
+- name: Work out the missing role grants
+  ansible.builtin.set_fact:
+    _cassandra_access_grants_cql: >-
+      {%- set ns = namespace(cql=[]) -%}
+      {%- for user in cassandra_access_users if user.state | default('present') == 'present' -%}
+        {%- for role in user.roles | default([]) -%}
+          {%- if role not in (_cassandra_access_members[user.name] | default([], true)) -%}
+            {%- set ns.cql = ns.cql + ['GRANT ' ~ role ~ ' TO ' ~ user.name ~ ';'] -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ ns.cql }}
+  run_once: true
+
+- name: Grant the roles
+  ansible.builtin.include_tasks: cql.yml
+  vars:
+    _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
+    _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
+    _cassandra_access_cql: "{{ _cassandra_access_grants_cql | join('\n') }}"
+    _cassandra_access_cql_secret: false
+    _cassandra_access_cql_changed: true
+  when: _cassandra_access_grants_cql | length > 0
+
+- name: Clear the auth caches after the grants
+  ansible.builtin.include_tasks: caches.yml
+  when: _cassandra_access_grants_cql | length > 0
+
+- name: Drop the users that are absent
+  ansible.builtin.include_tasks: cql.yml
+  vars:
+    _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
+    _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
+    _cassandra_access_cql: |
+      {% for name in _cassandra_access_users_drop %}
+      DROP ROLE IF EXISTS {{ name }};
+      {% endfor %}
+    _cassandra_access_cql_secret: false
+    _cassandra_access_cql_changed: true
+  when: _cassandra_access_users_drop | length > 0
