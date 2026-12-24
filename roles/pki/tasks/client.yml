@@ -251,6 +251,13 @@
         - _pki_client_due | bool
         - _pki_expiring | length > 0
 
+    - name: Look for the folder of the application
+      ansible.builtin.stat:
+        path: "{{ _pki_cdir }}"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_cdir_stat
+
     # Part 2 makes the changes.
     - name: Create the folders of the application
       ansible.builtin.file:
@@ -415,6 +422,8 @@
             format: pkcs8
             regenerate: always
             mode: "0600"
+          # In check mode the folder of a new application does not exist yet.
+          when: not ansible_check_mode or _pki_client_cdir_stat.stat.exists
           register: _pki_client_key
           no_log: true
           diff: false
