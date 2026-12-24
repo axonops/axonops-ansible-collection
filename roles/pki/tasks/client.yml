@@ -309,7 +309,18 @@
             index_var: _pki_idx
           delegate_to: "{{ pki_keytool_host }}"
 
-        # The password goes in the environment only, never on the command line.
+        # The password goes in a file in the private temporary folder, never on a command line.
+        # An environment variable would be part of the command that Ansible runs on the host,
+        # and with become that command is an argument of sudo.
+        - name: Write the truststore password to a file on the keytool host
+          ansible.builtin.copy:
+            content: "{{ pki_client_truststore_password | string }}"
+            dest: "{{ _pki_keytool_tmp.path }}/storepass"
+            mode: "0600"
+          delegate_to: "{{ pki_keytool_host }}"
+          no_log: true
+          diff: false
+
         - name: Import the CA certificates into the truststores
           ansible.builtin.command:
             argv:
@@ -324,10 +335,8 @@
               - "{{ _pki_keytool_tmp.path }}/{{ item.1 }}.pem"
               - -keystore
               - "{{ _pki_keytool_tmp.path }}/truststore.{{ item.0 | lower | replace('pkcs12', 'p12') }}"
-              - -storepass:env
-              - PKI_STOREPASS
-          environment:
-            PKI_STOREPASS: "{{ pki_client_truststore_password }}"
+              - -storepass:file
+              - "{{ _pki_keytool_tmp.path }}/storepass"
           loop: "{{ _pki_client_types | product(_pki_client_aliases) | list }}"
           vars:
             _pki_client_types: "{{ ['PKCS12'] + (['JKS'] if pki_client_jks | bool else []) }}"
