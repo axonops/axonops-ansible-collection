@@ -75,11 +75,19 @@
       delegate_to: localhost
       run_once: true
 
+    # ansible-playbook usually sits next to the Python that runs Ansible. Else take it from PATH.
+    - name: Look for ansible-playbook next to the Python that runs Ansible  # noqa: run-once[task]
+      ansible.builtin.stat:
+        path: "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_playbook_bin
+
     # Task-level check_mode does not set ansible_check_mode, so this is a real --check run of check.yml.
     - name: Run the role with --check and pki_force_renew  # noqa: run-once[task]
       ansible.builtin.command:
         argv:
-          - "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+          - "{{ pki_verify_playbook_bin.stat.path if pki_verify_playbook_bin.stat.exists else 'ansible-playbook' }}"
           - --inventory
           - "{{ lookup('env', 'MOLECULE_INVENTORY_FILE') | dirname }}"
           - --check
@@ -106,6 +114,49 @@
       delegate_to: localhost
       run_once: true
 
+    # A lost internode CA folder: the role makes a new internode CA with the same name.
+    # The node certificates from the old CA must be renewed.
+    - name: Remove the internode CA  # noqa: run-once[task]
+      ansible.builtin.file:
+        path: "{{ pki_dir }}/internode"
+        state: absent
+      delegate_to: localhost
+      run_once: true
+
+    - name: Run the role with a new internode CA
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+      vars:
+        pki_server_days: 90
+        pki_renew_days: 45
+        pki_allow_new_ca: true
+
+    - name: Keep what the run with the new CA did
+      ansible.builtin.set_fact:
+        pki_verify_new_ca_renewed: "{{ pki_renewed_files }}"
+
+    - name: Copy the new internode CA and the root to the node
+      ansible.builtin.copy:
+        src: "{{ pki_dir }}/{{ item }}/ca.crt"
+        dest: "/tmp/pki-verify-{{ item }}.crt"
+        mode: "0644"
+      loop: [root, internode]
+
+    - name: Verify the internode certificate against the new internode CA
+      ansible.builtin.command:
+        cmd: >-
+          openssl verify -CAfile /tmp/pki-verify-root.crt -untrusted /tmp/pki-verify-internode.crt
+          {{ pki_verify_tls }}/internode.d/20-cert.pem
+      register: pki_verify_new_ca_verify
+      changed_when: false
+      failed_when: false
+
+    - name: Read the certificates after the new CA
+      community.crypto.x509_certificate_info:
+        path: "{{ pki_verify_tls }}/{{ item }}.d/20-cert.pem"
+      loop: "{{ pki_verify_names }}"
+      register: pki_verify_new_ca
+
     - name: Write the state of each node to the CA host
       ansible.builtin.copy:
         dest: "{{ pki_verify_state }}/{{ inventory_hostname }}.json"
@@ -124,3 +175,6 @@
           files_after: "{{ pki_verify_files_after.files | items2dict(key_name='path', value_name='checksum') }}"
           ca_files_before: "{{ pki_verify_ca_files_before.files | items2dict(key_name='path', value_name='checksum') }}"
           ca_files_after: "{{ pki_verify_ca_files_after.files | items2dict(key_name='path', value_name='checksum') }}"
+          new_ca_renewed: "{{ pki_verify_new_ca_renewed }}"
+          new_ca_verify: "{{ pki_verify_new_ca_verify.stdout | default('') }}"
+          new_ca: "{{ pki_verify_new_ca.results | map(attribute='serial_number') | list }}"

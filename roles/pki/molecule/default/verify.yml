@@ -10,7 +10,10 @@
     pki_verify_ca_cn: {root: Cassandra root CA, internode: Cassandra internode CA, client: Cassandra client CA}
     pki_verify_work: /tmp/pki-verify
     pki_verify_extra: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/pki-extra"
+    pki_verify_offline_key: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/offline-root.key"
     pki_verify_cert_count_re: '-----BEGIN CERTIFICATE-----'
+    # Built from two words, so that a log of this run never holds the text of a key header.
+    pki_verify_pk: "{{ 'PRIVATE' }} {{ 'KEY' }}"
   tasks:
     # Criterion 1
     - name: Look for the CA files  # noqa: run-once[task]
@@ -85,7 +88,7 @@
     - name: Criterion 3, each CA key is an encrypted PKCS#8 key and a wrong passphrase fails  # noqa: run-once[task]
       ansible.builtin.assert:
         that:
-          - (lookup('file', pki_dir ~ '/' ~ item.item ~ '/ca.key') | split('\n') | first) == '-----BEGIN ENCRYPTED PRIVATE KEY-----'
+          - (lookup('file', pki_dir ~ '/' ~ item.item ~ '/ca.key') | split('\n') | first) == '-----BEGIN ENCRYPTED ' ~ pki_verify_pk ~ '-----'
           - item.rc != 0
       loop: "{{ pki_verify_wrong_pass.results }}"
       loop_control:
@@ -95,7 +98,7 @@
     # Criterion 4
     - name: Search pki_dir for private keys  # noqa: run-once[task]
       ansible.builtin.command:
-        cmd: grep -rl -e "PRIVATE KEY" {{ pki_dir }}
+        cmd: grep -rl -e "PRIVATE[ ]KEY" {{ pki_dir }}
       register: pki_verify_key_files
       changed_when: false
       delegate_to: localhost
@@ -183,6 +186,7 @@
       loop: [internode, client]
       register: pki_verify_blocks
       changed_when: false
+      no_log: true
 
     - name: List the certificates of each combined file
       ansible.builtin.shell:
@@ -209,7 +213,7 @@
     - name: Criterion 8, each combined file holds the key, the node certificate, then its CA
       ansible.builtin.assert:
         that:
-          - pki_verify_blocks.results[idx].stdout_lines == ['-----BEGIN PRIVATE KEY-----', '-----BEGIN CERTIFICATE-----', '-----BEGIN CERTIFICATE-----']
+          - pki_verify_blocks.results[idx].stdout_lines == ['-----BEGIN ' ~ pki_verify_pk ~ '-----', '-----BEGIN CERTIFICATE-----', '-----BEGIN CERTIFICATE-----']
           - pki_verify_subjects | length == 2
           - pki_verify_subjects[0] is search('CN *= *' ~ inventory_hostname ~ '$')
           - pki_verify_subjects[1] is search('CN *= *' ~ pki_verify_ca_cn[item] ~ '$')
@@ -235,6 +239,10 @@
         - internode.d
         - client.d
         - ""
+        - internode.d/20-cert.pem
+        - internode.d/30-chain.pem
+        - client.d/20-cert.pem
+        - client.d/30-chain.pem
       register: pki_verify_modes
 
     - name: Criterion 9, owners and modes
@@ -248,6 +256,11 @@
           - pki_verify_m[9].pw_name == 'root'
           - pki_verify_m[9].gr_name == 'cassandra'
           - pki_verify_m[9].mode == '0750'
+          - pki_verify_m[0:9] | map(attribute='gr_name') | unique == ['cassandra']
+          - pki_verify_m[4:7] | map(attribute='pw_name') | unique == ['cassandra']
+          - pki_verify_m[10:14] | map(attribute='pw_name') | unique == ['cassandra']
+          - pki_verify_m[10:14] | map(attribute='gr_name') | unique == ['cassandra']
+          - pki_verify_m[10:14] | map(attribute='mode') | unique == ['0644']
       vars:
         pki_verify_m: "{{ pki_verify_modes.results | map(attribute='stat') | list }}"
 
@@ -278,6 +291,55 @@
     - name: Criterion 12, nothing is renewed
       ansible.builtin.assert:
         that: pki_renewed_files == []
+
+    # Criterion 15 and an offline root: with all CAs in place, the root key and its passphrase
+    # are not needed. The key goes back at the end of this part.
+    - name: Move the root CA key away  # noqa: run-once[task]
+      ansible.builtin.command:
+        cmd: mv {{ pki_dir }}/root/ca.key {{ pki_verify_offline_key }}
+        creates: "{{ pki_verify_offline_key }}"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Run the whole role without the root key and with an empty root passphrase
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+      vars:
+        pki_root_ca_passphrase: ""
+
+    - name: Criterion 15, the run succeeds and renews nothing
+      ansible.builtin.assert:
+        that: pki_renewed_files == []
+
+    - name: Renew with tasks_from server, no root key and an empty root passphrase
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+        tasks_from: server
+      vars:
+        pki_root_ca_passphrase: ""
+        pki_force_renew: true
+
+    - name: Requirement 2, server.yml alone signs with the lower CAs
+      ansible.builtin.assert:
+        that: pki_renewed_files | length == 2
+
+    - name: Run tasks_from server again with the same variables
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+        tasks_from: server
+      vars:
+        pki_root_ca_passphrase: ""
+
+    - name: Requirement 2, a second run of server.yml renews nothing
+      ansible.builtin.assert:
+        that: pki_renewed_files == []
+
+    - name: Put the root CA key back  # noqa: run-once[task]
+      ansible.builtin.command:
+        cmd: mv {{ pki_verify_offline_key }} {{ pki_dir }}/root/ca.key
+        removes: "{{ pki_verify_offline_key }}"
+      delegate_to: localhost
+      run_once: true
 
     # Criterion 11
     - name: Create an extra CA and a certificate from it on the CA host  # noqa: run-once[task]

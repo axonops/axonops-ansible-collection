@@ -1,6 +1,6 @@
 ---
 # Makes root, internode and client CAs under {{ tree }}, the way the pki role lays them out.
-# The internode CA lives {{ internode_days }} days.
+# The internode CA lives {{ internode_days }} days, the root {{ root_days | default(1461) }} days.
 - name: Create the folders
   ansible.builtin.file:
     path: "{{ tree }}/{{ item }}"
@@ -41,7 +41,7 @@
     privatekey_path: "{{ tree }}/root/ca.key"
     privatekey_passphrase: "{{ pki_root_ca_passphrase }}"
     csr_content: "{{ pki_verify_csr.results[0].csr }}"
-    selfsigned_not_after: +1461d
+    selfsigned_not_after: "+{{ root_days | default(1461) }}d"
     mode: "0644"
   no_log: true
 
