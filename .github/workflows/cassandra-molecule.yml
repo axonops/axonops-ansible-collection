@@ -90,8 +90,22 @@ jobs:
 
       - name: Run Molecule converge
         shell: bash
-        run: molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
+        run: |
+          python3 -c '
+          import io, sys
+          from molecule.ansi_output import AnsiOutput, BorderedStream
+          line = "x" * 100 + " " + "y" * 100
+          out = io.StringIO()
+          BorderedStream(AnsiOutput(), out).write(line + "\n")
+          if line not in out.getvalue():
+              sys.exit("Molecule wraps long lines: set COLUMNS on this step")
+          print("Molecule keeps long lines whole")
+          '
+          molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
         env:
+          # Molecule wraps lines at the terminal width (80 on CI). A wrapped line can
+          # split a secret, and the grep checks below then miss it. Keep this.
+          COLUMNS: '10000'
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
@@ -100,7 +114,7 @@ jobs:
 
       - name: Check that converge did not print the JMX password
         if: startsWith(matrix.scenario, 'jmx-')
-        run: "! grep -F molecule-jmx-password converge.log"
+        run: "test -s converge.log && ! grep -F molecule-jmx-password converge.log"
 
       - name: Run Molecule verify
         if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'shenandoah' || matrix.scenario == 'g1' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-')
