@@ -69,18 +69,20 @@ jobs:
       - name: Run Molecule prepare
         run: molecule -v prepare -s ${{ matrix.scenario }}
 
+      # Molecule wraps long lines at the terminal width, which could split a password and hide
+      # it from grep. COLUMNS keeps each line whole. Every test password has the form
+      # molecule-<name>-password.
       - name: Run Molecule converge
         shell: bash
+        env:
+          COLUMNS: "10000"
         run: molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
 
-      - name: Check that converge did not print a test password
-        run: >-
-          ! grep -F -e molecule-admin-password -e molecule-reader-password -e molecule-jmx-password
-          -e molecule-ro-password -e molecule-rw-password -e molecule-dba-password -e molecule-sec-password
-          -e molecule-gone-password converge.log
-
-      - name: Check that converge did not print a private key
-        run: "! grep -F 'PRIVATE KEY' converge.log"
+      - name: Check that converge did not print a test password or a private key
+        shell: bash
+        run: |
+          test -s converge.log
+          ! grep -E -e 'molecule-[a-z0-9-]*password' -e 'PRIVATE KEY' converge.log
 
       - name: Check that converge printed the warning about the default login
         if: matrix.scenario == 'keep-default'
@@ -88,18 +90,40 @@ jobs:
 
       - name: Run Molecule idempotence
         if: matrix.scenario != 'rejected'
-        run: molecule -v idempotence -s ${{ matrix.scenario }}
+        shell: bash
+        env:
+          COLUMNS: "10000"
+        run: molecule -v idempotence -s ${{ matrix.scenario }} 2>&1 | tee idempotence.log
+
+      - name: Check that idempotence did not print a test password or a private key
+        if: matrix.scenario != 'rejected'
+        shell: bash
+        run: |
+          test -s idempotence.log
+          ! grep -E -e 'molecule-[a-z0-9-]*password' -e 'PRIVATE KEY' idempotence.log
 
       - name: Run Molecule side_effect
         if: matrix.scenario == 'default'
         shell: bash
+        env:
+          COLUMNS: "10000"
         run: molecule -v side-effect -s ${{ matrix.scenario }} 2>&1 | tee side_effect.log
 
-      - name: Check that side_effect did not print a test password
+      - name: Check that side_effect did not print a test password or a private key
         if: matrix.scenario == 'default'
-        run: >-
-          ! grep -F -e molecule-admin-password -e molecule-reader-password -e molecule-jmx-password
-          -e 'PRIVATE KEY' side_effect.log
+        shell: bash
+        run: |
+          test -s side_effect.log
+          ! grep -E -e 'molecule-[a-z0-9-]*password' -e 'PRIVATE KEY' side_effect.log
 
       - name: Run Molecule verify
-        run: molecule -v verify -s ${{ matrix.scenario }}
+        shell: bash
+        env:
+          COLUMNS: "10000"
+        run: molecule -v verify -s ${{ matrix.scenario }} 2>&1 | tee verify.log
+
+      - name: Check that verify did not print a test password or a private key
+        shell: bash
+        run: |
+          test -s verify.log
+          ! grep -E -e 'molecule-[a-z0-9-]*password' -e 'PRIVATE KEY' verify.log
