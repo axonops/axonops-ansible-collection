@@ -218,7 +218,7 @@ argument_specs:
       pki_keytool_path:
         type: str
         default: keytool
-        description: Path or name of C(keytool) on O(pki_keytool_host).
+        description: Path or name of C(keytool) on O(pki_keytool_host). When the name is not on the PATH, the role uses the C(keytool) next to C(java).
       pki_cassandra_group:
         type: str
         default: cassandra
