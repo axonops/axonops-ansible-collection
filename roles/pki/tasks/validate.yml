@@ -24,6 +24,12 @@
     fail_msg: "pki_lower_ca_days ({{ pki_lower_ca_days }}) must be below pki_root_ca_days ({{ pki_root_ca_days }})."
     quiet: true
 
+- name: Check that pki_dir is an absolute path
+  ansible.builtin.assert:
+    that: pki_dir is match('/')
+    fail_msg: "pki_dir is {{ pki_dir }}. It must be an absolute path."
+    quiet: true
+
 - name: Check pki_server_certificates
   ansible.builtin.assert:
     that:
@@ -39,6 +45,16 @@
       Each entry of pki_server_certificates needs a unique name (letters, digits, - and _),
       a ca out of {{ _pki_issuing_cas | join(', ') }} and a list extended_key_usage.
     quiet: true
+
+- name: Check the extended key usages of pki_server_certificates
+  ansible.builtin.assert:
+    that: _pki_unknown | length == 0
+    fail_msg: >-
+      Unknown extended_key_usage: {{ _pki_unknown | join(', ') }}.
+      Known names: {{ _pki_eku_long_names.keys() | join(', ') }}.
+    quiet: true
+  vars:
+    _pki_unknown: "{{ pki_server_certificates | map(attribute='extended_key_usage') | flatten | reject('in', _pki_eku_long_names) | unique | list }}"
 
 - name: Gather the network facts for the default subject alternative names
   ansible.builtin.setup:
@@ -57,10 +73,87 @@
   become: "{{ pki_ca_become }}"
   register: _pki_ca_files
 
+# A CA exists when its ca.crt exists. A new key is made only for a CA that has no ca.crt.
+# A ca.key that is missing next to its ca.crt is lost: a new key would not match the certificate.
 - name: Note the CA files that are missing
   ansible.builtin.set_fact:
-    _pki_ca_key_missing: "{{ _pki_ca_files.results | selectattr('item.1', 'eq', 'ca.key') | rejectattr('stat.exists') | map(attribute='item.0') | list }}"
-    _pki_ca_crt_missing: "{{ _pki_ca_files.results | selectattr('item.1', 'eq', 'ca.crt') | rejectattr('stat.exists') | map(attribute='item.0') | list }}"
+    _pki_ca_crt_missing: "{{ _pki_crt_absent }}"
+    _pki_ca_key_missing: "{{ _pki_key_absent | select('in', _pki_crt_absent) | list }}"
+    _pki_ca_key_lost: "{{ _pki_key_absent | reject('in', _pki_crt_absent) | list }}"
+  vars:
+    _pki_key_absent: "{{ _pki_ca_files.results | selectattr('item.1', 'eq', 'ca.key') | rejectattr('stat.exists') | map(attribute='item.0') | list }}"
+    _pki_crt_absent: "{{ _pki_ca_files.results | selectattr('item.1', 'eq', 'ca.crt') | rejectattr('stat.exists') | map(attribute='item.0') | list }}"
+
+- name: Check the CA tree before CAs are created
+  when: not (_pki_server_only | default(false))
+  block:
+    - name: Fail when the root CA certificate is missing but lower CAs exist
+      ansible.builtin.fail:
+        msg: >-
+          {{ pki_dir }}/root/ca.crt does not exist, but these lower CAs do:
+          {{ _pki_lower_cas | reject('in', _pki_ca_crt_missing) | join(', ') }}. A new root CA would not
+          have signed them. Restore {{ pki_dir }}/root/ca.crt from the backup.
+      when:
+        - "'root' in _pki_ca_crt_missing"
+        - _pki_lower_cas | reject('in', _pki_ca_crt_missing) | list | length > 0
+
+    - name: Fail when the root CA key is not in place but the root CA has to sign a new CA
+      ansible.builtin.fail:
+        msg: >-
+          {{ pki_dir }}/root/ca.key does not exist, but {{ pki_dir }}/root/ca.crt exists, and the
+          root CA has to sign these new CAs: {{ _pki_ca_crt_missing | join(', ') }}.
+          Put the root CA key back in {{ pki_dir }}/root/ca.key for this run.
+      when:
+        - "'root' in _pki_ca_key_lost"
+        - _pki_ca_crt_missing | length > 0
+
+    - name: Look for the trust file of an earlier CA on the nodes
+      ansible.builtin.stat:
+        path: "{{ pki_server_dir }}/internode-ca.pem"
+        get_checksum: false
+      register: _pki_node_trust
+      when: _pki_ca_crt_missing | length > 0
+
+    # Nodes that trust the earlier CAs would not trust certificates from new ones.
+    - name: Fail when CAs are missing but a node trusts an earlier CA
+      ansible.builtin.assert:
+        that: _pki_trusting | length == 0 or pki_allow_new_ca | bool
+        fail_msg: >-
+          These CAs do not exist in {{ pki_dir }} on {{ pki_ca_host }}: {{ _pki_ca_crt_missing | join(', ') }}.
+          But these nodes already hold {{ pki_server_dir }}/internode-ca.pem from an earlier run:
+          {{ _pki_trusting | join(', ') }}. Restore {{ pki_dir }} from the backup, or set pki_allow_new_ca to true to create
+          new CAs with the same names.
+        quiet: true
+      vars:
+        _pki_trusting: "{{ ansible_play_hosts | select('in', hostvars) | map('extract', hostvars) | selectattr('_pki_node_trust.stat.exists', 'defined') | selectattr('_pki_node_trust.stat.exists') | map(attribute='inventory_hostname') | list }}"
+      when: _pki_ca_crt_missing | length > 0
+
+- name: Read the CA certificates that exist
+  community.crypto.x509_certificate_info:
+    path: "{{ pki_dir }}/{{ item }}/ca.crt"
+    valid_at:
+      lower: "+{{ pki_lower_ca_days }}d"
+  loop: "{{ _pki_all_cas | reject('in', _pki_ca_crt_missing) | list }}"
+  delegate_to: "{{ pki_ca_host }}"
+  run_once: true
+  become: "{{ pki_ca_become }}"
+  check_mode: false
+  register: _pki_ca_crt_info
+
+- name: Fail when the root CA expires before a new lower CA would
+  ansible.builtin.fail:
+    msg: >-
+      The root CA {{ pki_dir }}/root/ca.crt expires on
+      {{ (_pki_root.not_after | to_datetime('%Y%m%d%H%M%SZ')).strftime('%Y-%m-%d %H:%M UTC') }},
+      before a new lower CA of {{ pki_lower_ca_days }} days would. CA replacement is not available
+      in this version of the role.
+  vars:
+    _pki_root: "{{ _pki_ca_crt_info.results | selectattr('item', 'eq', 'root') | first | default({}) }}"
+  when:
+    - not (_pki_server_only | default(false))
+    - _pki_lower_cas | select('in', _pki_ca_crt_missing) | list | length > 0
+    - "'root' not in _pki_ca_crt_missing"
+    - not _pki_root.valid_at.lower
 
 # The root passphrase is needed when any CA has to be created: the root signs the lower CAs.
 # A lower CA passphrase is needed when that CA has to be created.
@@ -69,14 +162,45 @@
     that: _pki_empty | length == 0
     fail_msg: >-
       {{ 'pki_' ~ (_pki_empty | join('_ca_passphrase, pki_')) ~ '_ca_passphrase' }} is empty,
-      but these CAs have to be created in {{ pki_dir }}: {{ _pki_create | join(', ') }}.
+      but these CAs have to be created in {{ pki_dir }}: {{ _pki_ca_crt_missing | join(', ') }}.
       The root CA key signs every lower CA.
     quiet: true
   vars:
-    _pki_create: "{{ (_pki_ca_key_missing + _pki_ca_crt_missing) | unique | list }}"
-    _pki_need: "{{ ((['root'] if _pki_create | length > 0 else []) + _pki_create) | unique | list }}"
+    _pki_need: "{{ ((['root'] if _pki_ca_crt_missing | length > 0 else []) + _pki_ca_crt_missing) | unique | list }}"
     _pki_empty: "{{ _pki_need | reject('in', _pki_ca_with_passphrase) | list }}"
   when: not (_pki_server_only | default(false))
+  diff: false
+
+# A wrong passphrase stops the role here, before any file changes.
+- name: Open the CA keys that have a passphrase set
+  community.crypto.openssl_privatekey_info:
+    path: "{{ pki_dir }}/{{ item }}/ca.key"
+    passphrase: "{{ lookup('vars', 'pki_' ~ item ~ '_ca_passphrase') }}"
+    check_consistency: true
+  loop: "{{ _pki_all_cas | select('in', _pki_ca_with_passphrase) | reject('in', _pki_ca_key_missing + _pki_ca_key_lost) | list }}"
+  delegate_to: "{{ pki_ca_host }}"
+  run_once: true
+  become: "{{ pki_ca_become }}"
+  check_mode: false
+  failed_when: false
+  register: _pki_ca_key_info
+  no_log: true
+  diff: false
+
+- name: Check that each passphrase opens its CA key and that the key matches its certificate
+  ansible.builtin.assert:
+    that: _pki_bad | length == 0
+    fail_msg: "{{ _pki_bad | join(' ') }}"
+    quiet: true
+  vars:
+    _pki_crt_pub: "{{ dict(_pki_ca_crt_info.results | map(attribute='item') | zip(_pki_ca_crt_info.results | map(attribute='public_key')) | list) }}"
+    _pki_bad: "{{ (_pki_bad_text | default('', true)).split('|') | map('trim') | select | list }}"
+    # A template of control blocks alone can come back as None when it renders nothing.
+    _pki_bad_text: >-
+      {% for r in _pki_ca_key_info.results %}{% if not (r.can_parse_key | default(false)) %}pki_{{ r.item }}_ca_passphrase
+      does not open {{ pki_dir }}/{{ r.item }}/ca.key.|{% elif not (r.key_is_consistent | default(true)) %}{{ pki_dir }}/{{ r.item }}/ca.key
+      is not a consistent key.|{% elif r.item in _pki_crt_pub and _pki_crt_pub[r.item] != r.public_key %}{{ pki_dir }}/{{ r.item }}/ca.key
+      does not match {{ pki_dir }}/{{ r.item }}/ca.crt.|{% endif %}{% endfor %}
   diff: false
 
 - name: Look for the owner of the node files

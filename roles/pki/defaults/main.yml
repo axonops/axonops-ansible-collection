@@ -18,6 +18,10 @@ pki_server_days: 90
 pki_renew_days: 30
 pki_force_renew: false
 
+# Create new CAs when CA files are missing although a node already trusts an earlier CA.
+# Without it the role stops, as a lost pki_dir would else end in new CAs that no node trusts.
+pki_allow_new_ca: false
+
 pki_root_ca_common_name: Cassandra root CA
 pki_internode_ca_common_name: Cassandra internode CA
 pki_client_ca_common_name: Cassandra client CA

@@ -54,6 +54,12 @@ argument_specs:
         type: bool
         default: false
         description: Renew all node certificates in this run.
+      pki_allow_new_ca:
+        type: bool
+        default: false
+        description:
+          - Create the CAs that are missing in O(pki_dir) although a node already holds C(internode-ca.pem) under O(pki_server_dir).
+          - When V(false), the role stops in that case before it changes a file.
       pki_root_ca_common_name:
         type: str
         default: Cassandra root CA

@@ -14,7 +14,7 @@ _pki_eku_long_names:
   OCSPSigning: OCSP Signing
 # Names of the CAs whose passphrase is set. Holds names only, never a passphrase.
 _pki_ca_with_passphrase: >-
-  {{ (['root'] if pki_root_ca_passphrase | length > 0 else [])
-     + (['internode'] if pki_internode_ca_passphrase | length > 0 else [])
-     + (['client'] if pki_client_ca_passphrase | length > 0 else [])
-     + (['axonops'] if pki_axonops_ca_passphrase | length > 0 else []) }}
+  {{ (['root'] if pki_root_ca_passphrase | default('', true) | length > 0 else [])
+     + (['internode'] if pki_internode_ca_passphrase | default('', true) | length > 0 else [])
+     + (['client'] if pki_client_ca_passphrase | default('', true) | length > 0 else [])
+     + (['axonops'] if pki_axonops_ca_passphrase | default('', true) | length > 0 else []) }}

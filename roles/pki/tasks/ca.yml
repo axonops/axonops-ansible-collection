@@ -1,6 +1,6 @@
 ---
-# Creates the CA files that are missing on the CA host. An existing CA file is never replaced.
-# validate.yml has set _pki_ca_key_missing and _pki_ca_crt_missing.
+# Creates the CAs that have no ca.crt on the CA host. An existing CA file is never replaced.
+# validate.yml has set _pki_ca_crt_missing, and _pki_ca_key_missing for the CAs that need a new key.
 - name: Create the CA folders
   ansible.builtin.file:
     path: "{{ pki_dir }}/{{ item }}"
