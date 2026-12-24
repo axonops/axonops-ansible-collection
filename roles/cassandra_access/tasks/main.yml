@@ -16,6 +16,7 @@
   ansible.builtin.set_fact:
     _cassandra_access_host: "{{ _cassandra_access_first_host }}"
     _cassandra_access_new_passwords: []
+    _cassandra_access_versions: {}
   run_once: true
   when: not ansible_check_mode
 

@@ -47,13 +47,6 @@
              _cassandra_access_inventory_dcs | select('eq', item) | list | length] | min}) }}
       loop: "{{ _cassandra_access_inventory_dcs | unique | sort }}"
 
-- name: Look for the marker of a pending repair
-  ansible.builtin.stat:
-    path: "{{ cassandra_access_repair_marker }}"
-  register: _cassandra_access_marker
-  run_once: true
-  delegate_to: "{{ _cassandra_access_host }}"
-
 - name: Keep whether the replication changes
   ansible.builtin.set_fact:
     _cassandra_access_rf_change: >-
@@ -65,7 +58,7 @@
     _wanted: "{{ dict(_cassandra_access_rf.keys() | zip(_cassandra_access_rf.values() | map('string'))) }}"
 
 # The marker is written before the change, so that a repair that fails or is interrupted runs
-# again on the next run.
+# again in the preflight of the next run, before step 1.
 - name: Change the replication of system_auth
   when: _cassandra_access_rf_change | bool
   block:
@@ -103,7 +96,7 @@
 - name: Repair system_auth
   when:
     - cassandra_access_repair | bool
-    - (_cassandra_access_rf_change | bool) or _cassandra_access_marker.stat.exists
+    - _cassandra_access_rf_change | bool
   block:
     - name: Repair system_auth on each host, one at a time
       ansible.builtin.include_tasks: nodetool.yml

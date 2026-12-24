@@ -23,9 +23,7 @@
     _secret: "{{ _cassandra_access_cql_secret | default(true) | bool }}"
     _until: "{{ _cassandra_access_cql_until | default('') }}"
     _ssl: "{{ cassandra_access_ssl | bool }}"
-    _ca_file: >-
-      {{ hostvars[_cassandra_access_host | default(_cassandra_access_first_host)].cassandra_access_ssl_ca_file
-         | default(cassandra_access_ssl_ca_file) }}
+    _ca_file: "{{ cassandra_access_ssl_ca_file }}"
     _stderr: "{{ _cassandra_access_cql_run.stderr | default(_cassandra_access_cql_run.msg | default('')) }}"
     _ok: "{{ _cassandra_access_cql_run.rc | default(1) == 0 and '<stdin>:' not in _stderr }}"
     _refused: >-

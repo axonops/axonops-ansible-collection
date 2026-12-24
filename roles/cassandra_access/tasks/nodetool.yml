@@ -30,6 +30,16 @@
       changed_when: _cassandra_access_nodetool_changed | default(true) | bool
       failed_when: false
 
+    - name: Keep the release version of {{ _cassandra_access_node }}
+      ansible.builtin.set_fact:
+        _cassandra_access_versions: >-
+          {{ _cassandra_access_versions | default({}) | combine({_cassandra_access_node:
+             _cassandra_access_nodetool_run.results[0].stdout | default('')
+             | regex_search('ReleaseVersion:\\s*(\\S+)', '\\1') | default([''], true) | first}) }}
+      when:
+        - _cassandra_access_nodetool_commands == [['version']]
+        - _cassandra_access_nodetool_run.results[0].rc | default(1) == 0
+
     - name: Stop when nodetool failed
       ansible.builtin.fail:
         msg: >-
