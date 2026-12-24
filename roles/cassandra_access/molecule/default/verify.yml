@@ -223,12 +223,12 @@
         _cassandra_access_cql_password: "{{ verify_admin.password }}"
         _cassandra_access_cql: |
           DROP ROLE IF EXISTS molecule_cache;
-          CREATE ROLE molecule_cache WITH PASSWORD = 'molecule-cache-a' AND LOGIN = true;
+          CREATE ROLE molecule_cache WITH PASSWORD = 'molecule-cache-a-password' AND LOGIN = true;
 
     - name: Log in once with the first password, so that the caches hold it
       ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
       loop:
-        - {user: molecule_cache, password: molecule-cache-a, cql: "{{ verify_login }}", allowed: true}
+        - {user: molecule_cache, password: molecule-cache-a-password, cql: "{{ verify_login }}", allowed: true}
       loop_control:
         loop_var: verify_case
         label: "{{ verify_case.user }}"
@@ -240,7 +240,7 @@
       vars:
         _cassandra_access_cql_user: "{{ verify_admin.user }}"
         _cassandra_access_cql_password: "{{ verify_admin.password }}"
-        _cassandra_access_cql: "ALTER ROLE molecule_cache WITH PASSWORD = 'molecule-cache-b';"
+        _cassandra_access_cql: "ALTER ROLE molecule_cache WITH PASSWORD = 'molecule-cache-b-password';"
 
     - name: Try the old password before the cache is cleared
       ansible.builtin.include_role:
@@ -248,7 +248,7 @@
         tasks_from: cql
       vars:
         _cassandra_access_cql_user: molecule_cache
-        _cassandra_access_cql_password: molecule-cache-a
+        _cassandra_access_cql_password: molecule-cache-a-password
         _cassandra_access_cql: "{{ verify_login }}"
         _cassandra_access_cql_check: true
 
@@ -268,7 +268,7 @@
         tasks_from: cql
       vars:
         _cassandra_access_cql_user: molecule_cache
-        _cassandra_access_cql_password: molecule-cache-a
+        _cassandra_access_cql_password: molecule-cache-a-password
         _cassandra_access_cql: "{{ verify_login }}"
         _cassandra_access_cql_check: true
 
@@ -293,7 +293,7 @@
         tasks_from: cql
       vars:
         _cassandra_access_cql_user: molecule_cache
-        _cassandra_access_cql_password: molecule-cache-b
+        _cassandra_access_cql_password: molecule-cache-b-password
         _cassandra_access_cql: "{{ verify_login }}"
         _cassandra_access_cql_check: true
 
@@ -313,7 +313,7 @@
         tasks_from: cql
       vars:
         _cassandra_access_cql_user: molecule_cache
-        _cassandra_access_cql_password: molecule-cache-b
+        _cassandra_access_cql_password: molecule-cache-b-password
         _cassandra_access_cql: "{{ verify_login }}"
         _cassandra_access_cql_check: true
 
@@ -343,7 +343,7 @@
       ansible.builtin.set_fact:
         cassandra_access_test_audit_has_create_role: "{{ 'CREATE ROLE' in _audit }}"
         cassandra_access_test_audit_has_password: >-
-          {{ ['molecule-admin-password', 'molecule-reader-password', 'molecule-cache-a', 'molecule-cache-b']
+          {{ ['molecule-admin-password', 'molecule-reader-password', 'molecule-cache-a-password', 'molecule-cache-b-password']
              | select('in', _audit) | list | length > 0 }}
       vars:
         _audit: "{{ cassandra_access_test_audit.content | b64decode }}"

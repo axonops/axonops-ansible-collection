@@ -1,9 +1,28 @@
 ---
 # Runs the role with one wrong setting, and keeps the case in cassandra_access_test_failures when the role
 # accepts it or fails with an error that does not name the setting. Needs verify_case:
-# {name, case, vars (optional), setup and cleanup (optional CQL as cassandra), error (optional)}.
+# {name, case, vars (optional), setup and cleanup (optional CQL as cassandra), error (optional,
+# a text or a list of texts that the error must hold), marker (optional: write the marker of a
+# pending repair first, and check that the run repaired before it failed)}.
 - name: "Check that a wrong setting is rejected, {{ verify_case.name ~ ': ' ~ verify_case.case }}"
   block:
+    - name: Write the marker of a pending repair
+      when: verify_case.marker | default(false)
+      block:
+        - name: Create the folder of the marker
+          ansible.builtin.file:
+            path: /var/lib/cassandra-access
+            state: directory
+            owner: root
+            mode: "0700"
+
+        - name: Write the marker
+          ansible.builtin.copy:
+            dest: /var/lib/cassandra-access/system_auth_repair_pending
+            content: "pending\n"
+            owner: root
+            mode: "0600"
+
     - name: Create the roles that the case needs
       ansible.builtin.include_role:
         name: cassandra_access
@@ -21,6 +40,7 @@
       vars:
         cassandra_access_superuser_name: "{{ verify_case.vars.cassandra_access_superuser_name | default('molecule_admin') }}"
         cassandra_access_superuser_password: "{{ verify_case.vars.cassandra_access_superuser_password | default('molecule-admin-password') }}"
+        cassandra_access_default_password: "{{ verify_case.vars.cassandra_access_default_password | default('cassandra') }}"
         cassandra_access_users: "{{ verify_case.vars.cassandra_access_users | default([]) }}"
         cassandra_access_roles: "{{ verify_case.vars.cassandra_access_roles | default([]) }}"
         cassandra_access_keyspaces: "{{ verify_case.vars.cassandra_access_keyspaces | default([]) }}"
@@ -39,8 +59,31 @@
       ansible.builtin.set_fact:
         cassandra_access_test_failures: >-
           {{ cassandra_access_test_failures + [verify_case.name ~ ': ' ~ verify_case.case ~ ' gave: ' ~ (ansible_failed_result.msg | default(''))] }}
-      when: (verify_case.error | default(verify_case.name)) not in (ansible_failed_result.msg | default(''))
+      when: _errors | reject('in', ansible_failed_result.msg | default('')) | list | length > 0
+      vars:
+        _errors: "{{ [verify_case.error | default(verify_case.name)] | flatten }}"
+
+    - name: Show the case when it failed
+      ansible.builtin.debug:
+        msg: "Failed case: {{ cassandra_access_test_failures | last }}"
+      when: _errors | reject('in', ansible_failed_result.msg | default('')) | list | length > 0
+      vars:
+        _errors: "{{ [verify_case.error | default(verify_case.name)] | flatten }}"
   always:
+    - name: Look for the marker of a pending repair
+      ansible.builtin.stat:
+        path: /var/lib/cassandra-access/system_auth_repair_pending
+      register: cassandra_access_test_marker
+      when: verify_case.marker | default(false)
+
+    - name: Keep the case when the pending repair did not run before the run failed
+      ansible.builtin.set_fact:
+        cassandra_access_test_failures: >-
+          {{ cassandra_access_test_failures + [verify_case.name ~ ': ' ~ verify_case.case ~ ': the marker is still there'] }}
+      when:
+        - verify_case.marker | default(false)
+        - cassandra_access_test_marker.stat.exists
+
     - name: Remove the roles that the case created
       ansible.builtin.include_role:
         name: cassandra_access

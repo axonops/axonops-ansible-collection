@@ -78,7 +78,7 @@
           vars: {cassandra_access_users: [{name: "Bad user", password: molecule-user-password}]}
         - name: cassandra_access_users
           case: a password with a line break
-          vars: {cassandra_access_users: [{name: molecule_user, password: "molecule\nuser"}]}
+          vars: {cassandra_access_users: [{name: molecule_user, password: "molecule-user-password\n"}]}
         - name: cassandra_access_users
           case: a user with a role that is not a plain name
           vars: {cassandra_access_users: [{name: molecule_user, password: molecule-user-password, roles: ["Bad role"]}]}
@@ -109,7 +109,8 @@
         - name: Cassandra version
           case: older than the role supports
           vars: {_cassandra_access_min_version: "99.0"}
-          error: needs Cassandra 99.0 or later
+          # Read with nodetool version on each host, before step 1.
+          error: [needs Cassandra 99.0 or later, nodetool version on]
         - name: cassandra_access_superuser_password
           case: the new superuser exists with another password
           setup: >-
@@ -123,6 +124,19 @@
           setup: CREATE ROLE IF NOT EXISTS molecule_boss WITH SUPERUSER = true AND LOGIN = false;
           cleanup: DROP ROLE IF EXISTS molecule_boss;
           vars: {cassandra_access_users: [{name: molecule_boss, password: molecule-user-password}]}
+        - name: cassandra_access_superuser_name
+          case: a login role without the superuser right
+          setup: >-
+            CREATE ROLE IF NOT EXISTS molecule_admin WITH PASSWORD = 'molecule-admin-password' AND LOGIN = true;
+          cleanup: DROP ROLE IF EXISTS molecule_admin;
+          vars: {}
+          error: molecule_admin logs in, but is not a superuser
+        # Neither login works, so the run fails in step 1. The pending repair must have run first.
+        - name: cassandra_access_default_password
+          case: a pending repair when no login works
+          marker: true
+          vars: {cassandra_access_default_password: molecule-wrong-password}
+          error: Neither molecule_admin nor cassandra can log in
         # The cases below pass on a role that does not check them, and change Cassandra.
         - name: cassandra_access_roles
           case: a grant on the role cassandra
@@ -142,6 +156,15 @@
         - name: cassandra_access_superuser_name
           case: a name that ends with a line break
           vars: {cassandra_access_superuser_name: "molecule_admin\n"}
+        # Last: a role that does not check this disables cassandra, and with it the only superuser.
+        - name: cassandra_access_superuser_name
+          case: a superuser only through the role cassandra
+          setup: >-
+            CREATE ROLE IF NOT EXISTS molecule_admin WITH PASSWORD = 'molecule-admin-password' AND LOGIN = true;
+            GRANT cassandra TO molecule_admin;
+          cleanup: DROP ROLE IF EXISTS molecule_admin;
+          vars: {}
+          error: molecule_admin logs in, but is not a superuser
       loop_control:
         loop_var: verify_case
         label: "{{ verify_case.name }}: {{ verify_case.case }}"
