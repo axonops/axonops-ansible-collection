@@ -182,8 +182,10 @@
     - name: Fail when keytool is not found
       ansible.builtin.fail:
         msg: >-
-          keytool ({{ pki_keytool_path }}, pki_keytool_path) was not found on {{ pki_keytool_host }} (pki_keytool_host),
-          and there is no keytool next to the java on the PATH. Install Java there, or set pki_keytool_path.
+          {% if '/' in pki_keytool_path %}{{ pki_keytool_path }} (pki_keytool_path) is not an executable file on
+          {{ pki_keytool_host }} (pki_keytool_host). Set pki_keytool_path to the keytool of a Java
+          installation.{% else %}keytool ({{ pki_keytool_path }}, pki_keytool_path) was not found on {{ pki_keytool_host }} (pki_keytool_host),
+          and there is no keytool next to the java on the PATH. Install Java there, or set pki_keytool_path.{% endif %}
       when:
         - _pki_client_stores_due | bool
         - _pki_keytool_found.rc != 0 or _pki_keytool_found.stdout_lines | length == 0
@@ -252,9 +254,9 @@
     - name: Fail when the client CA or the root expires before a new certificate would
       ansible.builtin.fail:
         msg: >-
-          {% for r in _pki_expiring %}{{ r.subject.commonName | default(r.item) }} expires on
-          {{ (r.not_after | to_datetime('%Y%m%d%H%M%SZ')).strftime('%Y-%m-%d %H:%M UTC') }},
-          before a new certificate of {{ pki_server_days }} days would. {% endfor %}CA replacement
+          {% for r in _pki_client_ca_info.results[0:2] %}{% if not r.valid_at.server %}{{ pki_dir }}/{{ ['client', 'root'][loop.index0] }}/ca.crt
+          expires on {{ (r.not_after | to_datetime('%Y%m%d%H%M%SZ')).strftime('%Y-%m-%d %H:%M UTC') }},
+          before a new certificate of {{ pki_server_days }} days would. {% endif %}{% endfor %}CA replacement
           is not available in this version of the role.
       vars:
         _pki_expiring: "{{ _pki_client_ca_info.results[0:2] | rejectattr('valid_at.server') | list }}"
@@ -302,14 +304,6 @@
             suffix: pki_client
           delegate_to: "{{ pki_keytool_host }}"
           register: _pki_keytool_tmp
-
-        # tempfile makes the folder with mode 0700. This keeps it so on any system.
-        - name: Keep the temporary folder private
-          ansible.builtin.file:
-            path: "{{ _pki_keytool_tmp.path }}"
-            state: directory
-            mode: "0700"
-          delegate_to: "{{ pki_keytool_host }}"
 
         - name: Create a temporary folder on the control node
           ansible.builtin.tempfile:
