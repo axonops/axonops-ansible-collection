@@ -1,29 +1,26 @@
 ---
-# Every step runs once, on the first host of cassandra_access_group. Only nodetool runs on
+# Every CQL step runs once, on the first host of cassandra_access_group. Only nodetool runs on
 # each host of the group, one host at a time.
 - name: Check the settings
   ansible.builtin.import_tasks: validate.yml
 
 - name: Stop here in check mode
   ansible.builtin.debug:
-    msg: The role runs no CQL in check mode. Only the settings were checked.
+    msg: >-
+      WARNING: check mode only checks the settings. The role runs no CQL and no nodetool in check
+      mode, so it does not report what a real run would change.
   run_once: true
   when: ansible_check_mode
 
 - name: Set the facts that every step uses
   ansible.builtin.set_fact:
-    _cassandra_access_host: "{{ groups[cassandra_access_group][0] }}"
+    _cassandra_access_host: "{{ _cassandra_access_first_host }}"
     _cassandra_access_new_passwords: []
   run_once: true
   when: not ansible_check_mode
 
-- name: Wait for the CQL port
-  ansible.builtin.wait_for:
-    host: "{{ cassandra_access_address }}"
-    port: "{{ cassandra_access_port | int }}"
-    timeout: 120
-  run_once: true
-  delegate_to: "{{ _cassandra_access_host }}"
+- name: Check the tools and the node
+  ansible.builtin.include_tasks: preflight.yml
   when: not ansible_check_mode
 
 - name: Step 1, find the login that works

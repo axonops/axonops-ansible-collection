@@ -7,6 +7,7 @@
     _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
     _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
     _cassandra_access_cql: |
+      CONSISTENCY LOCAL_QUORUM;
       SELECT JSON role, member_of FROM system_auth.roles;
       {% for role in cassandra_access_roles %}
       SELECT JSON role, resource, permissions FROM system_auth.role_permissions WHERE role = '{{ role.name }}';
@@ -15,14 +16,14 @@
 
 - name: Work out the changes
   ansible.builtin.set_fact:
-    # Each statement that is missing, in order: roles to create, permissions and roles to grant,
-    # roles to drop.
+    # The statements that are missing: first the roles to create, then the permissions and roles
+    # to grant, then the roles to drop, so that a role can be a member of a role later in the list.
     _cassandra_access_roles_cql: >-
-      {%- set ns = namespace(cql=[]) -%}
+      {%- set ns = namespace(create=[], grant=[], drop=[]) -%}
       {%- for role in cassandra_access_roles -%}
         {%- if role.state | default('present') == 'present' -%}
           {%- if role.name not in _existing -%}
-            {%- set ns.cql = ns.cql + ['CREATE ROLE IF NOT EXISTS ' ~ role.name ~ ' WITH LOGIN = false;'] -%}
+            {%- set ns.create = ns.create + ['CREATE ROLE IF NOT EXISTS "' ~ role.name ~ '" WITH LOGIN = false;'] -%}
           {%- endif -%}
           {%- for grant in role.permissions | default([]) -%}
             {%- for resource in (_keyspaces if grant.resource == 'keyspaces' else [grant.resource]) -%}
@@ -31,23 +32,26 @@
                     | regex_replace('^KEYSPACE (\\w+)$', 'data/\\1')
                     | regex_replace('^TABLE (\\w+)\\.(\\w+)$', 'data/\\1/\\2')
                     | regex_replace('^ROLE (\\w+)$', 'roles/\\1')) -%}
+              {%- set quoted = resource
+                    | regex_replace('^(ALL FUNCTIONS IN KEYSPACE|KEYSPACE|ROLE) (\\w+)$', '\\1 "\\2"')
+                    | regex_replace('^TABLE (\\w+)\\.(\\w+)$', 'TABLE "\\1"."\\2"') -%}
               {%- set held = _permissions | selectattr('role', 'eq', role.name) | selectattr('resource', 'eq', key)
                     | map(attribute='permissions') | flatten -%}
               {%- if grant.permission not in held -%}
-                {%- set ns.cql = ns.cql + ['GRANT ' ~ grant.permission ~ ' ON ' ~ resource ~ ' TO ' ~ role.name ~ ';'] -%}
+                {%- set ns.grant = ns.grant + ['GRANT ' ~ grant.permission ~ ' ON ' ~ quoted ~ ' TO "' ~ role.name ~ '";'] -%}
               {%- endif -%}
             {%- endfor -%}
           {%- endfor -%}
           {%- for other in role.member_of | default([]) -%}
             {%- if other not in (_members[role.name] | default([], true)) -%}
-              {%- set ns.cql = ns.cql + ['GRANT ' ~ other ~ ' TO ' ~ role.name ~ ';'] -%}
+              {%- set ns.grant = ns.grant + ['GRANT "' ~ other ~ '" TO "' ~ role.name ~ '";'] -%}
             {%- endif -%}
           {%- endfor -%}
         {%- elif role.name in _existing -%}
-          {%- set ns.cql = ns.cql + ['DROP ROLE IF EXISTS ' ~ role.name ~ ';'] -%}
+          {%- set ns.drop = ns.drop + ['DROP ROLE IF EXISTS "' ~ role.name ~ '";'] -%}
         {%- endif -%}
       {%- endfor -%}
-      {{ ns.cql }}
+      {{ ns.create + ns.grant + ns.drop }}
   run_once: true
   vars:
     _roles: "{{ _cassandra_access_cql_result.rows | selectattr('resource', 'undefined') | list }}"

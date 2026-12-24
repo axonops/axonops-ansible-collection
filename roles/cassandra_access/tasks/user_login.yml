@@ -1,5 +1,7 @@
 ---
-# Tries the login of one user, and keeps the name when it fails. Needs _cassandra_access_user.
+# Tries the login of one user, and keeps the name when Cassandra refuses it. Needs
+# _cassandra_access_user. Any other failure is tried again for 30 seconds, then stops the run,
+# so that an outage does not reset a password.
 - name: Try the login of {{ _cassandra_access_user }}
   ansible.builtin.include_tasks: cql.yml
   vars:
@@ -8,9 +10,22 @@
     _cassandra_access_cql: "SELECT release_version FROM system.local;"
     _cassandra_access_cql_check: true
     _cassandra_access_cql_secret: false
+    _cassandra_access_cql_until: answered
+    _cassandra_access_cql_wait: 30
 
-- name: Keep the user when the login failed
+- name: Stop when Cassandra neither accepted nor refused the login of {{ _cassandra_access_user }}
+  ansible.builtin.fail:
+    msg: >-
+      Cassandra neither accepted nor refused the login of {{ _cassandra_access_user }} after
+      {{ _cassandra_access_cql_result.attempts }} tries, 10 seconds apart. cqlsh said:
+      {{ _cassandra_access_cql_result.stderr | trim }}
+  run_once: true
+  when:
+    - not (_cassandra_access_cql_result.ok | bool)
+    - not (_cassandra_access_cql_result.refused | bool)
+
+- name: Keep the user when Cassandra refused the login
   ansible.builtin.set_fact:
     _cassandra_access_new_passwords: "{{ _cassandra_access_new_passwords + [_cassandra_access_user] }}"
   run_once: true
-  when: not (_cassandra_access_cql_result.ok | bool)
+  when: _cassandra_access_cql_result.refused | bool

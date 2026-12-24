@@ -1,20 +1,28 @@
 ---
 # Runs first and changes nothing. No assert loops over the users, so no password is printed.
+#
+# A password in plain YAML is a template: {{, {% or {# in it make Ansible fail on the first
+# task that reads it, and the error shows the line of the vars file with the password, also
+# with no_log. Passwords belong in Ansible Vault (!vault), or are marked !unsafe.
 - name: Check the settings
   run_once: true
   vars:
-    _name: '^[a-z][a-z0-9_]{0,47}$'
+    # \Z and not $: $ also matches before a line break at the end.
+    _name: '^[a-z][a-z0-9_]{0,47}\Z'
     _superuser: "{{ cassandra_access_superuser_name }}"
     # cqlsh reads the login from an INI file, which drops spaces at the ends of a value and
     # ends a value at a line break.
-    _bad_password: '^\s|\s$|[\r\n]'
+    _bad_password: '^\s|\s\Z|[\r\n]'
     _users_present: "{{ cassandra_access_users | rejectattr('state', 'defined') | list + cassandra_access_users | selectattr('state', 'defined') | selectattr('state', 'eq', 'present') | list }}"
     _user_names: "{{ cassandra_access_users | map(attribute='name', default='') | map('string') | list }}"
     _role_names: "{{ cassandra_access_roles | map(attribute='name', default='') | map('string') | list }}"
     _permissions: [ALTER, AUTHORIZE, CREATE, DESCRIBE, DROP, EXECUTE, MODIFY, SELECT, SELECT_MASKED, UNMASK]
     _resource: >-
-      ^(keyspaces|ALL KEYSPACES|ALL ROLES|ALL FUNCTIONS|ALL MBEANS|KEYSPACE [a-z][a-z0-9_]{0,47}|ROLE [a-z][a-z0-9_]{0,47}|TABLE [a-z][a-z0-9_]{0,47}\.[a-z][a-z0-9_]{0,47}|ALL FUNCTIONS IN KEYSPACE [a-z][a-z0-9_]{0,47})$
+      ^(keyspaces|ALL KEYSPACES|ALL ROLES|ALL FUNCTIONS|ALL MBEANS|KEYSPACE [a-z][a-z0-9_]{0,47}|ROLE [a-z][a-z0-9_]{0,47}|TABLE [a-z][a-z0-9_]{0,47}\.[a-z][a-z0-9_]{0,47}|ALL FUNCTIONS IN KEYSPACE [a-z][a-z0-9_]{0,47})\Z
     _grants: "{{ cassandra_access_roles | map(attribute='permissions', default=[]) | flatten }}"
+    # Grants that would let a role change the superusers or read the password hashes.
+    _reserved: >-
+      ^(ROLE cassandra|ROLE {{ _superuser }}|KEYSPACE system_auth|TABLE system_auth\..*|ALL FUNCTIONS IN KEYSPACE system_auth)\Z
   block:
     - name: The inventory group exists
       ansible.builtin.assert:
@@ -140,12 +148,15 @@
         fail_msg: >-
           cassandra_access_roles: permission must be one of {{ _permissions | join(', ') }}. resource must be
           keyspaces, ALL KEYSPACES, KEYSPACE <name>, TABLE <keyspace>.<table>, ALL ROLES, ROLE <name>,
-          ALL FUNCTIONS, ALL FUNCTIONS IN KEYSPACE <name> or ALL MBEANS. Wrong: {{ _bad | join(', ') }}
+          ALL FUNCTIONS, ALL FUNCTIONS IN KEYSPACE <name> or ALL MBEANS, and must not be ROLE cassandra,
+          ROLE {{ _superuser }} or in system_auth. Wrong: {{ _bad | join(', ') }}
         quiet: true
       vars:
+        _resources: "{{ _grants | map(attribute='resource', default='') | map('string') | list }}"
         _bad: >-
           {{ (_grants | map(attribute='permission', default='') | map('string') | reject('in', _permissions) | list)
-             + (_grants | map(attribute='resource', default='') | map('string') | reject('match', _resource) | list) }}
+             + (_resources | reject('match', _resource) | list)
+             + (_resources | select('match', _reserved) | list) }}
 
     - name: The keyspaces are application keyspaces with plain names
       ansible.builtin.assert:

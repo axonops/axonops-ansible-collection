@@ -16,23 +16,26 @@ argument_specs:
         description: Inventory group of the Cassandra nodes. CQL runs on its first host, nodetool on each host.
       cassandra_access_cqlsh:
         type: path
-        default: /opt/cassandra-cqlsh-venv/bin/cqlsh
-        description: C(cqlsh) from the venv that the M(axonops.axonops.cassandra) role installs.
+        description: >-
+          C(cqlsh) on the first host of O(cassandra_access_group). Defaults to C(bin/cqlsh) in C(cassandra_cqlsh_venv_path),
+          else in C(/opt/cassandra-cqlsh-venv), the venv that the M(axonops.axonops.cassandra) role installs.
       cassandra_access_address:
         type: str
-        description: Address that C(cqlsh) connects to. Defaults to C(cassandra_rpc_address), else the default IPv4 address.
+        description: >-
+          Address that C(cqlsh) connects to. Defaults to C(cassandra_rpc_address) of the first host of
+          O(cassandra_access_group), else its default IPv4 address.
       cassandra_access_port:
         type: int
-        default: 9042
-        description: CQL port. Defaults to C(cassandra_native_transport_port).
+        description: CQL port. Defaults to C(cassandra_native_transport_port) of the first host, else C(9042).
       cassandra_access_ssl:
         type: bool
-        default: false
-        description: Connect with TLS. Defaults to C(cassandra_ssl_client_encryption_enabled).
+        description: Connect with TLS. Defaults to C(cassandra_ssl_client_encryption_enabled) of the first host, else V(false).
       cassandra_access_ssl_ca_file:
         type: path
         default: ""
-        description: CA chain file on the Cassandra node that C(cqlsh) checks the node certificate with. Required with TLS.
+        description: >-
+          CA chain file on the first host of O(cassandra_access_group) that C(cqlsh) checks the node certificate
+          with. Required with TLS.
       cassandra_access_superuser_name:
         type: str
         default: ""
@@ -59,13 +62,20 @@ argument_specs:
       cassandra_access_repair:
         type: bool
         default: true
-        description: Run C(nodetool repair --full system_auth) on each host, one at a time, after a change of the replication.
+        description: >-
+          Run C(nodetool repair --full system_auth) on each host, one at a time, after a change of the replication,
+          and while O(cassandra_access_repair_marker) exists.
+      cassandra_access_repair_marker:
+        type: path
+        default: /var/lib/cassandra-access/system_auth_repair_pending
+        description: >-
+          File on the first host of O(cassandra_access_group) that marks a repair of C(system_auth) as pending. The
+          role writes it before it changes the replication, and removes it once every host is repaired.
       cassandra_access_nodetool:
         type: str
-        default: nodetool
         description: >-
-          Path of nodetool. Defaults to C(cassandra_home_dir)/bin/nodetool when the M(axonops.axonops.cassandra) role ran
-          in the same play, else C(nodetool).
+          Path of nodetool on each host. Defaults to C(cassandra_home_dir)/bin/nodetool of that host when the
+          M(axonops.axonops.cassandra) role ran in the same play, else C(nodetool).
       cassandra_access_cache_wait:
         type: int
         default: 180
@@ -79,6 +89,28 @@ argument_specs:
         type: list
         elements: dict
         description: Roles without a login. Grants are additive. A permission removed from the list is not revoked.
+        default:
+          - name: readonly
+            permissions:
+              - {permission: SELECT, resource: keyspaces}
+          - name: readwrite
+            permissions:
+              - {permission: SELECT, resource: keyspaces}
+              - {permission: MODIFY, resource: keyspaces}
+          - name: dba
+            permissions:
+              - {permission: CREATE, resource: ALL KEYSPACES}
+              - {permission: ALTER, resource: keyspaces}
+              - {permission: DROP, resource: keyspaces}
+              - {permission: SELECT, resource: keyspaces}
+              - {permission: MODIFY, resource: keyspaces}
+          - name: security
+            permissions:
+              - {permission: CREATE, resource: ALL ROLES}
+              - {permission: ALTER, resource: ALL ROLES}
+              - {permission: DROP, resource: ALL ROLES}
+              - {permission: AUTHORIZE, resource: ALL ROLES}
+              - {permission: DESCRIBE, resource: ALL ROLES}
         options:
           name:
             type: str
@@ -98,13 +130,17 @@ argument_specs:
               permission:
                 type: str
                 required: true
-                description: For example C(SELECT), C(MODIFY), C(CREATE), C(ALTER), C(DROP), C(AUTHORIZE) or C(DESCRIBE).
+                description: >-
+                  One of C(ALTER), C(AUTHORIZE), C(CREATE), C(DESCRIBE), C(DROP), C(EXECUTE), C(MODIFY), C(SELECT),
+                  C(SELECT_MASKED) or C(UNMASK). C(SELECT_MASKED) and C(UNMASK) exist from Cassandra 5.0.
               resource:
                 type: str
                 required: true
                 description: >-
-                  C(keyspaces) for each keyspace in O(cassandra_access_keyspaces), or a resource as written in CQL, for
-                  example C(ALL KEYSPACES), C(KEYSPACE app), C(TABLE app.t) or C(ALL ROLES).
+                  C(keyspaces) for each keyspace in O(cassandra_access_keyspaces), or one of C(ALL KEYSPACES),
+                  C(KEYSPACE <name>), C(TABLE <keyspace>.<table>), C(ALL ROLES), C(ROLE <name>), C(ALL FUNCTIONS),
+                  C(ALL FUNCTIONS IN KEYSPACE <name>) or C(ALL MBEANS). Not C(ROLE cassandra), the new superuser, or
+                  C(system_auth).
           member_of:
             type: list
             elements: str
@@ -134,3 +170,22 @@ argument_specs:
             choices: [present, absent]
             default: present
             description: V(absent) drops the user.
+      cassandra_jmx_user:
+        type: str
+        required: false
+        description: JMX user for nodetool, read for each host. Defaults to C(cassandra). Shared with the M(axonops.axonops.cassandra) role.
+      cassandra_jmx_password:
+        type: str
+        required: false
+        no_log: true
+        description: >-
+          JMX password for nodetool, read for each host. Without it, nodetool runs with no JMX login. Shared with the
+          M(axonops.axonops.cassandra) role. Keep it in Ansible Vault.
+      cassandra_dc:
+        type: str
+        required: false
+        description: Datacenter of each host, used to count the copies of C(system_auth). Defaults to C(default).
+      cassandra_home_dir:
+        type: path
+        required: false
+        description: Set by the M(axonops.axonops.cassandra) role for a tar install. Used for the default of O(cassandra_access_nodetool).
