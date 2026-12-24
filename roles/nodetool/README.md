@@ -29,9 +29,18 @@ After the next login, `dba1` runs `nodetool status` with no `-u` and no `-pw`.
 ## Requirements
 
 - Cassandra installed from the tar archive in `nodetool_cassandra_home` (default `/opt/cassandra`), for example with the `cassandra` role. Package installs are not supported.
-- Under `sudo` on Rocky Linux and RHEL, `/usr/local/bin` is not in `PATH`: use the full path of the wrapper there.
-- `logger` and syslog or the systemd journal for the records
+- `logger`, `timeout`, `tr`, `id` and `logname` on the host, and syslog or the systemd journal for the records
 - Rocky Linux / RHEL 9 or 10, Ubuntu 22.04 / 24.04 / 26.04, Debian 12 / 13
+
+## Notes
+
+Under `sudo` on Rocky Linux and RHEL 9 and 10 (measured in the Rocky Linux 9 and 10 test images), `secure_path` does not hold `/usr/local/bin`, so `sudo nodetool` fails with `command not found`. Use the full path of the wrapper there:
+
+```sh
+sudo -u dba1 /usr/local/bin/nodetool status
+```
+
+The records of the wrapper are a log, not a control. See [What the records prove](../../docs/roles/nodetool.md#what-the-records-prove) and [Limitations](../../docs/roles/nodetool.md#limitations) in the full documentation.
 
 ## Variables
 
@@ -46,7 +55,7 @@ After the next login, `dba1` runs `nodetool status` with no `-u` and no `-pw`.
 | `nodetool_cassandra_home` | `/opt/cassandra` | Cassandra home with `bin/nodetool` and `conf/`. |
 | `nodetool_cassandra_log_dir` | `cassandra_log_dir`, else `/var/log/cassandra` | Folder of `system.log`, for `tailcass`. |
 | `nodetool_conf_dir` | `/etc/nodetool` | Configuration folder of the client, set as `CASSANDRA_CONF` by the wrapper. |
-| `nodetool_credentials_file` | `/etc/nodetool/jmx.credentials` | JMX user and password, passed with `-pwf`. Its folder must exist. |
+| `nodetool_credentials_file` | `/etc/nodetool/jmx.credentials` | JMX user and password, passed with `-pwf`. Its folder must exist; the role does not check this before the run. |
 | `nodetool_wrapper_path` | `/usr/local/bin/nodetool` | Path of the wrapper. |
 | `nodetool_log_facility` | `authpriv` | Syslog facility of the records. |
 | `nodetool_log_tag` | `nodetool` | Syslog tag of the records. |
@@ -63,7 +72,7 @@ Every member of `nodetool_group` can read the JMX password. Add only people who 
 
 ```sh
 cd roles/nodetool
-MOLECULE_DISTRO=rockylinux9 molecule test -s default   # also: alias-warning, rejected
+MOLECULE_DISTRO=rockylinux9 molecule test -s default   # also: alias-warning, rejected, bare-host
 ```
 
 ## License

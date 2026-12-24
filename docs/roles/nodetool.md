@@ -16,8 +16,8 @@ This role gives people and services a `nodetool` group instead. Members run `nod
 ## Requirements
 
 - Ansible 2.15 or higher
-- Cassandra installed from the tar archive in `nodetool_cassandra_home` (default `/opt/cassandra`), for example with the [cassandra](cassandra.md) role. The role needs `<nodetool_cassandra_home>/bin/nodetool` and `<nodetool_cassandra_home>/conf`, and fails before any change when `bin/nodetool` is missing. Package installs (`/usr/bin/nodetool`, `/etc/cassandra`) are not supported.
-- `logger` (part of `util-linux` or `bsdutils`) and syslog or the systemd journal for the records. The role does not install `logger`.
+- Cassandra installed from the tar archive in `nodetool_cassandra_home` (default `/opt/cassandra`), for example with the [cassandra](cassandra.md) role. The role needs `<nodetool_cassandra_home>/bin/nodetool` and `<nodetool_cassandra_home>/conf`. Before any change it checks only that `bin/nodetool` exists. It does not check `conf`, and it skips client files that are missing there. Package installs (`/usr/bin/nodetool`, `/etc/cassandra`) are not supported.
+- On the host: `logger` (`util-linux` or `bsdutils`), `timeout` (`coreutils`), `tr`, `id` and `logname`, and syslog or the systemd journal for the records. The role installs none of them. Without `timeout`, every call prints the logger warning and writes no record. `nodetool` still runs.
 - No other role is needed. The role does not depend on the `cassandra` role, but reads its variables when they are set.
 - Supported platforms: Rocky Linux / RHEL 9 and 10, Ubuntu 22.04 / 24.04 / 26.04, Debian 12 / 13
 
@@ -46,9 +46,11 @@ After the next login, `dba1` and `dba2` run `nodetool` like this:
 
 ```sh
 nodetool status
-journalctl -t nodetool -n 1 -o cat
+sudo journalctl -t nodetool -n 1 -o cat
 # user=dba1 login=dba1 cwd=/home/dba1 added_login=yes args=status
 ```
+
+In the Debian 12 test, a member read its own record without `sudo`. Reading the records of other users needs root, or membership of the `adm` or `systemd-journal` group (not measured).
 
 ## What the role installs
 
@@ -107,7 +109,7 @@ Users outside the group get `Permission denied`.
 
 `nodetool` runs the wrapper when `/usr/local/bin` comes before the Cassandra `bin` folder in `PATH`. This is true for login shells on the supported distributions. The `cassandra` role adds its `bin` folder at the end of `PATH`.
 
-It is not true under `sudo` on Rocky Linux and RHEL. There, `secure_path` in `/etc/sudoers` does not hold `/usr/local/bin`, so `sudo nodetool` and Ansible tasks with `become` fail with `command not found`. Use the full path of the wrapper in these cases:
+It is not true under `sudo` on Rocky Linux and RHEL 9 and 10. There, `secure_path` in `/etc/sudoers` does not hold `/usr/local/bin` (measured in the Rocky Linux 9 and 10 test images; on Debian and Ubuntu it does). So `sudo nodetool` and Ansible tasks with `become` fail with `command not found`. Use the full path of the wrapper in these cases:
 
 ```sh
 sudo -u dba1 /usr/local/bin/nodetool status
@@ -151,7 +153,7 @@ Every member of the `nodetool` group can read the JMX password. Add only people 
 
 A new member of the group gets access at the next login. A running process keeps the groups it started with, so a service such as the AxonOps agent needs a restart.
 
-The example service checks in `examples/configurations` pick `nodetool` with `if type nodetool`. In `bash`, `type` also finds the wrapper for a user outside the group (measured on Rocky Linux 9). Such a check, or an agent that was not restarted after it joined the group, then fails with `Permission denied` and does not fall back to `/opt/cassandra/bin/nodetool`. Checks run by members write one record for each run.
+The example service checks in `examples/configurations` pick `nodetool` with `if type nodetool` or `if command -v nodetool`. In `bash`, both also find the wrapper for a user outside the group, although that user cannot run it (measured on Debian 12 and Rocky Linux 9). Such a check, or an agent that was not restarted after it joined the group, then fails with `Permission denied` and does not fall back to `/opt/cassandra/bin/nodetool`. In `dash`, the `sh` of Debian and Ubuntu, neither finds the wrapper for that user, so the check falls back (measured on Debian 12). Checks run by members write one record for each run.
 
 ## The cassandra role's alias
 
@@ -172,15 +174,22 @@ Each call through the wrapper writes one record with the facility `nodetool_log_
 user=<id -un> login=<SUDO_USER, else logname, else id -un> cwd=<folder> added_login=<yes|no> args=<arguments>
 ```
 
-The values after `-pw`, `--password`, `-pw=` and `--password=` show as `***`, and so do the values of JVM options such as `-Djavax.net.ssl.keyStorePassword=`. Control characters, such as a newline in an argument, show as `?`, so one call always gives one record.
+The values after `-pw`, `--password`, `-pw=` and `--password=` show as `***`. So do the values of `-D` options whose name ends in `password` or `Password`, such as `-Djavax.net.ssl.keyStorePassword=`. Control characters show as `?` in every field of the record, including `cwd=`, `user=` and `login=`, so a newline cannot start a second record.
 
-`user=` and `login=` come from the environment of the caller, so they are not proof of who ran the command. The journal stores the real sender of each record in `_UID`:
+### What the records prove
+
+The wrapper is a log, not a control:
+
+- `user=` and `login=` come from `SUDO_USER` and from `id` and `logname`, which the wrapper finds through the `PATH` of the caller. The caller can change all three, so these fields are not proof of who ran the command.
+- A missing record does not prove that no call happened. When `logger` fails, the wrapper writes no record and still runs `nodetool`. `logger` and `timeout` are also found through the `PATH` of the caller.
+- Members can read the JMX password, so they can run the real `nodetool` with `-pwf` and leave no record from the wrapper.
+
+Only two sources are trustworthy. The journal stores the real sender of each record in `_UID`, and `auditd` records each run of the real `nodetool`:
 
 ```sh
-journalctl -t nodetool -o verbose
+sudo journalctl -t nodetool -o verbose
+sudo ausearch -k nodetool
 ```
-
-`auditd` also records the real user.
 
 | Place | Distributions |
 |-------|---------------|
@@ -188,11 +197,7 @@ journalctl -t nodetool -o verbose
 | `/var/log/secure` | Rocky Linux and RHEL, with `rsyslog` |
 | `journalctl -t nodetool` | All, with the systemd journal |
 
-The wrapper records only the calls through the wrapper. A user who can run `<nodetool_cassandra_home>/bin/nodetool` directly leaves no record from the wrapper. `auditd` also records direct calls of the real `nodetool`:
-
-```sh
-ausearch -k nodetool
-```
+The wrapper records only the calls through the wrapper. A user who can run `<nodetool_cassandra_home>/bin/nodetool` directly leaves no record from the wrapper. `auditd` also records these direct calls.
 
 ## After a Cassandra upgrade
 
@@ -211,9 +216,10 @@ Between the run of the `cassandra` role and the run of this role, calls through 
 
 ## Limitations
 
-- The role checks users with `getent passwd`. Users that exist only in LDAP or SSSD pass this check, but adding them to the local group with `usermod` fails.
+- The role finds users by listing all users with `getent passwd`. Directory users from LDAP or SSSD are not listed when the directory does not allow enumeration, which is the SSSD default (`enumerate = false`). A directory user in `nodetool_users` then fails the check as a user that does not exist, and one in `nodetool_system_users` is skipped. With enumeration on, the check passes, but `usermod` cannot add a directory user to a local group. Add directory users to `nodetool_group` through the directory.
 - Completion of `removenode` runs `nodetool status`, so it writes a record for each completion.
-- The role does not remove old files. A changed `nodetool_wrapper_path` leaves the old wrapper in place, and a client options file that Cassandra no longer ships stays in `nodetool_conf_dir`.
+- The role does not remove old files or groups. After a change of `nodetool_wrapper_path`, `nodetool_conf_dir`, `nodetool_credentials_file` or `nodetool_group`, the old wrapper, folder, file or group stays. An old credentials file still holds the JMX password, and members of its group can still read it. Delete it by hand. A client options file that Cassandra no longer ships also stays in `nodetool_conf_dir`.
+- The role does not check up front that the folder of `nodetool_credentials_file` exists. With a wrong value it fails in the middle of the run, after it created the group and the configuration folder.
 - The JMX user and password must not contain whitespace, because the credentials file separates them with a space. The role fails otherwise.
 
 ## Compatibility
@@ -237,7 +243,7 @@ Between the run of the `cassandra` role and the run of this role, calls through 
 | `nodetool_cassandra_home` | `/opt/cassandra` | Cassandra home with `bin/nodetool` and `conf/`. |
 | `nodetool_cassandra_log_dir` | `cassandra_log_dir`, else `/var/log/cassandra` | Folder of `system.log`. |
 | `nodetool_conf_dir` | `/etc/nodetool` | Configuration folder of the client. |
-| `nodetool_credentials_file` | `/etc/nodetool/jmx.credentials` | JMX credentials file. Its folder must exist. |
+| `nodetool_credentials_file` | `/etc/nodetool/jmx.credentials` | JMX credentials file. Its folder must exist; the role does not check this before the run. |
 | `nodetool_wrapper_path` | `/usr/local/bin/nodetool` | Path of the wrapper. |
 | `nodetool_log_facility` | `authpriv` | Syslog facility of the records. |
 | `nodetool_log_tag` | `nodetool` | Syslog tag of the records. |
@@ -273,11 +279,13 @@ cd roles/nodetool
 MOLECULE_DISTRO=rockylinux9 molecule test -s default
 MOLECULE_DISTRO=rockylinux9 molecule test -s alias-warning
 MOLECULE_DISTRO=rockylinux9 molecule test -s rejected
+MOLECULE_DISTRO=rockylinux9 molecule test -s bare-host
 ```
 
 - `default` installs Cassandra 5.0.9 with a JMX password, runs the role and checks the wrapper, the files, the group, the records, the completion and the alias. It also changes the JMX password and checks whether `nodetool` works before a restart.
 - `alias-warning` checks the warning about the alias of the `cassandra` role and that the role leaves `/etc/profile.d/cassandra.sh` unchanged.
 - `rejected` checks that a missing user in `nodetool_users`, a missing `nodetool`, and whitespace in the JMX user or password each stop the role before it changes anything.
+- `bare-host` runs the role on a fresh host with a fake `nodetool` and no `cassandra` role, and checks that the packages install and that a second run changes nothing.
 
 The `auditd` rule is not tested in CI, because `auditd` does not run in containers.
 
