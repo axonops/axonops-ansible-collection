@@ -10,7 +10,7 @@ The full guide is [docs/roles/pki.md](../../docs/roles/pki.md).
 - A key on each node. The key never leaves the node. Only the signing request goes to the CA host, and only the certificate comes back.
 - PEM files that the `cassandra` role reads in file mode.
 - Renewal when a certificate expires within `pki_renew_days` days or no longer matches the settings.
-- An existing CA is never replaced.
+- A CA whose `ca.crt` exists is never replaced, and gets no new key. With all lower CAs in place, the root key can stay offline.
 
 The role uses only `ansible.builtin` and `community.crypto` modules.
 
@@ -48,9 +48,11 @@ client-ca-chain.pem     client CA, root CA (+ pki_client_extra_trusted_cas)
 | Client to node | `client.pem`, from the client CA | `client-ca-chain.pem` on the client (`cqlsh` and others) |
 | Client certificate to node | from the client CA (not made by this role) | `client-ca.pem` on the node |
 
+The role writes `client-ca-chain.pem` to the nodes only. A client on another host needs a copy of it.
+
 ## Requirements
 
-- Ansible 2.15 or higher, `community.crypto`
+- Ansible 2.17 or higher, `community.crypto` (tested with 3.7.0)
 - Python `cryptography` on the CA host
 - The `cassandra` user and group on the nodes before the role runs, see [The cassandra user](../../docs/roles/pki.md#the-cassandra-user)
 - `become: true` on the nodes
@@ -61,7 +63,7 @@ client-ca-chain.pem     client CA, root CA (+ pki_client_extra_trusted_cas)
 |----------|------|---------|-------------|
 | `pki_ca_host` | str | `localhost` | Host that keeps the CA files and signs the certificates |
 | `pki_ca_become` | bool | `false` | Use become for the tasks on `pki_ca_host` |
-| `pki_dir` | path | `"{{ playbook_dir }}/pki"` | Folder of the CA tree on `pki_ca_host`. Back it up and keep it out of Git. |
+| `pki_dir` | path | `"{{ playbook_dir }}/pki"` | Folder of the CA tree on `pki_ca_host`. Must be an absolute path. Back it up and keep it out of Git. |
 | `pki_key_curve` | str | `secp384r1` | Curve of all keys |
 | `pki_digest` | str | `sha384` | Digest of all signatures |
 | `pki_not_before` | str | `-5m` | `notBefore` of node certificates, relative to now |
@@ -70,25 +72,26 @@ client-ca-chain.pem     client CA, root CA (+ pki_client_extra_trusted_cas)
 | `pki_server_days` | int | `90` | Lifetime of node certificates |
 | `pki_renew_days` | int | `30` | Renew a node certificate when it expires within this many days. At least 14. |
 | `pki_force_renew` | bool | `false` | Renew all node certificates in this run |
+| `pki_allow_new_ca` | bool | `false` | Create the missing CAs even when a node already has `internode-ca.pem` from an earlier CA. When `false`, the role stops in that case. |
 | `pki_root_ca_common_name` | str | `Cassandra root CA` | Common name of the root CA |
 | `pki_internode_ca_common_name` | str | `Cassandra internode CA` | Common name of the internode CA |
 | `pki_client_ca_common_name` | str | `Cassandra client CA` | Common name of the client CA |
 | `pki_axonops_ca_enabled` | bool | `false` | Create the AxonOps CA. No certificate is issued from it yet. |
 | `pki_axonops_ca_common_name` | str | `AxonOps CA` | Common name of the AxonOps CA |
-| `pki_root_ca_passphrase` | str | `""` | Passphrase of the root CA key. Needed only when a CA has to be created. |
+| `pki_root_ca_passphrase` | str | `""` | Passphrase of the root CA key. Needed only when a CA has to be created. Empty with an offline root. |
 | `pki_internode_ca_passphrase` | str | `""` | Passphrase of the internode CA key. Needed when it is created or signs. |
 | `pki_client_ca_passphrase` | str | `""` | Passphrase of the client CA key. Needed when it is created or signs. |
 | `pki_axonops_ca_passphrase` | str | `""` | Passphrase of the AxonOps CA key. Needed when it is created. |
-| `pki_server_certificates` | list of dict | `internode` (internode CA, `serverAuth` and `clientAuth`) and `client` (client CA, `serverAuth`) | Certificates on each node. Each entry has `name`, `ca` (`internode` or `client`) and `extended_key_usage`. |
+| `pki_server_certificates` | list of dict | `internode` (internode CA, `serverAuth` and `clientAuth`) and `client` (client CA, `serverAuth`) | Certificates on each node. Each entry has `name`, `ca` (`internode` or `client`) and `extended_key_usage` (`serverAuth`, `clientAuth`, `codeSigning`, `emailProtection`, `timeStamping`, `OCSPSigning`). |
 | `pki_server_dir` | path | `/etc/cassandra/tls` | Folder of the node files |
-| `pki_server_owner` | str | `cassandra` | Owner of the node keys and certificates. Must exist. |
+| `pki_server_owner` | str | `cassandra` | Owner of the node keys, certificates and trust files. Must exist. |
 | `pki_server_group` | str | `cassandra` | Group of the node files. Must exist. |
 | `pki_server_key_mode` | str | `"0600"` | Mode of the keys and of `<name>.pem` |
 | `pki_server_cert_mode` | str | `"0644"` | Mode of the certificates and the trust files |
 | `pki_server_san` | list | `DNS:<inventory_hostname>`, `IP:<default IPv4>`, then `pki_server_extra_san` | Subject alternative names. An inventory name that is an address goes in as `IP:` only. |
-| `pki_server_extra_san` | list | `[]` | More subject alternative names, for example `DNS:node1.example.com` |
-| `pki_internode_extra_trusted_cas` | list | `[]` | CA files on `pki_ca_host` to add to `internode-ca.pem` |
-| `pki_client_extra_trusted_cas` | list | `[]` | CA files on `pki_ca_host` to add to `client-ca.pem` and `client-ca-chain.pem` |
+| `pki_server_extra_san` | list | `[]` | More subject alternative names, for example `DNS:node1.example.com`. Write IPv6 addresses in the short lowercase form, for example `IP:fd00::1`. |
+| `pki_internode_extra_trusted_cas` | list | `[]` | CA files on `pki_ca_host` to add to `internode-ca.pem`. Certificates only. |
+| `pki_client_extra_trusted_cas` | list | `[]` | CA files on `pki_ca_host` to add to `client-ca.pem` and `client-ca-chain.pem`. Certificates only. |
 | `pki_install_dependencies` | bool | `true` | Install `python3-cryptography` on the nodes |
 
 The role sets the fact `pki_renewed_files` on each node: the `<name>.pem` paths it replaced in the run. It is an empty list when nothing changed. In check mode it lists the files that a normal run would renew.
@@ -116,6 +119,8 @@ The role sets the fact `pki_renewed_files` on each node: the `<name>.pem` paths 
 
 To run only the node part when the CAs exist, use `include_role` with `tasks_from: server`. It needs only the passphrases of the CAs that sign.
 
+A wrong passphrase stops the role before any file changes. See [CA keys and passphrases](../../docs/roles/pki.md#ca-keys-and-passphrases) for the offline root and for a missing CA key.
+
 ## Testing
 
 ```bash
@@ -125,7 +130,7 @@ molecule test -s renew
 molecule test -s rejected
 ```
 
-The `default` and `renew` scenarios start two node containers, `rejected` starts one. All use the machine that runs Molecule as the CA host. They do not install Cassandra.
+The `default` and `renew` scenarios start two node containers, `rejected` starts one. All use the machine that runs Molecule as the CA host. They do not install Cassandra. See [Testing](../../docs/roles/pki.md#testing) for what each scenario checks.
 
 ## License
 
