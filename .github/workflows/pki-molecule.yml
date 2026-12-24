@@ -88,10 +88,12 @@ jobs:
           COLUMNS: '10000'
 
       # Without EXEC lines the search above would not cover the remote command lines.
-      - name: Check that the -vvv converge printed the remote command lines
+      # ansible-core 2.19 and later print a no_log value as $REDACTED$, so the password itself is
+      # never in the log. A $REDACTED$ on an EXEC line means a secret is on a remote command line.
+      - name: Check that no remote command line holds a secret
         if: matrix.scenario == 'client' && matrix.distro == 'debian12'
         shell: bash
-        run: test -s converge.log && grep -c -F 'EXEC ' converge.log
+        run: test -s converge.log && grep -c -F 'EXEC ' converge.log && ! grep -F 'EXEC ' converge.log | grep -F '$REDACTED$'
         env:
           COLUMNS: '10000'
 
