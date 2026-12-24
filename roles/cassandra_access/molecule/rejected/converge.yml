@@ -4,6 +4,48 @@
 - name: Converge with wrong settings
   hosts: cassandra
   tasks:
+    - name: Start with no failed case
+      ansible.builtin.set_fact:
+        cassandra_access_test_failures: []
+
+    # Before any run of the role, so that the port of this task is the one used.
+    - name: Check that a connection error does not count as a refused login
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        cassandra_access_port: 9999
+        _cassandra_access_cql_user: cassandra
+        _cassandra_access_cql_password: cassandra
+        _cassandra_access_cql: "SELECT release_version FROM system.local;"
+        _cassandra_access_cql_check: true
+        _cassandra_access_cql_secret: false
+        _cassandra_access_cql_until: refused
+        _cassandra_access_cql_wait: 10
+
+    - name: Keep the case when the connection error counted as refused
+      ansible.builtin.set_fact:
+        cassandra_access_test_failures: "{{ cassandra_access_test_failures + ['a connection error counted as a refused login'] }}"
+      when: (_cassandra_access_cql_result.refused | default(true) | bool) or (_cassandra_access_cql_result.attempts | int) < 2
+
+    - name: Check that a wrong password counts as a refused login
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: cassandra
+        _cassandra_access_cql_password: molecule-wrong-password
+        _cassandra_access_cql: "SELECT release_version FROM system.local;"
+        _cassandra_access_cql_check: true
+        _cassandra_access_cql_secret: false
+        _cassandra_access_cql_until: refused
+        _cassandra_access_cql_wait: 10
+
+    - name: Keep the case when the wrong password did not count as refused
+      ansible.builtin.set_fact:
+        cassandra_access_test_failures: "{{ cassandra_access_test_failures + ['a wrong password did not count as a refused login'] }}"
+      when: not (_cassandra_access_cql_result.refused | default(false) | bool) or (_cassandra_access_cql_result.attempts | int) != 1
+
     - name: Check that each wrong setting is rejected
       ansible.builtin.include_tasks: tasks/rejected.yml
       loop:
@@ -58,6 +100,48 @@
         - name: cassandra_access_keyspaces
           case: a name that is not a plain name
           vars: {cassandra_access_keyspaces: ["molecule-app"]}
+        - name: cassandra_access_cqlsh
+          case: a path with no cqlsh
+          vars: {cassandra_access_cqlsh: /opt/molecule-none/bin/cqlsh}
+        - name: cassandra_access_nodetool
+          case: a path with no nodetool
+          vars: {cassandra_access_nodetool: /opt/molecule-none/bin/nodetool}
+        - name: Cassandra version
+          case: older than the role supports
+          vars: {_cassandra_access_min_version: "99.0"}
+          error: needs Cassandra 99.0 or later
+        - name: cassandra_access_superuser_password
+          case: the new superuser exists with another password
+          setup: >-
+            CREATE ROLE IF NOT EXISTS molecule_admin WITH PASSWORD = 'molecule-other-password'
+            AND SUPERUSER = true AND LOGIN = true;
+          cleanup: DROP ROLE IF EXISTS molecule_admin;
+          vars: {}
+          error: molecule_admin exists, but its login with cassandra_access_superuser_password failed
+        - name: cassandra_access_users
+          case: a user that is a superuser role
+          setup: CREATE ROLE IF NOT EXISTS molecule_boss WITH SUPERUSER = true AND LOGIN = false;
+          cleanup: DROP ROLE IF EXISTS molecule_boss;
+          vars: {cassandra_access_users: [{name: molecule_boss, password: molecule-user-password}]}
+        # The cases below pass on a role that does not check them, and change Cassandra.
+        - name: cassandra_access_roles
+          case: a grant on the role cassandra
+          vars: {cassandra_access_roles: [{name: molecule_role, permissions: [{permission: AUTHORIZE, resource: ROLE cassandra}]}]}
+        - name: cassandra_access_roles
+          case: a grant on the new superuser
+          vars: {cassandra_access_roles: [{name: molecule_role, permissions: [{permission: ALTER, resource: ROLE molecule_admin}]}]}
+        - name: cassandra_access_roles
+          case: a grant on system_auth
+          vars: {cassandra_access_roles: [{name: molecule_role, permissions: [{permission: SELECT, resource: KEYSPACE system_auth}]}]}
+        - name: cassandra_access_roles
+          case: a grant on a table of system_auth
+          vars: {cassandra_access_roles: [{name: molecule_role, permissions: [{permission: SELECT, resource: TABLE system_auth.roles}]}]}
+        - name: cassandra_access_users
+          case: a user name that ends with a line break
+          vars: {cassandra_access_users: [{name: "molecule_user\n", password: molecule-user-password}]}
+        - name: cassandra_access_superuser_name
+          case: a name that ends with a line break
+          vars: {cassandra_access_superuser_name: "molecule_admin\n"}
       loop_control:
         loop_var: verify_case
         label: "{{ verify_case.name }}: {{ verify_case.case }}"
@@ -88,3 +172,8 @@
             that:
               - "'return code' in ansible_failed_result.msg"
               - "'<stdin>:' in _cassandra_access_cql_result.stderr"
+
+    - name: Every case passed
+      ansible.builtin.assert:
+        that: cassandra_access_test_failures | length == 0
+        fail_msg: "Failed cases: {{ cassandra_access_test_failures }}"

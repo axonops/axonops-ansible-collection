@@ -29,5 +29,38 @@
           - _cassandra_access_cql_result.rows[0].can_login is false
           - _cassandra_access_cql_result.rows[0].is_superuser is false
 
+    # C8: the folder that prepare.yml left must be gone. Checked before the marker, so that a
+    # failed run shows both results.
     - name: Check that no login file is left
-      ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml
+      block:
+        - name: Look for login files
+          ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml
+      rescue:
+        - name: Keep that a login file is left
+          ansible.builtin.set_fact:
+            cassandra_access_test_left: "{{ ansible_failed_result.msg }}"
+
+    - name: Look for the marker of a pending repair
+      ansible.builtin.stat:
+        path: /var/lib/cassandra-access/system_auth_repair_pending
+      register: cassandra_access_test_marker
+
+    - name: Show the repair lines of the Cassandra log
+      ansible.builtin.command:
+        argv: [grep, -i, -e, repair, /var/log/cassandra/system.log]
+      register: cassandra_access_test_repair_lines
+      changed_when: false
+      failed_when: false
+
+    - name: Print the repair lines
+      ansible.builtin.debug:
+        var: cassandra_access_test_repair_lines.stdout_lines
+
+    - name: The run repaired system_auth, removed the marker, and removed the folder of the killed run
+      ansible.builtin.assert:
+        that:
+          - not cassandra_access_test_marker.stat.exists
+          - cassandra_access_test_left is not defined
+        fail_msg: >-
+          Marker of a pending repair still there: {{ cassandra_access_test_marker.stat.exists }}.
+          Login files: {{ cassandra_access_test_left | default('none left') }}

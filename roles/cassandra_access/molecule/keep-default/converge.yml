@@ -6,5 +6,17 @@
     cassandra_access_superuser_password: molecule-admin-password
     cassandra_access_nodetool: /opt/cassandra/bin/nodetool
     cassandra_access_disable_default_superuser: false
+    cassandra_access_keyspaces: [molecule_app]
+    # molecule_team is a member of a role that comes later in the list, and select is a CQL
+    # keyword.
+    cassandra_access_roles:
+      - name: molecule_team
+        member_of: [molecule_base]
+      - name: molecule_base
+        permissions:
+          - {permission: SELECT, resource: keyspaces}
+      - name: select
+        permissions:
+          - {permission: SELECT, resource: TABLE molecule_app.t}
   roles:
     - role: cassandra_access

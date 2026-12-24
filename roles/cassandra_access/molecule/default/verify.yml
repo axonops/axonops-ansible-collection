@@ -6,8 +6,6 @@
     - vars/main.yml
   vars:
     verify_admin: {user: molecule_admin, password: molecule-admin-password}
-    verify_nodetool: >-
-      /opt/cassandra/bin/nodetool -u cassandra -pwf /opt/apache-cassandra-5.0.9/conf/jmxremote.password
     verify_login: "SELECT release_version FROM system.local;"
   tasks:
     # Acceptance criterion 1
