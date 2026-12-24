@@ -77,7 +77,18 @@
       delegate_to: "{{ pki_ca_host }}"
       become: "{{ pki_ca_become }}"
       register: _pki_client_extra_slurp
+      failed_when: false
       no_log: true
+
+    - name: Fail when an extra trusted CA file cannot be read
+      ansible.builtin.fail:
+        msg: >-
+          These files of pki_client_extra_trusted_cas cannot be read on {{ pki_ca_host }}:
+          {{ _pki_unread | join(', ') }}.
+      vars:
+        # failed_when: false sets failed to false. A file that was read has content.
+        _pki_unread: "{{ _pki_client_extra_slurp.results | default([]) | selectattr('content', 'undefined') | map(attribute='item') | list }}"
+      when: _pki_unread | length > 0
 
     - name: Check that the extra trusted CA files hold certificates only
       ansible.builtin.assert:
@@ -352,7 +363,20 @@
             _pki_client_types: "{{ ['PKCS12'] + (['JKS'] if pki_client_jks | bool else []) }}"
           delegate_to: "{{ pki_keytool_host }}"
           changed_when: true
+          failed_when: false
+          register: _pki_keytool_import
           no_log: true
+
+        # keytool does not print the password. The failure shows its rc and its messages.
+        - name: Fail when keytool could not import a CA certificate
+          ansible.builtin.fail:
+            msg: >-
+              {% for r in _pki_failed %}keytool ({{ _pki_keytool_found.stdout_lines | first }}) on {{ pki_keytool_host }}
+              stopped with rc {{ r.rc | default('none') }} for the alias {{ r.item.1 }} in the {{ r.item.0 }} truststore:
+              {{ r.stderr | default(r.msg | default('')) | trim }} {{ r.stdout | default('') | trim }}. {% endfor %}
+          vars:
+            _pki_failed: "{{ (_pki_keytool_import.results | selectattr('rc', 'defined') | rejectattr('rc', 'equalto', 0) | list) + (_pki_keytool_import.results | rejectattr('rc', 'defined') | list) }}"
+          when: _pki_failed | length > 0
 
         - name: Fetch the truststores to the control node
           ansible.builtin.fetch:
