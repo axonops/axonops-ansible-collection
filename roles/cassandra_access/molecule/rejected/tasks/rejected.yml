@@ -34,6 +34,15 @@
         _cassandra_access_cql_secret: false
       when: verify_case.setup is defined
 
+    # The auth caches still hold the roles of the case before, for example an old password.
+    - name: Clear the auth caches after the setup
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: caches
+      vars:
+        cassandra_access_nodetool: /opt/cassandra/bin/nodetool
+      when: verify_case.setup is defined
+
     - name: Include the role with the wrong setting
       ansible.builtin.include_role:
         name: cassandra_access
@@ -93,4 +102,12 @@
         _cassandra_access_cql_password: cassandra
         _cassandra_access_cql: "{{ verify_case.cleanup }}"
         _cassandra_access_cql_secret: false
+      when: verify_case.cleanup is defined
+
+    - name: Clear the auth caches after the cleanup
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: caches
+      vars:
+        cassandra_access_nodetool: /opt/cassandra/bin/nodetool
       when: verify_case.cleanup is defined
