@@ -8,6 +8,9 @@
   ansible.builtin.include_tasks: validate.yml
   vars:
     _pki_server_only: true
+    # The host of this entry point needs Java only. The checks of the node owner and the node
+    # names are skipped.
+    _pki_client_only: true
 
 - name: Check pki_client_name
   ansible.builtin.assert:
