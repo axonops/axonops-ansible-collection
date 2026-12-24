@@ -1,7 +1,9 @@
 ---
 # Checks acceptance criteria 1 to 12 of issue_client_certificate and tasks_from: client.
 # orders: the bundle from converge.yml. billing: the bundle from side_effect.yml, with a client
-# certificate and a JKS truststore.
+# certificate, and a JKS truststore until the last run of side_effect.yml.
+# Then the regression checks of side_effect.yml, check mode, the cases that must stop the role,
+# and the cases that must stop the playbook.
 - name: Verify the files for applications
   hosts: all
   gather_facts: true
@@ -16,6 +18,7 @@
     # The msg of a failure line. It is the last key of the result.
     pki_verify_msg_re: '(?m)^fatal: .*"msg": "(.*)"\}\s*$'
     pki_verify_list_re: '(?m)^([^,\n]+),.*, trustedCertEntry,\s*\nCertificate fingerprint \(SHA-256\): ([0-9A-F:]+)'
+    pki_verify_internode_fp: "{{ pki_verify_internode_info.fingerprints.sha256 | upper }}"
     pki_verify_fp: "{{ dict(['client-ca', 'root-ca'] | zip(pki_verify_ca_info.results | map(attribute='fingerprints.sha256') | map('upper'))) }}"
   tasks:
     - name: Read the client CA and the root CA  # noqa: run-once[task]
@@ -25,6 +28,13 @@
       delegate_to: localhost
       run_once: true
       register: pki_verify_ca_info
+
+    - name: Read the internode CA, the extra trusted CA of side_effect.yml  # noqa: run-once[task]
+      community.crypto.x509_certificate_info:
+        path: "{{ pki_dir }}/internode/ca.crt"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_internode_info
 
     # Criterion 1
     - name: List the files of orders  # noqa: run-once[task]
@@ -80,7 +90,9 @@
       loop:
         - {src: "{{ pki_verify_orders }}/truststore.p12", dest: orders.p12}
         - {src: "{{ pki_verify_billing }}/truststore.p12", dest: billing.p12}
-        - {src: "{{ pki_verify_billing }}/truststore.jks", dest: billing.jks}
+        # side_effect.yml turns JKS off at the end. The copy from the forced run is kept.
+        - {src: "{{ pki_verify_state }}/billing-forced.jks", dest: billing.jks}
+        - {src: "{{ pki_verify_state }}/orders-extra.p12", dest: orders-extra.p12}
         - {src: "{{ pki_verify_orders }}/ca.pem", dest: ca.pem}
         - {src: "{{ pki_dir }}/client/ca.crt", dest: client-ca.pem}
         - {src: "{{ pki_verify_billing }}/client.crt", dest: client.crt}
@@ -95,18 +107,25 @@
       register: pki_verify_keytool
       changed_when: false
 
+    # A file, as in the role: an environment variable would be on the command line of the task.
+    - name: Write the truststore password to a file on the node
+      ansible.builtin.copy:
+        content: "{{ pki_client_truststore_password }}"
+        dest: "{{ pki_verify_work }}/storepass"
+        mode: "0600"
+      no_log: true
+      diff: false
+
     - name: List each truststore with keytool
       ansible.builtin.command:
-        argv: ["{{ pki_verify_keytool.stdout | trim }}", -list, -storetype, "{{ item.type }}", -keystore, "{{ pki_verify_work }}/{{ item.file }}", "-storepass:env", PKI_STOREPASS]
-      environment:
-        PKI_STOREPASS: "{{ pki_client_truststore_password }}"
+        argv: ["{{ pki_verify_keytool.stdout | trim }}", -list, -storetype, "{{ item.type }}", -keystore, "{{ pki_verify_work }}/{{ item.file }}", "-storepass:file", "{{ pki_verify_work }}/storepass"]
       loop:
         - {file: orders.p12, type: PKCS12}
         - {file: billing.p12, type: PKCS12}
         - {file: billing.jks, type: JKS}
+        - {file: orders-extra.p12, type: PKCS12}
       register: pki_verify_lists
       changed_when: false
-      no_log: true
 
     - name: Criterion 3 and 10, each truststore lists client-ca and root-ca with the fingerprints of the CAs
       ansible.builtin.assert:
@@ -115,9 +134,16 @@
           - item.stdout is search('contains 2 entries')
           - dict(item.stdout | regex_findall(pki_verify_list_re)) == pki_verify_fp
         fail_msg: "{{ item.item.file }}: {{ item.stdout | default('') }} {{ item.stderr | default('') }}"
-      loop: "{{ pki_verify_lists.results }}"
+      loop: "{{ pki_verify_lists.results[0:3] }}"
       loop_control:
         label: "{{ item.item.file }}"
+
+    - name: The truststore with the extra CA lists extra-1 with the fingerprint of the internode CA
+      ansible.builtin.assert:
+        that:
+          - pki_verify_lists.results[3].stdout is search('contains 3 entries')
+          - dict(pki_verify_lists.results[3].stdout | regex_findall(pki_verify_list_re)) == pki_verify_fp | combine({'extra-1': pki_verify_internode_fp})
+        fail_msg: "{{ pki_verify_lists.results[3].stdout }}"
 
     - name: List a truststore with a wrong password
       ansible.builtin.command:
@@ -216,7 +242,6 @@
       vars:
         pki_client_name: billing
         pki_client_certificate: true
-        pki_client_jks: true
 
     - name: Criterion 7, nothing changed for billing
       ansible.builtin.assert:
@@ -263,8 +288,8 @@
           - pki_verify_m['client.key'].mode == '0600'
           - pki_verify_m['client.crt'].mode == '0644'
           - pki_verify_m['client-chain.pem'].mode == '0644'
-          - pki_verify_m['truststore.jks'].mode == '0644'
-          - pki_verify_m.keys() | sort == ['ca.pem', 'client-chain.pem', 'client.crt', 'client.key', 'truststore.jks', 'truststore.p12', 'truststore.sources']
+          - (lookup('file', pki_verify_state ~ '/billing-forced.json') | from_json).modes['truststore.jks'] == '0644'
+          - pki_verify_m.keys() | sort == ['ca.pem', 'client-chain.pem', 'client.crt', 'client.key', 'truststore.p12', 'truststore.sources']
           - (lookup('file', pki_verify_billing ~ '/client.key') | split('\n') | first) == '-----BEGIN ' ~ pki_verify_pk ~ '-----'
           - "'TLS Web Client Authentication' in pki_verify_crt_text.stdout"
           - "'TLS Web Server Authentication' not in pki_verify_crt_text.stdout"
@@ -300,6 +325,140 @@
         pki_verify_first: "{{ lookup('file', pki_verify_state ~ '/billing-first.json') | from_json }}"
         pki_verify_forced: "{{ lookup('file', pki_verify_state ~ '/billing-forced.json') | from_json }}"
 
+    # Regression checks of side_effect.yml
+    - name: An extra trusted CA adds a third certificate, and removing it goes back to two
+      ansible.builtin.assert:
+        that:
+          - pki_verify_s.base.ca_count == 2
+          - pki_verify_s.extra.ca_count == 3
+          - pki_verify_s.extra.sources | length == 3
+          - pki_verify_s.extra.sources[2] == pki_verify_internode_fp
+          - pki_verify_s.extra.sums['truststore.p12'] != pki_verify_s.base.sums['truststore.p12']
+          - pki_verify_s.extra.renewed == [pki_verify_orders]
+          - pki_verify_s.back.ca_count == 2
+          - pki_verify_s.back.sources == [pki_verify_fp['client-ca'], pki_verify_fp['root-ca']]
+          - pki_verify_s.back.renewed == [pki_verify_orders]
+        fail_msg: "{{ pki_verify_s }}"
+      vars:
+        pki_verify_s:
+          base: "{{ lookup('file', pki_verify_state ~ '/orders-base.json') | from_json }}"
+          extra: "{{ lookup('file', pki_verify_state ~ '/orders-extra.json') | from_json }}"
+          back: "{{ lookup('file', pki_verify_state ~ '/orders-back.json') | from_json }}"
+
+    - name: A deleted truststore.p12 is made again, and truststore.jks goes when JKS is turned off
+      ansible.builtin.assert:
+        that:
+          - pki_verify_remade.sums['truststore.p12'] is not none
+          - pki_verify_remade.renewed == [pki_verify_orders]
+          - pki_verify_nojks.sums['truststore.jks'] is none
+          - pki_verify_nojks.renewed == [pki_verify_billing]
+          - pki_verify_nojks.sums['truststore.p12'] == (lookup('file', pki_verify_state ~ '/billing-forced.json') | from_json).sums['truststore.p12']
+        fail_msg: "remade: {{ pki_verify_remade }} nojks: {{ pki_verify_nojks }}"
+      vars:
+        pki_verify_remade: "{{ lookup('file', pki_verify_state ~ '/orders-remade.json') | from_json }}"
+        pki_verify_nojks: "{{ lookup('file', pki_verify_state ~ '/billing-nojks.json') | from_json }}"
+
+    # Cases that run tasks_from client in this play. Each failing case must stop the role with a
+    # message that names the setting.
+    - name: Read the checksums of pki_dir before the check mode run  # noqa: run-once[task]
+      ansible.builtin.find:
+        paths: "{{ pki_dir }}"
+        recurse: true
+        file_type: any
+        get_checksum: true
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_check_before
+
+    - name: Run a new application with a client certificate in check mode
+      check_mode: true
+      block:
+        - name: Run tasks_from client for audit in check mode
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+            tasks_from: client
+          vars:
+            pki_client_name: audit
+            pki_client_certificate: true
+
+    - name: Read the checksums of pki_dir after the check mode run  # noqa: run-once[task]
+      ansible.builtin.find:
+        paths: "{{ pki_dir }}"
+        recurse: true
+        file_type: any
+        get_checksum: true
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_check_after
+
+    - name: Check mode names the new application and changes nothing
+      ansible.builtin.assert:
+        that:
+          - pki_renewed_clients == [pki_dir ~ '/clients/audit']
+          - pki_verify_check_after.files | map(attribute='path') | sort == pki_verify_check_before.files | map(attribute='path') | sort
+          - pki_verify_check_after.files | selectattr('checksum', 'defined') | items2dict(key_name='path', value_name='checksum') == pki_verify_check_before.files | selectattr('checksum', 'defined') | items2dict(key_name='path', value_name='checksum')
+
+    - name: Run an application with a numeric truststore password
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+        tasks_from: client
+      vars:
+        pki_client_name: numeric
+        pki_client_truststore_password: 123456
+
+    - name: Write the numeric password to a file on the node
+      ansible.builtin.copy:
+        content: "123456"
+        dest: "{{ pki_verify_work }}/numeric-pass"
+        mode: "0600"
+
+    - name: Copy the truststore of numeric to the node
+      ansible.builtin.copy:
+        src: "{{ pki_dir }}/clients/numeric/truststore.p12"
+        dest: "{{ pki_verify_work }}/numeric.p12"
+        mode: "0600"
+
+    - name: List the truststore of numeric with the numeric password
+      ansible.builtin.command:
+        argv: ["{{ pki_verify_keytool.stdout | trim }}", -list, -storetype, PKCS12, -keystore, "{{ pki_verify_work }}/numeric.p12", "-storepass:file", "{{ pki_verify_work }}/numeric-pass"]
+      register: pki_verify_numeric
+      changed_when: false
+
+    - name: A numeric password works
+      ansible.builtin.assert:
+        that:
+          - pki_renewed_clients == [pki_dir ~ '/clients/numeric']
+          - pki_verify_numeric.stdout is search('contains 2 entries')
+
+    - name: Run each case that must stop the role
+      ansible.builtin.include_tasks: tasks/rejected_case.yml
+      loop:
+        - app: numeric5
+          vars: {pki_client_truststore_password: 12345}
+          want: ['pki_client_truststore_password is empty or shorter than 6 characters']
+          created: false
+        - app: badtool
+          vars: {pki_keytool_path: /nonexistent/keytool}
+          want: ['pki_keytool_path', '/nonexistent/keytool']
+          not_want: ['java']
+          created: false
+        - app: falsetool
+          vars: {pki_keytool_path: /bin/false}
+          want: ['keytool', 'rc 1']
+          created: true
+        - app: missingextra
+          vars: {pki_client_extra_trusted_cas: [/nonexistent/extra-ca.crt]}
+          want: ['/nonexistent/extra-ca.crt']
+          not_want: ['BEGIN']
+          created: false
+        - app: nogroup
+          vars: {pki_cassandra_group: molecule-missing-group}
+          want: ['pki_keytool_host', 'pki_cassandra_group']
+          created: false
+      loop_control:
+        loop_var: pki_verify_case
+        label: "{{ pki_verify_case.app }}"
+
     # Criterion 12. Each case runs the playbook in a new ansible-playbook, with an inventory
     # that sets neither pki_dir nor a password.
     - name: Read the checksums of pki_dir before the rejected cases  # noqa: run-once[task]
@@ -332,6 +491,10 @@
           args: [-e, pki_client_name=orders]
         - name: pki_client_truststore_password
           args: [-e, pki_client_name=other, -e, "pki_dir={{ pki_dir }}"]
+        - name: cassandra_hosts
+          args: [-e, cassandra_hosts=molecule-missing-group, -e, pki_client_name=other, -e, "pki_dir={{ pki_dir }}"]
+        - name: pki_keytool_host
+          args: [-e, pki_keytool_host=molecule-missing-host, -e, pki_client_name=other, -e, "pki_dir={{ pki_dir }}"]
       loop_control:
         label: "{{ item.name }}"
       environment:
@@ -382,6 +545,56 @@
           - pki_verify_dir_after.files | map(attribute='path') | select('search', '/clients/(other|x)$') | list == []
           - pki_verify_dir_after.files | map(attribute='path') | select('match', pki_dir ~ '/x$') | list == []
 
+    # A keytool host needs Java only. The host keytool-only is this node under a second name, in a
+    # group of its own, and its pki_server_owner and pki_server_group do not exist.
+    - name: Write the inventory with a keytool host that has no cassandra user  # noqa: run-once[task]
+      ansible.builtin.copy:
+        dest: "{{ pki_verify_state }}/keytool-inventory.yml"
+        mode: "0600"
+        content: "{{ pki_verify_inv | to_nice_yaml }}"
+      vars:
+        pki_verify_conn: "{{ {'ansible_connection': ansible_connection, 'ansible_host': inventory_hostname} | combine({'ansible_docker_extra_args': ansible_docker_extra_args} if ansible_docker_extra_args is defined else {}) }}"
+        pki_verify_inv:
+          all:
+            vars:
+              pki_client_truststore_password: "{{ pki_client_truststore_password }}"
+          cassandra:
+            hosts: "{{ {inventory_hostname: pki_verify_conn} }}"
+          tools:
+            hosts:
+              keytool-only: "{{ pki_verify_conn | combine({'pki_server_owner': 'molecule-missing-user', 'pki_server_group': 'molecule-missing-group'}) }}"
+      delegate_to: localhost
+      run_once: true
+      no_log: true
+      diff: false
+
+    - name: Run the playbook with the keytool host keytool-only  # noqa: run-once[task]
+      ansible.builtin.command:
+        argv: [ansible-playbook, -i, "{{ pki_verify_state }}/keytool-inventory.yml", axonops.axonops.issue_client_certificate, -e, pki_keytool_host=keytool-only, -e, pki_client_name=keytoolonly, -e, "pki_dir={{ pki_dir }}"]
+      environment:
+        ANSIBLE_FORCE_COLOR: "0"
+        ANSIBLE_NOCOLOR: "1"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_keytool_only
+      changed_when: false
+      failed_when: false
+
+    - name: List the files of keytoolonly  # noqa: run-once[task]
+      ansible.builtin.find:
+        paths: "{{ pki_dir }}/clients/keytoolonly"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_keytool_only_files
+
+    - name: A keytool host without a cassandra user makes the truststores
+      ansible.builtin.assert:
+        that:
+          - pki_verify_keytool_only.rc == 0
+          - pki_verify_keytool_only.stdout is search('keytool-only +: ok=')
+          - pki_verify_keytool_only_files.files | map(attribute='path') | map('basename') | sort == ['ca.pem', 'truststore.p12', 'truststore.sources']
+        fail_msg: "{{ pki_verify_keytool_only.stdout }} {{ pki_verify_keytool_only.stderr }}"
+
     # Criterion 11 and requirement 11, after all runs
     - name: List the node files
       ansible.builtin.find:
@@ -403,9 +616,20 @@
         file_type: directory
       register: pki_verify_tmp_left
 
+    # ansible.builtin.tempfile on the controller uses TMPDIR, or /tmp.
+    - name: Look for the staging folders of the playbook on the controller  # noqa: run-once[task]
+      ansible.builtin.find:
+        paths: "{{ [lookup('env', 'TMPDIR') | default('', true), '/tmp'] | select | unique | list }}"
+        patterns: "ansible.*pki_client*"
+        file_type: directory
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_staging_left
+
     - name: Criterion 11, no node file changed and no temporary folder is left
       ansible.builtin.assert:
         that:
           - pki_verify_tls_after.results | map(attribute='stat') | items2dict(key_name='path', value_name='checksum') == lookup('file', pki_verify_state ~ '/' ~ inventory_hostname ~ '-tls-before.json') | from_json
           - pki_verify_tls_after.results | length > 10
           - pki_verify_tmp_left.files == []
+          - pki_verify_staging_left.files == []

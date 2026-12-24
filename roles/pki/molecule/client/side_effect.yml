@@ -1,6 +1,10 @@
 ---
-# Runs the playbook for the application billing with a client certificate and a JKS truststore,
-# then again with pki_force_renew. After each run a play writes what it saw to the CA host.
+# Runs the playbook several times. After each run a play writes what it saw to the CA host,
+# and verify.yml checks the files.
+# 1. billing with a client certificate and a JKS truststore, then again with pki_force_renew.
+# 2. orders with an extra trusted CA, then without it again.
+# 3. orders after truststore.p12 was deleted.
+# 4. billing with pki_client_jks set back to false.
 - name: Create the files for the application billing
   ansible.builtin.import_playbook: axonops.axonops.issue_client_certificate
   vars:
@@ -15,6 +19,7 @@
     - name: Write the state after the first run
       ansible.builtin.include_tasks: tasks/record.yml
       vars:
+        pki_verify_app: billing
         pki_verify_step: first
 
 - name: Renew the client certificate of billing
@@ -25,11 +30,88 @@
     pki_client_jks: true
     pki_force_renew: true
 
-- name: Keep what the forced run did
+- name: Keep what the forced run did, and the state of orders before the extra CA
   hosts: all
   gather_facts: false
   tasks:
     - name: Write the state after the forced run
       ansible.builtin.include_tasks: tasks/record.yml
       vars:
+        pki_verify_app: billing
         pki_verify_step: forced
+
+    - name: Write the state of orders
+      ansible.builtin.include_tasks: tasks/record.yml
+      vars:
+        pki_verify_app: orders
+        pki_verify_step: base
+
+- name: Add the internode CA to orders as an extra trusted CA
+  ansible.builtin.import_playbook: axonops.axonops.issue_client_certificate
+  vars:
+    pki_client_name: orders
+    pki_client_extra_trusted_cas: ["{{ pki_dir }}/internode/ca.crt"]
+
+- name: Keep what the run with the extra CA did
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Write the state with the extra CA
+      ansible.builtin.include_tasks: tasks/record.yml
+      vars:
+        pki_verify_app: orders
+        pki_verify_step: extra
+
+- name: Remove the extra CA from orders again
+  ansible.builtin.import_playbook: axonops.axonops.issue_client_certificate
+  vars:
+    pki_client_name: orders
+
+- name: Keep what the run without the extra CA did, then delete the PKCS12 truststore of orders
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Write the state without the extra CA
+      ansible.builtin.include_tasks: tasks/record.yml
+      vars:
+        pki_verify_app: orders
+        pki_verify_step: back
+
+    - name: Delete truststore.p12 of orders  # noqa: run-once[task]
+      ansible.builtin.file:
+        path: "{{ pki_dir }}/clients/orders/truststore.p12"
+        state: absent
+      delegate_to: localhost
+      run_once: true
+
+- name: Run orders after the truststore was deleted
+  ansible.builtin.import_playbook: axonops.axonops.issue_client_certificate
+  vars:
+    pki_client_name: orders
+
+- name: Keep what the run after the deletion did
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Write the state after the deletion
+      ansible.builtin.include_tasks: tasks/record.yml
+      vars:
+        pki_verify_app: orders
+        pki_verify_step: remade
+
+- name: Turn the JKS truststore of billing off
+  ansible.builtin.import_playbook: axonops.axonops.issue_client_certificate
+  vars:
+    pki_client_name: billing
+    pki_client_certificate: true
+    pki_client_jks: false
+
+- name: Keep what the run without JKS did
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Write the state without JKS
+      ansible.builtin.include_tasks: tasks/record.yml
+      vars:
+        pki_verify_app: billing
+        pki_verify_step: nojks

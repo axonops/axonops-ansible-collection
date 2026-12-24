@@ -1,27 +1,43 @@
 ---
-# Writes the state of the billing bundle to {{ pki_verify_state }}/billing-<pki_verify_step>.json on the CA host.
-- name: Read the client certificate of billing
-  community.crypto.x509_certificate_info:
-    path: "{{ pki_dir }}/clients/billing/client.crt"
-  delegate_to: localhost
-  register: pki_verify_record_crt
-
-- name: Read the SHA-256 of the files of billing
+# Writes the state of the bundle of pki_verify_app to {{ pki_verify_state }}/<app>-<step>.json on the CA host,
+# and keeps a copy of its truststores there as <app>-<step>.p12 and <app>-<step>.jks.
+- name: Read the files of the application
   ansible.builtin.stat:
-    path: "{{ pki_dir }}/clients/billing/{{ item }}"
+    path: "{{ pki_dir }}/clients/{{ pki_verify_app }}/{{ item }}"
     checksum_algorithm: sha256
   loop: [ca.pem, truststore.p12, truststore.jks, truststore.sources, client.key, client.crt]
   delegate_to: localhost
-  register: pki_verify_record_sums
+  register: pki_verify_record_files
+
+- name: Read the client certificate
+  community.crypto.x509_certificate_info:
+    path: "{{ pki_dir }}/clients/{{ pki_verify_app }}/client.crt"
+  delegate_to: localhost
+  register: pki_verify_record_crt
+  when: pki_verify_record_files.results[5].stat.exists
+
+- name: Keep a copy of the truststores
+  ansible.builtin.copy:
+    src: "{{ item.stat.path }}"
+    dest: "{{ pki_verify_state }}/{{ pki_verify_app }}-{{ pki_verify_step }}.{{ item.item | regex_replace('^truststore[.]', '') }}"
+    mode: "0600"
+  loop: "{{ pki_verify_record_files.results[1:3] | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  delegate_to: localhost
 
 - name: Write the state file
   ansible.builtin.copy:
-    dest: "{{ pki_verify_state }}/billing-{{ pki_verify_step }}.json"
+    dest: "{{ pki_verify_state }}/{{ pki_verify_app }}-{{ pki_verify_step }}.json"
     mode: "0600"
     content: >-
-      {{ {'renewed': pki_renewed_clients | default('not set'),
-          'serial': pki_verify_record_crt.serial_number,
-          'public_key': pki_verify_record_crt.public_key,
-          'sums': dict(pki_verify_record_sums.results | map(attribute='item') | zip(pki_verify_record_sums.results | map(attribute='stat.checksum')))}
-          | to_json }}
+      {% set ns = namespace(sums={}, modes={}) %}{% for r in pki_verify_record_files.results %}{% set ns.sums = ns.sums
+      | combine({r.item: r.stat.checksum | default(none)}) %}{% set ns.modes = ns.modes | combine({r.item: r.stat.mode
+      | default(none)}) %}{% endfor %}{{ {'renewed': pki_renewed_clients | default('not set'),
+      'serial': pki_verify_record_crt.serial_number | default(none),
+      'public_key': pki_verify_record_crt.public_key | default(none),
+      'sums': ns.sums, 'modes': ns.modes,
+      'ca_count': lookup('file', pki_dir ~ '/clients/' ~ pki_verify_app ~ '/ca.pem') | regex_findall('-----BEGIN CERTIFICATE-----') | length,
+      'sources': lookup('file', pki_dir ~ '/clients/' ~ pki_verify_app ~ '/truststore.sources') | split('\n') | select | list}
+      | to_json }}
   delegate_to: localhost
