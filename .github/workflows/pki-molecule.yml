@@ -8,11 +8,13 @@ on:
     paths:
       - 'roles/pki/**'
       - 'playbooks/issue_client_certificate.yml'
+      - 'roles/java/**'
       - '.github/workflows/pki-molecule.yml'
   pull_request:
     paths:
       - 'roles/pki/**'
       - 'playbooks/issue_client_certificate.yml'
+      - 'roles/java/**'
       - '.github/workflows/pki-molecule.yml'
 
 defaults:
