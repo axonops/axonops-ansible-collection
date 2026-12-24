@@ -63,6 +63,8 @@ jobs:
 
       # Each run is kept in a log, and the logs are searched for the test passphrases and key headers.
       # COLUMNS keeps molecule from wrapping a line in the middle of a match.
+      # The client converge on debian12 runs with -vvv. Ansible then prints each command it runs on
+      # a host (the EXEC lines, with sudo), so the search below also covers the remote command lines.
       - name: Run Molecule converge
         if: matrix.scenario == 'default' || matrix.scenario == 'client'
         shell: bash
@@ -70,6 +72,7 @@ jobs:
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
+          ANSIBLE_VERBOSITY: ${{ (matrix.scenario == 'client' && matrix.distro == 'debian12') && '3' || '0' }}
           COLUMNS: '10000'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           MOLECULE_INSTANCE_NAME: pki-${{ matrix.scenario }}-${{ matrix.distro }}
@@ -79,6 +82,14 @@ jobs:
         if: matrix.scenario == 'client'
         shell: bash
         run: test -s converge.log && ! grep -F -e molecule-truststore-password -e molecule-client-passphrase -e molecule-root-passphrase -e molecule-internode-passphrase -e 'PRIVATE KEY' converge.log
+        env:
+          COLUMNS: '10000'
+
+      # Without EXEC lines the search above would not cover the remote command lines.
+      - name: Check that the -vvv converge printed the remote command lines
+        if: matrix.scenario == 'client' && matrix.distro == 'debian12'
+        shell: bash
+        run: test -s converge.log && grep -c -F 'EXEC ' converge.log
         env:
           COLUMNS: '10000'
 
