@@ -62,7 +62,7 @@ No password goes on a command line, into a task name or into a message. The task
 
 The role counts a login as refused only when `cqlsh` reports `AuthenticationFailed` with "Provided username ... and/or password are incorrect" or "... is not permitted to log in". These are the messages of Cassandra 4.1 and 5.0 for a wrong password and for a role without the login right. Any other failure, for example a connection error or "Unable to perform authentication", is not a refusal. The role tries such a login again, then stops with the output of `cqlsh`.
 
-`nodetool` runs on each host of the group, one host at a time, also with `--limit`. With `cassandra_jmx_password`, the JMX login goes into a temporary file that only root can read, passed with `-u` and `-pwf`, and removed in an `always` section. The role reads `cassandra_access_nodetool`, `cassandra_jmx_user` and `cassandra_jmx_password` for each host. For `cassandra_jmx_user` and `cassandra_jmx_password`, the host vars of the node come first: a value set for that host or its group in the inventory wins over the same variable set in the play. This is not the usual precedence of Ansible. It lets each node have its own JMX login, which the cassandra role reads from the inventory as well.
+`nodetool` runs on each host of the group, one host at a time, also with `--limit`. With `cassandra_jmx_password`, the JMX login goes into a temporary file that only root can read, passed with `-u` and `-pwf`, and removed in an `always` section. The role reads `cassandra_access_nodetool`, `cassandra_jmx_user` and `cassandra_jmx_password` for each host. For `cassandra_jmx_user` and `cassandra_jmx_password`, the host vars of the node come first: a value set for that host or its group in the inventory wins over the same variable set in the play. This is not the usual precedence of Ansible. The play value is used only for a host that has no value of its own. Without either, the user is `cassandra` and there is no JMX password. It lets each node have its own JMX login, which the cassandra role reads from the inventory as well.
 
 A run that is killed (Ctrl-C, a lost connection) skips the `always` sections. Its login folder then stays. The next run removes root-owned folders whose names start with `cassandra-access-` from `/tmp` and `/var/tmp` on each host of the group, before any other step. Two runs at the same time against the same cluster are not supported. The cleanup does not tell a killed run from a run in progress, so a second run, for example from another control node, removes the login folders of the first one, and the first one fails.
 
@@ -71,7 +71,7 @@ Before any change, and before any login, the role:
 1. checks that `cassandra_access_cqlsh` exists;
 2. waits up to 120 seconds for the CQL port;
 3. runs `nodetool version` on each host, and stops when a host reports a Cassandra older than 4.1;
-4. runs a repair of `system_auth` that an earlier run left pending. See [Repair](#repair).
+4. runs a repair of `system_auth` that an earlier run left pending, when `cassandra_access_repair` is true. With `false`, it prints a warning instead. See [Repair](#repair).
 
 A wrong path, a wrong JMX login or an old node fails here, before `system_auth` changes.
 
@@ -320,7 +320,8 @@ validate = true
 
 | Message | Cause |
 |---------|-------|
-| `Neither <superuser> nor cassandra can log in.` | Cassandra refused both logins. The password of the new superuser in the inventory is wrong, and `cassandra` is disabled or has another password. Right after a change of the replication of `system_auth` on several nodes, a node without a copy of the login also refuses it: when `cassandra_access_repair_marker` exists on the first host, the run already repaired `system_auth`, so run it again. |
+| `Neither <superuser> nor cassandra can log in.` | Cassandra refused both logins. The password of the new superuser in the inventory is wrong, and `cassandra` is disabled or has another password. See the next row when `system_auth` replication changed. |
+| `Neither <superuser> nor cassandra can log in.` right after a change of the replication of `system_auth` on several nodes | A node without a copy of the login also refuses it. Each run repairs a pending `system_auth` repair before the logins, so run the role again. With `cassandra_access_repair: false`, repair `system_auth` on each node by hand first. |
 | `Cassandra refused the login of <superuser>. The login as cassandra failed ...` | The new superuser was refused, and the login as `cassandra` failed for another reason. The message ends with the output of `cqlsh`. |
 | `The login of <superuser> failed ... Cassandra refused the login as cassandra.` | The login of the new superuser failed for another reason than a refusal, and `cassandra` was refused. The message ends with the output of `cqlsh`. |
 | `<superuser> logs in, but is not a superuser by itself` | The new superuser exists and logs in, but its own row in `system_auth.roles` does not have `is_superuser` true. Its superuser right comes from a granted role, such as `cassandra`, or it has none. Disabling `cassandra` would leave no superuser login, so the role stops before any change. |
@@ -331,7 +332,7 @@ validate = true
 | `nodetool <command> failed on <host>` | Wrong `cassandra_access_nodetool`, or a wrong JMX login in `cassandra_jmx_user` and `cassandra_jmx_password`. |
 | `cassandra_access needs Cassandra 4.1 or later ... nodetool version on <host> reports <version>` | That node runs an older Cassandra. See [Compatibility](#compatibility). |
 
-In the source of Cassandra 4.1.9 and 5.0.6 (`CassandraRoleManager`), Cassandra reads the role `cassandra` at `QUORUM`, and every other role at `auth_read_consistency_level` in `cassandra.yaml`, which defaults to `LOCAL_QUORUM` (CASSANDRA-12988, 4.1). Writes use `QUORUM` for `cassandra` and `auth_write_consistency_level`, default `EACH_QUORUM`, for the others. With too many nodes of a datacenter down, a login can fail for that reason alone. The [Apache Cassandra documentation](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/security.html#password-authentication) still names `LOCAL_ONE` for the other roles. The source of 4.1 and 5.0 does not.
+In the source of Cassandra 4.1.9 and 5.0.6 (`CassandraRoleManager`), Cassandra reads the role `cassandra` at `QUORUM`, and every other role at `auth_read_consistency_level` in `cassandra.yaml`, which defaults to `LOCAL_QUORUM` (CASSANDRA-12988, 4.1). From 4.1, writes use `QUORUM` for `cassandra` and `auth_write_consistency_level`, default `EACH_QUORUM`, for the others. With too many nodes of a datacenter down, a login can fail for that reason alone. The [Apache Cassandra documentation](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/security.html#password-authentication) still names `LOCAL_ONE` for the other roles. That was the read level before 4.1.
 
 When no superuser can log in, the role cannot help. The Apache Cassandra documentation describes the authenticator and authorizer settings in [Security](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/security.html), but it gives no procedure to regain a lost superuser login. This role does not describe one either.
 
