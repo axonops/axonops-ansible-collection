@@ -369,7 +369,8 @@
     - name: Criterion 12, no file in pki_dir changed
       ansible.builtin.assert:
         that:
-          - pki_verify_dir_after.files | items2dict(key_name='path', value_name='checksum') == pki_verify_dir_before.files | items2dict(key_name='path', value_name='checksum')
+          - pki_verify_dir_after.files | map(attribute='path') | sort == pki_verify_dir_before.files | map(attribute='path') | sort
+          - pki_verify_dir_after.files | selectattr('checksum', 'defined') | items2dict(key_name='path', value_name='checksum') == pki_verify_dir_before.files | selectattr('checksum', 'defined') | items2dict(key_name='path', value_name='checksum')
           - pki_verify_dir_after.files | map(attribute='path') | select('search', '/clients/(other|x)$') | list == []
           - pki_verify_dir_after.files | map(attribute='path') | select('match', pki_dir ~ '/x$') | list == []
 
