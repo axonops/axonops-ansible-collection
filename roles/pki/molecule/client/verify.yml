@@ -47,7 +47,7 @@
           - pki_verify_orders_files.files | map(attribute='mode') | unique == ['0644']
           - pki_verify_orders_dir.stat.isdir
           - pki_verify_orders_dir.stat.mode == '0700'
-        fail_msg: "{{ pki_verify_orders_files.files | map(attribute='path') | list }}"
+        fail_msg: "Files of orders: {{ pki_verify_orders_files.files | map(attribute='path') | list }}"
 
     # Criterion 2
     - name: Criterion 2, ca.pem holds the client CA, then the root
@@ -128,7 +128,7 @@
         cmd: >-
           nohup openssl s_server -tls1_3 -groups secp384r1 -accept 9443
           -cert /etc/cassandra/tls/client.pem -key /etc/cassandra/tls/client.pem -www
-          > {{ pki_verify_work }}/s_server.log 2>&1 &
+          < /dev/null > {{ pki_verify_work }}/s_server.log 2>&1 &
           echo $!
       register: pki_verify_server
       changed_when: true
