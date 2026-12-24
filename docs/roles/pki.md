@@ -12,6 +12,7 @@ The role:
 - checks each signing request on the CA host before it signs
 - writes PEM files that the [cassandra](cassandra.md) role reads in file mode
 - never replaces a CA whose `ca.crt` exists, and never makes a new key for it
+- creates the CA files and truststores for an application with `tasks_from: client` and the playbook `axonops.axonops.issue_client_certificate`, see [Files for an application](#files-for-an-application)
 
 The role uses only `ansible.builtin` and `community.crypto` modules. It does not install, configure or restart Cassandra.
 
@@ -23,6 +24,7 @@ The role uses only `ansible.builtin` and `community.crypto` modules. It does not
 - The `cassandra` user and group on each node, before the role runs. See [The cassandra user](#the-cassandra-user).
 - Root on the nodes (`become: true`).
 - Write access to `pki_dir` on the CA host for the user that runs the CA tasks. With `pki_ca_become: false` this is the Ansible user.
+- For `tasks_from: client` only: Java with `keytool` on `pki_keytool_host`, the first Cassandra node by default. The tests use Zulu 17 from the [java](java.md) role.
 - Supported platforms of the nodes: Rocky Linux / RHEL 9 and 10, Ubuntu 22.04 / 24.04 / 26.04, Debian 12 / 13
 
 The role installs `python3-cryptography` on each node. Set `pki_install_dependencies: false` to skip this. On a node that holds files from an earlier run, the role installs it before its checks, because it reads those files with it.
@@ -220,6 +222,119 @@ This section is not verified against a running Cassandra here. The Molecule test
 - Cassandra must be able to read the files. Cassandra runs as `cassandra`, which is the default `pki_server_owner`.
 - The internode certificate has `clientAuth` as well as `serverAuth`. A node is a TLS client when it connects to another node. With client authentication between nodes, the other node checks this certificate.
 
+## Files for an application
+
+An application that connects to the client port of Cassandra needs the CA files to check the certificate of the node. The playbook `axonops.axonops.issue_client_certificate` creates them for one application:
+
+```sh
+ansible-playbook -i inventory axonops.axonops.issue_client_certificate -e pki_client_name=orders
+```
+
+The playbook needs these variables in the inventory or with `-e`:
+
+- `pki_client_name`: the name of the application.
+- `pki_dir`: the same `pki_dir` as for the nodes. The playbook stops when it is not set, because the default of the role would point into the installed collection.
+- `pki_client_truststore_password`: the password of the truststores, at least 6 characters. Keep it in Ansible Vault.
+- `pki_client_ca_passphrase`, only with `pki_client_certificate: true`, when the client certificate is created or renewed.
+
+The CAs must exist. Run the whole role on the nodes first.
+
+The playbook runs the role with `tasks_from: client`. A play can do the same:
+
+```yaml
+- name: Files for the application orders
+  hosts: cassandra[0]
+  become: true
+  tasks:
+    - name: Create the files
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+        tasks_from: client
+      vars:
+        pki_dir: /srv/pki/cassandra
+        pki_client_name: orders
+        pki_client_truststore_password: "{{ vault_orders_truststore_password }}"
+```
+
+The play runs on a Cassandra node, because the checks of the role look for the `cassandra` user on the hosts of the play.
+
+### The files
+
+The files live under `pki_dir/clients/<pki_client_name>/` on the CA host. The folder is mode `0700`.
+
+| File | Content | Mode |
+|------|---------|------|
+| `ca.pem` | The client CA, the root CA, then the certificates in `pki_client_extra_trusted_cas` | `0644` |
+| `truststore.p12` | A PKCS12 truststore with the same certificates. Aliases `client-ca`, `root-ca`, then `extra-1`, `extra-2` and so on, one for each certificate in `pki_client_extra_trusted_cas` | `0644` |
+| `truststore.jks` | The same entries in JKS. Only with `pki_client_jks: true` | `0644` |
+| `truststore.sources` | The SHA-256 fingerprint of each certificate in the truststores, one per line, in alias order | `0644` |
+| `client.key` | Client key, ECC `pki_key_curve`, PKCS#8, not encrypted. Only with `pki_client_certificate: true` | `0600` |
+| `client.crt` | Client certificate from the client CA. Extended key usage `clientAuth`, common name `pki_client_name`, lifetime `pki_server_days` | `0644` |
+| `client-chain.pem` | `client.crt`, then the client CA | `0644` |
+
+`pki_client_name` must match `^[a-z0-9][a-z0-9_.-]{0,62}$`. Other names stop the role before any change.
+
+### Which file each client needs
+
+| Client | File |
+|--------|------|
+| Python: the `ssl` module, the Python driver, `cqlsh` | `ca.pem` |
+| Node.js | `ca.pem`. Not tested here. |
+| Java | `truststore.p12` and the truststore password. `truststore.jks` only for software that cannot read PKCS12. |
+
+`ca.pem` holds the root as well as the client CA. OpenSSL accepts a certificate in the trust store as the end of a chain only when it is self-signed, unless the client sets the partial chain option ([OpenSSL verification options](https://docs.openssl.org/3.0/man1/openssl-verification-options/)). The client CA is not self-signed, so a client without that option fails with the client CA alone.
+
+The `client` Molecule scenario checks this with the Python of the node, against `openssl s_server` with TLS 1.3, the P-384 group and the client port file of the node. On Debian 12 (Python 3.11, OpenSSL 3.0) and Rocky Linux 9 (Python 3.9, OpenSSL 3.5) the results were:
+
+- `ssl.create_default_context(cafile="ca.pem")` connects with TLS 1.3.
+- `ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)` with `verify_mode = ssl.CERT_REQUIRED` and `load_verify_locations("ca.pem")` connects with TLS 1.3. The pip `cqlsh` 6.2.2 passes `ca_certs`, `cert_reqs=ssl.CERT_REQUIRED` and `ssl_version=ssl.PROTOCOL_TLS` to the Python driver (`cqlshlib/sslhandling.py`). The test settings are close to that, but they are not the code of `cqlsh` or the driver. A real `cqlsh` connection is not tested here.
+- The same settings with the client CA alone fail with a certificate verify error.
+
+From Python 3.13, `ssl.create_default_context` sets `VERIFY_X509_PARTIAL_CHAIN` ([Python ssl documentation](https://docs.python.org/3/library/ssl.html#ssl.create_default_context)). With that context the client CA alone works too. The test expects this on platforms with Python 3.13 or later, and expects the client CA alone to fail without the flag on every platform.
+
+How Node.js treats the client CA alone is not verified here. `ca.pem` works for both kinds of client.
+
+For Java, the [cassandra](cassandra.md#cassandra-50-with-tls-13-only) role docs note that Java finds no certificates in a PKCS12 truststore made with `openssl pkcs12 -export -nokeys`. This is not verified here. The role therefore makes the truststores with `keytool`. The test lists both entries of each truststore, with the SHA-256 fingerprints of the CA files, with `keytool` from Zulu 17. This passed on Debian 12 and Rocky Linux 9 for PKCS12 and JKS.
+
+### How the truststores are made
+
+The control node needs no Java. `keytool` runs on `pki_keytool_host`. By default this is the first host of the inventory group `pki_cassandra_group` (`cassandra`). The playbook runs on the first host of the group `cassandra`, or of the group in `cassandra_hosts`, or on `pki_keytool_host` when it is set, and uses that host for `keytool`.
+
+`pki_keytool_path` is `keytool` by default. When it is not on the PATH, the role uses the `keytool` next to the `java` on the PATH. On Rocky Linux 9 the Zulu package and the [java](java.md) role put only `java` on the PATH, so this case comes up there. When neither is found, the role stops before it changes a file and names `pki_keytool_path`.
+
+On `pki_keytool_host` the role:
+
+1. creates a temporary folder with mode `0700`;
+2. copies the CA certificates there;
+3. imports each certificate with `keytool -importcert` and `-storepass:env PKI_STOREPASS`. The password is in the environment variable `PKI_STOREPASS`, never on the command line ([keytool documentation](https://docs.oracle.com/en/java/javase/17/docs/specs/man/keytool.html));
+4. fetches the truststores to the control node and copies them to the folder of the application on the CA host;
+5. removes the temporary folder, also after a failure.
+
+A truststore holds public certificates only. No key goes to the keytool host.
+
+The role makes the truststores again only when `truststore.sources` differs from the fingerprints of the wanted CA set, or a truststore is missing. Otherwise no `keytool` task runs, and a second run reports no change.
+
+- A new truststore password alone does not make the truststores again. Delete `truststore.sources` to make them again with the new password.
+- After `pki_client_jks` is set back to `false`, the role removes `truststore.jks` the next time it makes the truststores.
+
+### Adding an application changes no node
+
+The playbook changes no file on a Cassandra node outside the temporary folder. The trust files on the nodes stay as they are, and Cassandra needs no reload. The `client` scenario compares the SHA-256 of every file under `/etc/cassandra/tls` before and after its runs.
+
+### Client certificate
+
+With `pki_client_certificate: true` the role also creates `client.key`, `client.crt` and `client-chain.pem`. These files are for client certificate logins, which a later version of the collection covers. Plain TLS needs only the trust files, so the client certificate is off by default.
+
+The key is made on the CA host, because the application does not run on a host in the inventory. Copy `client.key` to the application host over a secure channel, and keep its mode `0600`.
+
+The role renews `client.crt` with the rules of the node certificates (see [Renewal](#renewal)): a missing file, expiry within `pki_renew_days` days, another common name, extended key usage or issuer, a key that does not match, another curve, or `pki_force_renew: true`. Each renewal creates a new key. The truststores do not change on a renewal.
+
+### pki_renewed_clients
+
+The role sets the fact `pki_renewed_clients`: the list of application folders where a file changed in the run. It is an empty list when nothing changed. In check mode it lists the folder when the truststores or the client certificate are due. The last task prints the list.
+
+An earlier client certificate stays valid until it expires. The owner of the application must pick up the new files.
+
 ## Renewal
 
 On each run the role renews a node certificate when any of these holds:
@@ -291,6 +406,7 @@ With OpenBao, the [pki_agent](pki_agent.md) role issues and renews certificates 
 - The default subject alternative names hold the default IPv4 address only. Add IPv6 addresses and other names with `pki_server_extra_san`.
 - The AxonOps CA issues no certificate yet.
 - The role does not remove files. After an entry is removed from `pki_server_certificates`, its `<name>.d` folder, its key and `<name>.pem` stay on the nodes. Delete them by hand.
+- `tasks_from: client` handles one application per run. The role does not remove the folder of an application.
 - The check for an earlier CA on the nodes sees only the hosts that are in the play at that point. It misses hosts left out with `--limit`, hosts of other play batches, and hosts that failed or could not be reached earlier in the play.
 
 ## Compatibility
@@ -329,6 +445,9 @@ The defaults below are one way to run a private CA for Cassandra. They are opini
 | Keys made on the node. PEM files with unencrypted keys and strict file modes instead of PKCS12 files with passwords. | PEM | none |
 | `notBefore` 5 minutes in the past, to allow for small clock differences between nodes | `-5m` | `pki_not_before` |
 | Key mode `0600` and certificate mode `0644` | `0600`, `0644` | `pki_server_key_mode`, `pki_server_cert_mode` |
+| The CA file of an application holds the root as well as the client CA | always | none |
+| PKCS12 truststores for applications. JKS only on request. | PKCS12 | `pki_client_jks` |
+| No client key for an application by default, because plain TLS needs only the trust files | off | `pki_client_certificate` |
 
 What the sources say:
 
@@ -337,6 +456,12 @@ What the sources say:
 - In a statement of 2026-12-03, NIST says it will soon release a revised and more aggressive deprecation timeline. The dates above can change. The statement names no curve.
 - In a post of 2026-12-03, the Chrome Security Team says that Chrome intends to stop trusting CA keys with ECDSA P-256 from 2027-03-15, for certificate chains to a root in the Chrome Root Store. An update of 2026-12-11 says that Chrome will not block P-256 root or intermediate CAs in locally trusted private PKIs. A private CA for Cassandra is such a PKI, so this change does not affect it.
 - In a post of 2026-12-03, Mozilla says that most intermediate and root certificates already use stronger algorithms like P-384 and RSA-4096.
+- The OpenSSL documentation says that a certificate in the trust store ends a chain only when it is self-signed, unless the partial chain option is given. Python 3.13 and later set that option in `ssl.create_default_context`.
+- The keytool documentation of Java 17 says that the default keystore type is PKCS12 since JDK 9, and that JKS is a proprietary format.
+
+Why the root goes into the CA file of an application (opinion): a client without the partial chain option needs it, and a client with it works with it too.
+
+Why PKCS12 for applications (opinion): it is the default type of current Java and a format that other tools read too. JKS is offered for older software only.
 
 Why P-384 here (opinion): it matches what most public roots and intermediates already use, and it stays clear of the P-256 CA keys that Chrome plans to stop trusting on the public web. No source above says that P-384 lasts longer than P-256 against quantum attacks. Both fall under the same NIST dates. Short node lifetimes keep a later change of algorithm small.
 
@@ -348,6 +473,9 @@ Sources:
 - NIST Statement on Implications of Recent Research on Cryptographic Security: <https://www.nist.gov/pqc/nist-statement-implications-recent-research-cryptographic-security>
 - Chrome Security Team, Keeping HTTPS Connections Safe in Chrome: <https://blog.google/security/keeping-https-connections-safe-in-chrome/>
 - Mozilla, Accelerating our post-quantum transition: <https://blog.mozilla.org/en/mozilla/post-quantum-transition/>
+- OpenSSL 3.0, openssl-verification-options: <https://docs.openssl.org/3.0/man1/openssl-verification-options/>
+- Python, ssl module, `create_default_context`: <https://docs.python.org/3/library/ssl.html#ssl.create_default_context>
+- Java 17, The keytool Command: <https://docs.oracle.com/en/java/javase/17/docs/specs/man/keytool.html>
 
 ## Testing
 
@@ -356,6 +484,7 @@ cd roles/pki
 MOLECULE_DISTRO=debian12 molecule test -s default
 MOLECULE_DISTRO=debian12 molecule test -s renew
 MOLECULE_DISTRO=debian12 molecule test -s rejected
+MOLECULE_DISTRO=debian12 molecule test -s client
 ```
 
 All scenarios use the machine that runs Molecule as the CA host. They do not install Cassandra.
@@ -363,6 +492,8 @@ All scenarios use the machine that runs Molecule as the CA host. They do not ins
 - `default` starts two nodes and runs the role. It checks the CA tree, the node files, their owners and modes, the trust files, a second run with no change, the AxonOps CA added to the running tree, a run without the root key and with an empty root passphrase, `tasks_from: server`, and extra trusted CAs.
 - `renew` starts two nodes with short lifetimes. It checks renewal with new keys, check mode, and renewal after a lost internode CA was created again with the same name.
 - `rejected` starts one node and runs the role with wrong settings: lifetimes, `pki_dir`, extended key usages, a missing user or group, missing passphrases, a wrong passphrase, a CA key that cannot be read, a lost CA key, an IPv6 name in a long form, an extra trusted CA file with a key, CAs that expire too soon, and missing CAs while a node trusts an earlier CA. It checks that each case stops the role before any file changes.
+
+- `client` starts one node with Zulu 17 and runs the role on it, then runs the playbook `issue_client_certificate` for the application `orders`, a second time with no change, and for `billing` with a client certificate and a JKS truststore, then with `pki_force_renew`. It lists the truststores with `keytool`, connects with Python to `openssl s_server` (TLS 1.3, P-384) with `ca.pem` and with the client CA alone, checks the client certificate, checks that a wrong name, a missing `pki_dir` and an empty truststore password stop the playbook before any change, and checks that no file under `/etc/cassandra/tls` changed.
 
 The CI workflow also searches the logs of all runs for the test passphrases and for key headers.
 
