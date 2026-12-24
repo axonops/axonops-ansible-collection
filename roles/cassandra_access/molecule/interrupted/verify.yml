@@ -45,17 +45,8 @@
         path: /var/lib/cassandra-access/system_auth_repair_pending
       register: cassandra_access_test_marker
 
-    - name: Show the repair lines of the Cassandra log
-      ansible.builtin.command:
-        argv: [grep, -i, -e, repair, /var/log/cassandra/system.log]
-      register: cassandra_access_test_repair_lines
-      changed_when: false
-      failed_when: false
-
-    - name: Print the repair lines
-      ansible.builtin.debug:
-        var: cassandra_access_test_repair_lines.stdout_lines
-
+    # On one node with one copy, the repair leaves no line in system.log. The marker is gone only
+    # when the repair of every host worked, and idempotence fails if the repair runs again.
     - name: The run repaired system_auth, removed the marker, and removed the folder of the killed run
       ansible.builtin.assert:
         that:
