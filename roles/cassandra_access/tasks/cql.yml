@@ -31,6 +31,7 @@
     _refused: >-
       {{ _cassandra_access_cql_run.rc | default(1) != 0 and 'AuthenticationFailed' in _stderr
          and _cassandra_access_refused_texts | select('in', _stderr) | list | length > 0 }}
+    _retries: "{{ ((_cassandra_access_cql_wait | default(cassandra_access_cache_wait)) | int // 10) if _until != '' else 0 }}"
     _done: >-
       {{ _until == '' or (_until == 'ok' and _ok | bool) or (_until == 'refused' and _refused | bool)
          or (_until == 'answered' and (_ok | bool or _refused | bool)) }}
@@ -99,7 +100,7 @@
       environment: "{{ {'SSL_VALIDATE': 'true', 'SSL_CERTFILE': _ca_file} if _ssl | bool else {} }}"
       register: _cassandra_access_cql_run
       until: _done | bool
-      retries: "{{ ((_cassandra_access_cql_wait | default(cassandra_access_cache_wait)) | int // 10) if _until != '' else 0 }}"
+      retries: "{{ _retries }}"
       delay: 10
       changed_when: (_cassandra_access_cql_changed | default(false) | bool) and (_ok | bool)
       failed_when: false
@@ -118,7 +119,8 @@
           rows: >-
             {{ [] if _secret else _cassandra_access_cql_run.stdout_lines | default([])
                | select('match', '^\s*\{') | map('trim') | map('from_json') | list }}
-          attempts: "{{ _cassandra_access_cql_run.attempts | default(1) }}"
+          # Ansible reports one try less when the retries run out.
+          attempts: "{{ _cassandra_access_cql_run.attempts | default(1) if _done | bool else _retries | int + 1 }}"
 
     - name: Stop when the CQL failed
       ansible.builtin.fail:

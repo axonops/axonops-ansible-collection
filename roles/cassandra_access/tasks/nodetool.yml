@@ -33,14 +33,16 @@
     - name: Stop when nodetool failed
       ansible.builtin.fail:
         msg: >-
-          nodetool {{ item.item | join(' ') }} failed on {{ _cassandra_access_node }} with return code
-          {{ item.rc | default(1) }}: {{ item.stderr | default(item.msg | default(''), true) | trim }}
+          nodetool {{ _failed[0].item | join(' ') }} failed on {{ _cassandra_access_node }} with return code
+          {{ _failed[0].rc | default(1) }}: {{ _failed[0].stderr | default(_failed[0].msg | default(''), true) | trim }}
           Check cassandra_access_nodetool ({{ cassandra_access_nodetool }}) and the JMX login in
           cassandra_jmx_user and cassandra_jmx_password.
-      loop: "{{ _cassandra_access_nodetool_run.results }}"
-      loop_control:
-        label: "{{ item.item | join(' ') }}"
-      when: item.rc | default(1) != 0
+      vars:
+        _results: "{{ _cassandra_access_nodetool_run.results }}"
+        _failed: >-
+          {{ (_results | rejectattr('rc', 'defined') | list)
+             + (_results | selectattr('rc', 'defined') | rejectattr('rc', 'eq', 0) | list) }}
+      when: _failed | length > 0
   always:
     - name: Delete the file with the JMX login
       ansible.builtin.file:
