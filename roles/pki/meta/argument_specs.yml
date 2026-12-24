@@ -58,7 +58,8 @@ argument_specs:
         type: bool
         default: false
         description:
-          - Create the CAs that are missing in O(pki_dir) although a node already holds C(internode-ca.pem) under O(pki_server_dir).
+          - Create a root, internode or client CA that is missing in O(pki_dir) although a node already holds C(internode-ca.pem) under O(pki_server_dir).
+          - The AxonOps CA is not trusted by the nodes and needs no flag.
           - When V(false), the role stops in that case before it changes a file.
       pki_root_ca_common_name:
         type: str

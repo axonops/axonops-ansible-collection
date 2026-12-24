@@ -18,7 +18,8 @@ pki_server_days: 90
 pki_renew_days: 30
 pki_force_renew: false
 
-# Create new CAs when CA files are missing although a node already trusts an earlier CA.
+# Create a new root, internode or client CA when its files are missing although a node already
+# trusts an earlier CA. The AxonOps CA needs no flag.
 # Without it the role stops, as a lost pki_dir would else end in new CAs that no node trusts.
 pki_allow_new_ca: false
 
