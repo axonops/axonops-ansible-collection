@@ -41,12 +41,12 @@
 - name: Check, create and install the node certificates
   when: _pki_ca_absent | length == 0
   block:
-    - name: Read the issuing CA certificates
+    - name: Read the root and the issuing CA certificates
       community.crypto.x509_certificate_info:
         path: "{{ pki_dir }}/{{ item }}/ca.crt"
         valid_at:
           server: "+{{ pki_server_days }}d"
-      loop: "{{ _pki_issuing_cas }}"
+      loop: "{{ ['root'] + _pki_issuing_cas }}"
       delegate_to: "{{ pki_ca_host }}"
       run_once: true
       become: "{{ pki_ca_become }}"
@@ -62,6 +62,7 @@
       become: "{{ pki_ca_become }}"
       register: _pki_ca_slurp
 
+    # no_log, as a wrong file could hold a key.
     - name: Read the extra trusted CA files
       ansible.builtin.slurp:
         src: "{{ item }}"
@@ -70,6 +71,20 @@
       run_once: true
       become: "{{ pki_ca_become }}"
       register: _pki_extra_slurp
+      no_log: true
+
+    - name: Check that the extra trusted CA files hold certificates only
+      ansible.builtin.assert:
+        that: _pki_bad | length == 0
+        fail_msg: >-
+          These extra trusted CA files must hold certificates only, and at least one:
+          {{ _pki_bad | join(', ') }}.
+        quiet: true
+      vars:
+        _pki_bad: "{{ (_pki_extra_bad | default('', true)).split('|') | select | list }}"
+        _pki_extra_bad: >-
+          {% for r in _pki_extra_slurp.results %}{% set t = r.content | b64decode %}{% if 'PRIVATE KEY' in t
+          or 'BEGIN CERTIFICATE' not in t %}{{ r.item }}|{% endif %}{% endfor %}
 
     - name: Keep the CA data
       ansible.builtin.set_fact:
@@ -141,6 +156,7 @@
 
     # A certificate is renewed when a file is missing, it expires within pki_renew_days, its SANs,
     # extended key usage or issuer differ from the wanted values, or the key does not match it.
+    # The authority key identifier finds a certificate from an earlier CA with the same name.
     - name: Work out which certificates are due
       ansible.builtin.set_fact:
         _pki_due: "{{ _pki_due + [item.name] }}"
@@ -161,6 +177,8 @@
              or (_ci.subject_alt_name | default([], true) | sort) != (pki_server_san | sort)
              or (_ci.extended_key_usage | default([], true) | sort) != (_want_eku | sort)
              or _ci.issuer_ordered != _pki_ca[item.ca].subject_ordered
+             or (_pki_ca[item.ca].subject_key_identifier is not none
+                 and _ci.authority_key_identifier != _pki_ca[item.ca].subject_key_identifier)
              or _ki.public_key != _ci.public_key
              or _ki.public_data.curve | default('') != pki_key_curve }}
 
@@ -169,6 +187,16 @@
         _pki_due_entries: "{{ pki_server_certificates | selectattr('name', 'in', _pki_due) | list }}"
         _pki_due_cas: "{{ pki_server_certificates | selectattr('name', 'in', _pki_due) | map(attribute='ca') | unique | list }}"
         _pki_ca_expiring: "{{ _pki_ca_info.results | rejectattr('valid_at.server') | map(attribute='item') | list }}"
+
+    - name: Fail when the key of a CA that signs in this run is not in place
+      ansible.builtin.fail:
+        msg: >-
+          {% for ca in _pki_lost %}{{ pki_dir }}/{{ ca }}/ca.key does not exist, but {{ pki_dir }}/{{ ca }}/ca.crt
+          exists, and the {{ ca }} CA has to sign certificates on {{ inventory_hostname }}. {% endfor %}Restore
+          the key from the backup. A new key would not match the CA certificate.
+      vars:
+        _pki_lost: "{{ _pki_due_cas | select('in', _pki_ca_key_lost) | list }}"
+      when: _pki_lost | length > 0
 
     - name: Check the passphrases of the CAs that sign in this run
       ansible.builtin.assert:
@@ -189,7 +217,7 @@
           before a new certificate of {{ pki_server_days }} days would. {% endfor %}CA replacement
           is not available in this version of the role.
       vars:
-        _pki_expiring: "{{ _pki_due_cas | select('in', _pki_ca_expiring) | list }}"
+        _pki_expiring: "{{ ((['root'] if _pki_due_cas | length > 0 else []) + _pki_due_cas) | select('in', _pki_ca_expiring) | list }}"
       when: _pki_expiring | length > 0
 
     # Part 2 makes the changes.
@@ -285,6 +313,37 @@
       register: _pki_csr
       diff: false
 
+    # The CA signs what the CSR asks for. The CA host checks each CSR against the wanted values first.
+    - name: Read the CSRs on the CA host
+      community.crypto.openssl_csr_info:
+        content: "{{ item.csr }}"
+      loop: "{{ _pki_csr.results | selectattr('csr', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_csr_info
+
+    - name: Check each CSR before it is signed
+      ansible.builtin.assert:
+        that:
+          - item.signature_valid
+          - item.subject_ordered == [['commonName', inventory_hostname]]
+          - (item.subject_alt_name | default([], true) | sort) == (pki_server_san | sort)
+          - (item.extended_key_usage | default([], true) | sort) == (_want_eku | sort)
+          - item.key_usage | default([], true) == ['Digital Signature']
+          - item.basic_constraints is none
+          - item.name_constraints_permitted is none
+          - item.name_constraints_excluded is none
+        fail_msg: "The CSR of {{ item.item.item.name }} on {{ inventory_hostname }} does not ask for the wanted certificate. Nothing was signed."
+        quiet: true
+      loop: "{{ _pki_csr_info.results }}"
+      loop_control:
+        label: "{{ item.item.item.name }}"
+      vars:
+        _eku_names: "{{ dict(item.item.item.extended_key_usage | zip(item.item.item.extended_key_usage) | list) | combine(_pki_eku_long_names) }}"
+        _want_eku: "{{ item.item.item.extended_key_usage | map('extract', _eku_names) | list }}"
+
     - name: Sign the CSRs on the CA host
       community.crypto.x509_certificate_pipe:
         provider: ownca
@@ -327,11 +386,28 @@
         index_var: _pki_idx
       when: not ansible_check_mode or _pki_key_stat.results[_pki_idx].stat.exists
 
+    # The atomic move of assemble keeps the owner and mode of an existing file. An empty file with
+    # the key mode comes first, so the new file is never readable by others, not even for a moment.
+    - name: Set the owner and the key mode of the combined file before it is written
+      ansible.builtin.file:
+        path: "{{ pki_server_dir }}/{{ item.name }}.pem"
+        state: touch
+        owner: "{{ pki_server_owner }}"
+        group: "{{ pki_server_group }}"
+        mode: "{{ pki_server_key_mode }}"
+        modification_time: preserve
+        access_time: preserve
+      loop: "{{ pki_server_certificates }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: not ansible_check_mode
+
     # assemble writes the file with an atomic move, so Cassandra never reads a half-written file.
     - name: Join key, certificate and chain into one file on the node
       ansible.builtin.assemble:
         src: "{{ pki_server_dir }}/{{ item.name }}.d"
         dest: "{{ pki_server_dir }}/{{ item.name }}.pem"
+        regexp: '^[0-9]{2}-[a-z]+[.]pem$'
         remote_src: true
         owner: "{{ pki_server_owner }}"
         group: "{{ pki_server_group }}"
