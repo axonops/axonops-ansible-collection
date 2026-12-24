@@ -35,7 +35,7 @@
         _cassandra_access_versions: >-
           {{ _cassandra_access_versions | default({}) | combine({_cassandra_access_node:
              _cassandra_access_nodetool_run.results[0].stdout | default('')
-             | regex_search('ReleaseVersion:\\s*(\\S+)', '\\1') | default([''], true) | first}) }}
+             | regex_findall('ReleaseVersion:\s*(\S+)') | first | default('')}) }}
       when:
         - _cassandra_access_nodetool_commands == [['version']]
         - _cassandra_access_nodetool_run.results[0].rc | default(1) == 0
