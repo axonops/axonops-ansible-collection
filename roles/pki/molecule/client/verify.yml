@@ -1,0 +1,399 @@
+---
+# Checks acceptance criteria 1 to 12 of issue_client_certificate and tasks_from: client.
+# orders: the bundle from converge.yml. billing: the bundle from side_effect.yml, with a client
+# certificate and a JKS truststore.
+- name: Verify the files for applications
+  hosts: all
+  gather_facts: true
+  vars:
+    pki_verify_orders: "{{ pki_dir }}/clients/orders"
+    pki_verify_billing: "{{ pki_dir }}/clients/billing"
+    pki_verify_work: /tmp/pki-client-verify
+    pki_verify_cert_re: '-----BEGIN CERTIFICATE-----'
+    # Built from two words, so that a log of this run never holds the text of a key header.
+    pki_verify_pk: "{{ 'PRIVATE' }} {{ 'KEY' }}"
+    # keytool -list: the alias, the date, trustedCertEntry, then the fingerprint on the next line.
+    pki_verify_list_re: '(?m)^([^,\n]+),.*, trustedCertEntry,\s*\nCertificate fingerprint \(SHA-256\): ([0-9A-F:]+)'
+    pki_verify_fp: "{{ dict(['client-ca', 'root-ca'] | zip(pki_verify_ca_info.results | map(attribute='fingerprints.sha256') | map('upper'))) }}"
+  tasks:
+    - name: Read the client CA and the root CA  # noqa: run-once[task]
+      community.crypto.x509_certificate_info:
+        path: "{{ pki_dir }}/{{ item }}/ca.crt"
+      loop: [client, root]
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_ca_info
+
+    # Criterion 1
+    - name: List the files of orders  # noqa: run-once[task]
+      ansible.builtin.find:
+        paths: "{{ pki_verify_orders }}"
+        file_type: any
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_orders_files
+
+    - name: Read the folder of orders  # noqa: run-once[task]
+      ansible.builtin.stat:
+        path: "{{ pki_verify_orders }}"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_orders_dir
+
+    - name: Criterion 1, orders holds ca.pem, truststore.p12 and truststore.sources only
+      ansible.builtin.assert:
+        that:
+          - pki_verify_orders_files.files | map(attribute='path') | map('basename') | sort == ['ca.pem', 'truststore.p12', 'truststore.sources']
+          - pki_verify_orders_files.files | map(attribute='mode') | unique == ['0644']
+          - pki_verify_orders_dir.stat.isdir
+          - pki_verify_orders_dir.stat.mode == '0700'
+        fail_msg: "{{ pki_verify_orders_files.files | map(attribute='path') | list }}"
+
+    # Criterion 2
+    - name: Criterion 2, ca.pem holds the client CA, then the root
+      ansible.builtin.assert:
+        that:
+          - pki_verify_pem | regex_findall(pki_verify_cert_re) | length == 2
+          - pki_verify_pem | trim == (lookup('file', pki_dir ~ '/client/ca.crt') | trim) ~ '\n' ~ (lookup('file', pki_dir ~ '/root/ca.crt') | trim)
+      vars:
+        pki_verify_pem: "{{ lookup('file', pki_verify_orders ~ '/ca.pem') }}"
+
+    - name: Requirement 3, truststore.sources holds the SHA-256 of the client CA, then the root
+      ansible.builtin.assert:
+        that:
+          - lookup('file', pki_verify_orders ~ '/truststore.sources') | split('\n') | select | list == [pki_verify_fp['client-ca'], pki_verify_fp['root-ca']]
+
+    # Criterion 3 and 10
+    - name: Create a work folder on the node
+      ansible.builtin.file:
+        path: "{{ pki_verify_work }}"
+        state: directory
+        mode: "0700"
+
+    - name: Copy the truststores and the CA files to the node
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ pki_verify_work }}/{{ item.dest }}"
+        mode: "0600"
+      loop:
+        - {src: "{{ pki_verify_orders }}/truststore.p12", dest: orders.p12}
+        - {src: "{{ pki_verify_billing }}/truststore.p12", dest: billing.p12}
+        - {src: "{{ pki_verify_billing }}/truststore.jks", dest: billing.jks}
+        - {src: "{{ pki_verify_orders }}/ca.pem", dest: ca.pem}
+        - {src: "{{ pki_dir }}/client/ca.crt", dest: client-ca.pem}
+        - {src: "{{ pki_verify_billing }}/client.crt", dest: client.crt}
+      loop_control:
+        label: "{{ item.dest }}"
+
+    - name: List each truststore with keytool
+      ansible.builtin.command:
+        argv: [keytool, -list, -storetype, "{{ item.type }}", -keystore, "{{ pki_verify_work }}/{{ item.file }}", "-storepass:env", PKI_STOREPASS]
+      environment:
+        PKI_STOREPASS: "{{ pki_client_truststore_password }}"
+      loop:
+        - {file: orders.p12, type: PKCS12}
+        - {file: billing.p12, type: PKCS12}
+        - {file: billing.jks, type: JKS}
+      register: pki_verify_lists
+      changed_when: false
+      no_log: true
+
+    - name: Criterion 3 and 10, each truststore lists client-ca and root-ca with the fingerprints of the CAs
+      ansible.builtin.assert:
+        that:
+          - item.rc == 0
+          - item.stdout is search('contains 2 entries')
+          - dict(item.stdout | regex_findall(pki_verify_list_re)) == pki_verify_fp
+        fail_msg: "{{ item.item.file }}: {{ item.stdout | default('') }} {{ item.stderr | default('') }}"
+      loop: "{{ pki_verify_lists.results }}"
+      loop_control:
+        label: "{{ item.item.file }}"
+
+    - name: List a truststore with a wrong password
+      ansible.builtin.command:
+        argv: [keytool, -list, -storetype, PKCS12, -keystore, "{{ pki_verify_work }}/orders.p12", "-storepass:env", PKI_STOREPASS]
+      environment:
+        PKI_STOREPASS: wrong-password
+      register: pki_verify_wrong
+      changed_when: false
+      failed_when: false
+
+    - name: The truststore is protected by the password
+      ansible.builtin.assert:
+        that: pki_verify_wrong.rc != 0
+
+    # Criterion 4, 5 and 6
+    - name: Start openssl s_server with the client port bundle of the node
+      ansible.builtin.shell:
+        cmd: >-
+          nohup openssl s_server -tls1_3 -groups secp384r1 -accept 9443
+          -cert /etc/cassandra/tls/client.pem -key /etc/cassandra/tls/client.pem -www
+          > {{ pki_verify_work }}/s_server.log 2>&1 &
+          echo $!
+      register: pki_verify_server
+      changed_when: true
+
+    - name: Connect with Python and stop the server
+      block:
+        - name: Wait for the server
+          ansible.builtin.wait_for:
+            host: "{{ ansible_facts['default_ipv4']['address'] }}"
+            port: 9443
+            timeout: 30
+
+        - name: Connect with each client setting
+          ansible.builtin.script:
+            cmd: >-
+              files/tls_check.py {{ ansible_facts['default_ipv4']['address'] }} 9443
+              {{ pki_verify_work }}/ca.pem {{ pki_verify_work }}/client-ca.pem
+            executable: python3
+          register: pki_verify_tls
+          changed_when: false
+      always:
+        - name: Stop the server
+          ansible.builtin.command:
+            argv: [kill, "{{ pki_verify_server.stdout | trim }}"]
+          changed_when: true
+
+    - name: Keep the results of the TLS checks
+      ansible.builtin.set_fact:
+        pki_verify_r: "{{ pki_verify_tls.stdout | from_json }}"
+
+    - name: Show the results of the TLS checks
+      ansible.builtin.debug:
+        var: pki_verify_r
+
+    - name: Criterion 4, ca.pem and create_default_context connect with TLS 1.3
+      ansible.builtin.assert:
+        that:
+          - pki_verify_r.bundle_default.ok
+          - pki_verify_r.bundle_default.version == 'TLSv1.3'
+
+    # Python 3.13 and later accept a lower CA alone in create_default_context (VERIFY_X509_PARTIAL_CHAIN).
+    # Without that flag, the client CA alone fails.
+    - name: Criterion 5, the client CA alone fails without the partial chain flag
+      ansible.builtin.assert:
+        that:
+          - not pki_verify_r.client_ca_no_partial_chain.ok
+          - pki_verify_r.client_ca_no_partial_chain.error is match('verify:')
+          - pki_verify_r.client_ca_default.ok == pki_verify_r.partial_chain_default
+          - pki_verify_r.client_ca_default.ok or pki_verify_r.client_ca_default.error is match('verify:')
+
+    - name: Criterion 6, the TLS settings of the pip cqlsh connect with ca.pem, and fail with the client CA alone
+      ansible.builtin.assert:
+        that:
+          - pki_verify_r.cqlsh_bundle.ok
+          - pki_verify_r.cqlsh_bundle.version == 'TLSv1.3'
+          - not pki_verify_r.cqlsh_client_ca.ok
+          - pki_verify_r.cqlsh_client_ca.error is match('verify:')
+
+    # Criterion 7
+    - name: Run tasks_from client for orders again
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+        tasks_from: client
+      vars:
+        pki_client_name: orders
+
+    - name: Criterion 7, nothing changed for orders
+      ansible.builtin.assert:
+        that: pki_renewed_clients == []
+
+    - name: Run tasks_from client for billing again
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+        tasks_from: client
+      vars:
+        pki_client_name: billing
+        pki_client_certificate: true
+        pki_client_jks: true
+
+    - name: Criterion 7, nothing changed for billing
+      ansible.builtin.assert:
+        that: pki_renewed_clients == []
+
+    # Criterion 8
+    - name: List the files of billing  # noqa: run-once[task]
+      ansible.builtin.find:
+        paths: "{{ pki_verify_billing }}"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_billing_files
+
+    - name: Read the client certificate as text
+      ansible.builtin.command:
+        argv: [openssl, x509, -noout, -text, -in, "{{ pki_verify_work }}/client.crt"]
+      register: pki_verify_crt_text
+      changed_when: false
+
+    - name: Check the client certificate against ca.pem
+      ansible.builtin.command:
+        argv: [openssl, verify, -CAfile, "{{ pki_verify_work }}/ca.pem", "{{ pki_verify_work }}/client.crt"]
+      register: pki_verify_crt_verify
+      changed_when: false
+
+    - name: Read the client certificate  # noqa: run-once[task]
+      community.crypto.x509_certificate_info:
+        path: "{{ pki_verify_billing }}/client.crt"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_crt_info
+
+    - name: Read the public key of the client key  # noqa: run-once[task]
+      community.crypto.openssl_privatekey_info:
+        path: "{{ pki_verify_billing }}/client.key"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_key_info
+      no_log: true
+
+    - name: Criterion 8, the client key and certificate
+      ansible.builtin.assert:
+        that:
+          - pki_verify_m['client.key'].mode == '0600'
+          - pki_verify_m['client.crt'].mode == '0644'
+          - pki_verify_m['client-chain.pem'].mode == '0644'
+          - pki_verify_m['truststore.jks'].mode == '0644'
+          - pki_verify_m.keys() | sort == ['ca.pem', 'client-chain.pem', 'client.crt', 'client.key', 'truststore.jks', 'truststore.p12', 'truststore.sources']
+          - (lookup('file', pki_verify_billing ~ '/client.key') | split('\n') | first) == '-----BEGIN ' ~ pki_verify_pk ~ '-----'
+          - "'TLS Web Client Authentication' in pki_verify_crt_text.stdout"
+          - "'TLS Web Server Authentication' not in pki_verify_crt_text.stdout"
+          - "'ASN1 OID: secp384r1' in pki_verify_crt_text.stdout"
+          - "'NIST CURVE: P-384' in pki_verify_crt_text.stdout"
+          - "'ecdsa-with-SHA384' in pki_verify_crt_text.stdout"
+          - pki_verify_crt_verify.stdout is search(': OK$')
+          - pki_verify_crt_info.subject_ordered == [['commonName', 'billing']]
+          - pki_verify_crt_info.extended_key_usage == ['TLS Web Client Authentication']
+          - pki_verify_crt_info.issuer.commonName == 'Cassandra client CA'
+          - (((pki_verify_crt_info.not_after | to_datetime('%Y%m%d%H%M%SZ')) - (pki_verify_crt_info.not_before | to_datetime('%Y%m%d%H%M%SZ'))).total_seconds() | int - (90 * 86400 + 300)) | abs <= 2
+          - pki_verify_key_info.public_key == pki_verify_crt_info.public_key
+          - lookup('file', pki_verify_billing ~ '/client-chain.pem') | trim == (lookup('file', pki_verify_billing ~ '/client.crt') | trim) ~ '\n' ~ (lookup('file', pki_dir ~ '/client/ca.crt') | trim)
+          - lookup('file', pki_verify_billing ~ '/ca.pem') == lookup('file', pki_verify_orders ~ '/ca.pem')
+      vars:
+        pki_verify_m: "{{ dict(pki_verify_billing_files.files | map(attribute='path') | map('basename') | zip(pki_verify_billing_files.files)) }}"
+
+    # Criterion 9
+    - name: Criterion 9, the forced run renewed the key and the certificate, and kept the truststores
+      ansible.builtin.assert:
+        that:
+          - pki_verify_first.renewed == [pki_verify_billing]
+          - pki_verify_forced.renewed == [pki_verify_billing]
+          - pki_verify_forced.serial != pki_verify_first.serial
+          - pki_verify_forced.public_key != pki_verify_first.public_key
+          - pki_verify_forced.sums['client.key'] != pki_verify_first.sums['client.key']
+          - pki_verify_forced.sums['truststore.p12'] == pki_verify_first.sums['truststore.p12']
+          - pki_verify_forced.sums['truststore.jks'] == pki_verify_first.sums['truststore.jks']
+          - pki_verify_forced.sums['truststore.sources'] == pki_verify_first.sums['truststore.sources']
+          - pki_verify_forced.sums['ca.pem'] == pki_verify_first.sums['ca.pem']
+        fail_msg: "first: {{ pki_verify_first }} forced: {{ pki_verify_forced }}"
+      vars:
+        pki_verify_first: "{{ lookup('file', pki_verify_state ~ '/billing-first.json') | from_json }}"
+        pki_verify_forced: "{{ lookup('file', pki_verify_state ~ '/billing-forced.json') | from_json }}"
+
+    # Criterion 12. Each case runs the playbook in a new ansible-playbook, with an inventory
+    # that sets neither pki_dir nor a password.
+    - name: Read the checksums of pki_dir before the rejected cases  # noqa: run-once[task]
+      ansible.builtin.find:
+        paths: "{{ pki_dir }}"
+        recurse: true
+        file_type: any
+        get_checksum: true
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_dir_before
+
+    - name: Write the inventory of the rejected cases  # noqa: run-once[task]
+      ansible.builtin.copy:
+        dest: "{{ pki_verify_state }}/rejected-inventory.yml"
+        mode: "0600"
+        content: "{{ {'cassandra': {'hosts': {inventory_hostname: pki_verify_conn}}} | to_nice_yaml }}"
+      vars:
+        pki_verify_conn: "{{ {'ansible_connection': ansible_connection} | combine({'ansible_docker_extra_args': ansible_docker_extra_args} if ansible_docker_extra_args is defined else {}) }}"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Run the playbook with each wrong setting  # noqa: run-once[task]
+      ansible.builtin.command:
+        argv: "{{ ['ansible-playbook', '-i', pki_verify_state ~ '/rejected-inventory.yml', 'axonops.axonops.issue_client_certificate'] + item.args }}"
+      loop:
+        - name: pki_client_name
+          args: [-e, pki_client_name=../x, -e, "pki_dir={{ pki_dir }}"]
+        - name: pki_dir
+          args: [-e, pki_client_name=orders]
+        - name: pki_client_truststore_password
+          args: [-e, pki_client_name=other, -e, "pki_dir={{ pki_dir }}"]
+      loop_control:
+        label: "{{ item.name }}"
+      environment:
+        ANSIBLE_FORCE_COLOR: "0"
+        ANSIBLE_NOCOLOR: "1"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_rejected
+      changed_when: false
+      failed_when: false
+
+    - name: Read the checksums of pki_dir after the rejected cases  # noqa: run-once[task]
+      ansible.builtin.find:
+        paths: "{{ pki_dir }}"
+        recurse: true
+        file_type: any
+        get_checksum: true
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_dir_after
+
+    - name: Criterion 12, each case failed, named its variable and changed nothing in pki_dir
+      ansible.builtin.assert:
+        that:
+          - item.rc != 0
+          - item.stdout is search('failed=1')
+          - item.stdout is search('changed=0')
+          - pki_verify_fatal is search(item.item.name)
+        fail_msg: "{{ item.stdout }}"
+      vars:
+        # Task names hold the variable names too. Only the failure message counts.
+        pki_verify_fatal: "{{ item.stdout | regex_findall('(?m)^fatal: .*$') | join(' ') }}"
+      loop: "{{ pki_verify_rejected.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Criterion 12, the playbook refuses a missing pki_dir and names both variables
+      ansible.builtin.assert:
+        that:
+          - pki_verify_rejected.results[1].stdout | regex_findall('(?m)^fatal: .*$') | join(' ') is search('pki_client_name')
+
+    - name: Criterion 12, no file in pki_dir changed
+      ansible.builtin.assert:
+        that:
+          - pki_verify_dir_after.files | items2dict(key_name='path', value_name='checksum') == pki_verify_dir_before.files | items2dict(key_name='path', value_name='checksum')
+          - pki_verify_dir_after.files | map(attribute='path') | select('search', '/clients/(other|x)$') | list == []
+          - pki_verify_dir_after.files | map(attribute='path') | select('match', pki_dir ~ '/x$') | list == []
+
+    # Criterion 11 and requirement 11, after all runs
+    - name: List the node files
+      ansible.builtin.find:
+        paths: /etc/cassandra/tls
+        recurse: true
+      register: pki_verify_tls_files
+
+    - name: Read the SHA-256 of each node file
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop: "{{ pki_verify_tls_files.files | map(attribute='path') | sort }}"
+      register: pki_verify_tls_after
+
+    - name: Look for the temporary folders of the playbook
+      ansible.builtin.find:
+        paths: /tmp
+        patterns: "ansible.*pki_client*"
+        file_type: directory
+      register: pki_verify_tmp_left
+
+    - name: Criterion 11, no node file changed and no temporary folder is left
+      ansible.builtin.assert:
+        that:
+          - pki_verify_tls_after.results | map(attribute='stat') | items2dict(key_name='path', value_name='checksum') == lookup('file', pki_verify_state ~ '/' ~ inventory_hostname ~ '-tls-before.json') | from_json
+          - pki_verify_tls_after.results | length > 10
+          - pki_verify_tmp_left.files == []

@@ -1,0 +1,27 @@
+---
+# Writes the state of the billing bundle to {{ pki_verify_state }}/billing-<pki_verify_step>.json on the CA host.
+- name: Read the client certificate of billing
+  community.crypto.x509_certificate_info:
+    path: "{{ pki_dir }}/clients/billing/client.crt"
+  delegate_to: localhost
+  register: pki_verify_record_crt
+
+- name: Read the SHA-256 of the files of billing
+  ansible.builtin.stat:
+    path: "{{ pki_dir }}/clients/billing/{{ item }}"
+    checksum_algorithm: sha256
+  loop: [ca.pem, truststore.p12, truststore.jks, truststore.sources, client.key, client.crt]
+  delegate_to: localhost
+  register: pki_verify_record_sums
+
+- name: Write the state file
+  ansible.builtin.copy:
+    dest: "{{ pki_verify_state }}/billing-{{ pki_verify_step }}.json"
+    mode: "0600"
+    content: >-
+      {{ {'renewed': pki_renewed_clients | default('not set'),
+          'serial': pki_verify_record_crt.serial_number,
+          'public_key': pki_verify_record_crt.public_key,
+          'sums': dict(pki_verify_record_sums.results | map(attribute='item') | zip(pki_verify_record_sums.results | map(attribute='stat.checksum')))}
+          | to_json }}
+  delegate_to: localhost

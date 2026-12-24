@@ -1,0 +1,35 @@
+---
+# Runs the playbook for the application billing with a client certificate and a JKS truststore,
+# then again with pki_force_renew. After each run a play writes what it saw to the CA host.
+- name: Create the files for the application billing
+  ansible.builtin.import_playbook: axonops.axonops.issue_client_certificate
+  vars:
+    pki_client_name: billing
+    pki_client_certificate: true
+    pki_client_jks: true
+
+- name: Keep what the first run did
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Write the state after the first run
+      ansible.builtin.include_tasks: tasks/record.yml
+      vars:
+        pki_verify_step: first
+
+- name: Renew the client certificate of billing
+  ansible.builtin.import_playbook: axonops.axonops.issue_client_certificate
+  vars:
+    pki_client_name: billing
+    pki_client_certificate: true
+    pki_client_jks: true
+    pki_force_renew: true
+
+- name: Keep what the forced run did
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Write the state after the forced run
+      ansible.builtin.include_tasks: tasks/record.yml
+      vars:
+        pki_verify_step: forced
