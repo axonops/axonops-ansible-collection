@@ -12,16 +12,17 @@ The role:
 - creates roles without a login and grants them permissions
 - creates users with a login, sets new passwords and grants roles
 
-The role does not use the `community.cassandra` collection. It runs `cqlsh` from the venv that the [cassandra](cassandra.md) role installs.
+The role does not use the `community.cassandra` collection, so the collection needs no extra dependency. It runs `cqlsh` from the venv that the [cassandra](cassandra.md) role installs.
 
 ## Requirements
 
 - Ansible 2.15 or higher
-- Cassandra 5.0 with `PasswordAuthenticator` and `CassandraAuthorizer`. The cassandra role sets both by default.
+- Cassandra 4.1 or later with `PasswordAuthenticator` and `CassandraAuthorizer`. The cassandra role sets both by default. Only 5.0.9 is tested. See [Compatibility](#compatibility).
 - `cqlsh` on the first host of the group, by default `/opt/cassandra-cqlsh-venv/bin/cqlsh`
 - `become: true`. The temporary login files belong to root.
 - Every node of the cluster in `cassandra_access_group`, each with `cassandra_dc`
 - `cassandra_jmx_password` (and `cassandra_jmx_user`) when JMX needs a password
+- Passwords in Ansible Vault (`!vault`) or marked `!unsafe`. See [Passwords](#passwords).
 
 ## Quick start
 
@@ -45,83 +46,162 @@ The role does not use the `community.cassandra` collection. It runs `cqlsh` from
     - axonops.axonops.cassandra_access
 ```
 
+> **Warning:** With the defaults, the run disables the login `cassandra`. Anything that still logs in as `cassandra` breaks: the CQL login of the AxonOps agent, tools and scripts. On a cluster in use, set `cassandra_access_disable_default_superuser: false` first, and follow [The order](#the-order).
+
 ## How CQL runs
 
-All CQL runs once, on the first host of `cassandra_access_group`, with `cqlsh`. Each batch of CQL runs as one login:
+All CQL runs once, on the first host of `cassandra_access_group`, with `cqlsh`. This holds with `--limit` too: the CQL still runs on the first host of the group, also when that host is not in the play. Each batch of CQL runs as one login:
 
-1. A temporary folder is created, mode `0700`, owner root.
+1. A temporary folder is created in the temp folder of the host, mode `0700`, owner root. Its name starts with `cassandra-access-`.
 2. The login goes into `credentials` in that folder, mode `0600`, in the format of `cqlsh --credentials`.
-3. The CQL goes to `cqlsh` on stdin.
-4. The folder is removed in an `always` section, also when the batch fails.
+3. `cqlshrc` goes into the same folder, mode `0600`. It holds the TLS settings, or none without TLS.
+4. The CQL goes to `cqlsh` on stdin.
+5. The folder is removed in an `always` section, also when the batch fails.
 
-No password goes on a command line, into a task name or into a message. Every task that handles a password has `no_log: true` and `diff: false`. A batch fails when `cqlsh` returns an error code, or when stderr holds `<stdin>:`, the prefix of an error in a statement read from stdin. Reads use `SELECT JSON`, so no table output is parsed.
+No password goes on a command line, into a task name or into a message. The tasks that write a login file, and the `cqlsh` task, have `no_log: true` and `diff: false`. A batch fails when `cqlsh` returns an error code, or when stderr holds `<stdin>:`, the prefix of an error in a statement read from stdin. Reads use `SELECT JSON`, so no table output is parsed. Each read starts with `CONSISTENCY LOCAL_QUORUM`.
 
-`nodetool` runs on each host of the group, one host at a time. With `cassandra_jmx_password`, the JMX login goes into a temporary file that only root can read, passed with `-u` and `-pwf`, and removed in an `always` section.
+The role counts a login as refused only when `cqlsh` reports `AuthenticationFailed` with "Provided username ... and/or password are incorrect" or "... is not permitted to log in". These are the messages of Cassandra 4.1 and 5.0 for a wrong password and for a role without the login right. Any other failure, for example a connection error or "Unable to perform authentication", is not a refusal. The role tries such a login again, then stops with the output of `cqlsh`.
+
+`nodetool` runs on each host of the group, one host at a time, also with `--limit`. With `cassandra_jmx_password`, the JMX login goes into a temporary file that only root can read, passed with `-u` and `-pwf`, and removed in an `always` section. The role reads `cassandra_access_nodetool`, `cassandra_jmx_user` and `cassandra_jmx_password` for each host.
+
+A run that is killed (Ctrl-C, a lost connection) skips the `always` sections. Its login folder then stays. The next run removes root-owned folders whose names start with `cassandra-access-` from `/tmp` and `/var/tmp` on each host of the group, before any other step. Two runs at the same time against the same cluster are not supported.
+
+Before any change, the role checks that `cassandra_access_cqlsh` exists, waits up to 120 seconds for the CQL port, and runs `nodetool version` on each host. A wrong path or a wrong JMX login fails here, before `system_auth` changes.
+
+### Waits
+
+| Wait | How long |
+|------|----------|
+| CQL port | 120 seconds |
+| Login of the new superuser, when it fails for another reason than a refusal | 30 seconds, a try every 10 seconds |
+| Default login on a new node | 30 seconds, a try every 10 seconds. A new node creates `cassandra` about 10 seconds after the start. |
+| Login check of a user, when it fails for another reason than a refusal | 30 seconds, a try every 10 seconds |
+| A change of a login, after the auth caches are cleared | `cassandra_access_cache_wait` (default 180 seconds), a try every 10 seconds |
+
+Each try also takes the time of one `cqlsh` run, so a full wait lasts longer than the number in the table. The messages give the number of tries.
+
+## Check mode
+
+In check mode, the role only checks the settings, then prints a warning. It runs no CQL and no `nodetool`, so it does not report what a real run would change.
 
 ## Variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `cassandra_access_group` | `cassandra` | Inventory group of the Cassandra nodes. |
-| `cassandra_access_cqlsh` | `{{ cassandra_cqlsh_venv_path \| default('/opt/cassandra-cqlsh-venv') }}/bin/cqlsh` | `cqlsh` to run. |
-| `cassandra_access_address` | `{{ cassandra_rpc_address \| default(ansible_default_ipv4.address) }}` | Address that `cqlsh` connects to. |
-| `cassandra_access_port` | `{{ cassandra_native_transport_port \| default(9042) }}` | CQL port. |
-| `cassandra_access_ssl` | `{{ cassandra_ssl_client_encryption_enabled \| default(false) }}` | Connect with TLS. |
-| `cassandra_access_ssl_ca_file` | `""` | CA chain file on the node. Required with TLS. |
+| `cassandra_access_cqlsh` | `bin/cqlsh` in `cassandra_cqlsh_venv_path` of the first host, else in `/opt/cassandra-cqlsh-venv` | `cqlsh` to run on the first host. |
+| `cassandra_access_address` | `cassandra_rpc_address` of the first host, else its default IPv4 address | Address that `cqlsh` connects to. |
+| `cassandra_access_port` | `cassandra_native_transport_port` of the first host, else `9042` | CQL port. |
+| `cassandra_access_ssl` | `cassandra_ssl_client_encryption_enabled` of the first host, else `false` | Connect with TLS. |
+| `cassandra_access_ssl_ca_file` | `""` | CA chain file on the first host. Required with TLS. |
 | `cassandra_access_superuser_name` | `""` | New superuser. Required. Must not be `cassandra`. |
 | `cassandra_access_superuser_password` | `""` | Its password. Required. Must differ from `cassandra_access_default_password`. |
-| `cassandra_access_default_password` | `cassandra` | Password of `cassandra` on a new node. |
+| `cassandra_access_default_password` | `cassandra` | Password of `cassandra`. A password other than `cassandra` is a secret: keep it in Ansible Vault. |
 | `cassandra_access_disable_default_superuser` | `true` | Take the login and the superuser right away from `cassandra`. |
 | `cassandra_access_system_auth_rf_max` | `3` | Most copies of `system_auth` in each datacenter. |
-| `cassandra_access_repair` | `true` | Run `nodetool repair --full system_auth` after a change of the replication. |
-| `cassandra_access_nodetool` | `{{ cassandra_home_dir }}/bin/nodetool` when the cassandra role ran in the same play, else `nodetool` | `nodetool` to run. |
+| `cassandra_access_repair` | `true` | Repair `system_auth` after a change of its replication, and while the marker exists. |
+| `cassandra_access_repair_marker` | `/var/lib/cassandra-access/system_auth_repair_pending` | File on the first host that marks a repair of `system_auth` as pending. |
+| `cassandra_access_nodetool` | `cassandra_home_dir` of each host plus `/bin/nodetool` when the cassandra role ran in the same play, else `nodetool` | `nodetool` to run on each host. |
 | `cassandra_access_cache_wait` | `180` | Seconds to wait for a change of a login to take effect. |
 | `cassandra_access_keyspaces` | `[]` | Application keyspaces. |
-| `cassandra_access_roles` | see [Example roles](#example-roles-opinion) | Roles without a login. |
-| `cassandra_access_users` | `[]` | Users with a login. |
+| `cassandra_access_roles` | see [Example roles](#example-roles) | Roles without a login. See [Fields of a role](#fields-of-a-role). |
+| `cassandra_access_users` | `[]` | Users with a login. See [Fields of a user](#fields-of-a-user). |
 
-Names of roles, users and keyspaces must match `^[a-z][a-z0-9_]{0,47}$`. Names in `cassandra_access_keyspaces` must not start with `system`. A password must not start or end with a space and must not hold a line break, because `cqlsh` reads it from an INI file. The role checks all settings before any CQL runs, and the error names the variable.
+Names of roles, users and keyspaces must match `^[a-z][a-z0-9_]{0,47}\Z`. Names in `cassandra_access_keyspaces` must not start with `system`. The role puts each name in double quotes in CQL, so a name such as `select` works. The role checks all settings before any CQL runs, and the error names the variable.
 
 The `nodetool` of a tar install is in `/opt/cassandra/bin`, which is not on the path of an Ansible task. When the cassandra role runs in the same play, the role finds it from `cassandra_home_dir`. In a separate play, set `cassandra_access_nodetool: /opt/cassandra/bin/nodetool`.
 
+### Fields of a role
+
+| Field | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `name` | yes | | Role name. Not `cassandra`, not the new superuser, not a user name. |
+| `state` | no | `present` | `absent` drops the role with `DROP ROLE IF EXISTS`. |
+| `permissions` | no | `[]` | List of `{permission, resource}` to grant. |
+| `member_of` | no | `[]` | Other roles to grant to this role. They may come later in the list. |
+
+`permission` is one of `ALTER`, `AUTHORIZE`, `CREATE`, `DESCRIBE`, `DROP`, `EXECUTE`, `MODIFY`, `SELECT`, `SELECT_MASKED` or `UNMASK`. `SELECT_MASKED` and `UNMASK` exist from Cassandra 5.0.
+
+`resource` is `keyspaces`, which means each keyspace in `cassandra_access_keyspaces`, or one of `ALL KEYSPACES`, `KEYSPACE <name>`, `TABLE <keyspace>.<table>`, `ALL ROLES`, `ROLE <name>`, `ALL FUNCTIONS`, `ALL FUNCTIONS IN KEYSPACE <name>` or `ALL MBEANS`. The role refuses `ROLE cassandra`, `ROLE <new superuser>` and any resource in `system_auth`. Such a grant would let a role change a superuser or read the password hashes.
+
+### Fields of a user
+
+| Field | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `name` | yes | | User name. Not `cassandra`, not the new superuser, not a role name. |
+| `password` | with `state: present` | | Password. Keep it in Ansible Vault. |
+| `roles` | no | `[]` | Roles to grant to the user. |
+| `state` | no | `present` | `absent` drops the user with `DROP ROLE IF EXISTS`. It needs no password. |
+
+## Passwords
+
+A password must not start or end with a space and must not hold a line break, because `cqlsh` reads it from an INI file.
+
+Keep every password in Ansible Vault:
+
+```bash
+ansible-vault encrypt_string --stdin-name vault_orders_app_password
+```
+
+A password in plain YAML is a template. With `{{`, `{%` or `{#` in it, Ansible changes the password or fails on the first task that reads it. On ansible-core 2.22.1, the error then shows the line of the vars file, password included, also for a task with `no_log: true`. A value from Ansible Vault, or a value marked `!unsafe`, is not a template:
+
+```yaml
+cassandra_access_superuser_password: !unsafe "a{{password"
+```
+
 ## Why the default login is a risk
 
-A new Cassandra node with `PasswordAuthenticator` creates the superuser `cassandra` with the password `cassandra`. The name and the password are in the Cassandra documentation. Any client that reaches port 9042 can log in with them, read and change every table, and create new superusers. Firewalls lower the risk but do not remove it. The default login stays until someone changes it.
+A new Cassandra node with `PasswordAuthenticator` creates the superuser `cassandra` with the password `cassandra`. The name and the password are in the [Apache Cassandra documentation](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/security.html#password-authentication). Any client that reaches port 9042 can log in with them, read and change every table, and create new superusers. Firewalls lower the risk but do not remove it. The default login stays until someone changes it.
 
 ## The order
 
 Tools and agents that log in as `cassandra` stop working once the role disables it. Change the login in this order:
 
 1. Run the role with `cassandra_access_disable_default_superuser: false`. It creates the new superuser and prints a warning that `cassandra` still logs in.
-2. Switch every tool and agent that uses `cassandra` to another login. (Opinion: a user with only the rights it needs is better than the new superuser.)
+2. Switch every tool and agent that uses `cassandra` to another login.
 3. Check that each of them still works.
 4. Run the role again with `cassandra_access_disable_default_superuser: true`.
 
-The role keeps a safe order inside one run as well. It creates the new superuser, checks that it logs in, and only then disables `cassandra`. On every run, it checks that the login as `cassandra` with `cassandra_access_default_password` is refused, and fails when it still works. A run that stops half way therefore cannot leave the default login active: the next run finds the new superuser, disables `cassandra` and checks again.
+The role keeps a safe order inside one run as well. It creates the new superuser, checks that it logs in, and only then disables `cassandra`. On every run, it checks that the login as `cassandra` with `cassandra_access_default_password` is refused, and fails when it still works.
 
-The role first tries the new superuser. When that login fails, it tries `cassandra`. When neither works, it fails with:
+A run that stops half way can leave the default login active until the next run. Run the role again after any failure. The next run finds the new superuser, disables `cassandra` and checks again.
 
-```text
-Neither dbadmin nor cassandra can log in. If the password of dbadmin was changed, set cassandra_access_superuser_password to the current one.
-```
+The role first tries the new superuser. When Cassandra refuses that login, it tries `cassandra`. See [Troubleshooting](#troubleshooting) for the messages when neither works.
 
 The role does not change the password of the new superuser. To change it, run `ALTER ROLE` by hand, then set the new password in the vault.
 
-`cassandra` keeps a random password of 40 characters that is never stored. (Opinion: disable `cassandra` instead of dropping it.)
+`cassandra` keeps a random password of 40 characters that is never stored. The role disables `cassandra` instead of dropping it. The Apache Cassandra documentation disables it with `ALTER ROLE cassandra WITH SUPERUSER = false AND LOGIN = false`, and a disabled role can be enabled again by a superuser.
 
 ## system_auth replication
 
-Cassandra 5.0 keeps one copy of `system_auth` by default. When the node that holds a login is down, that login fails.
+Cassandra 4.1 and 5.0 keep one copy of `system_auth` by default. When the node that holds a login is down, that login fails.
 
-The role sets `NetworkTopologyStrategy` with one entry for each datacenter. Each datacenter gets `cassandra_access_system_auth_rf_max` copies (default 3), or its number of nodes when it has fewer. (Opinion: 3 copies in each datacenter.)
+The role sets `NetworkTopologyStrategy` with one entry for each datacenter. Each datacenter gets `cassandra_access_system_auth_rf_max` copies (default 3), or its number of nodes when it has fewer.
 
 The role counts the nodes from the inventory group, not from the hosts of the play. A run with `--limit` therefore sets the same factor as a full run. The role reads the datacenters of the cluster from `system.local` and `system.peers_v2`, and the datacenters of the inventory from `cassandra_dc` of each host. It fails when the two differ, and names both.
 
-The role reads the current replication from `system_schema.keyspaces`, and runs `ALTER KEYSPACE` only when it differs. After a change, and with `cassandra_access_repair: true`, it runs `nodetool repair --full system_auth` on each host, one at a time.
+The role reads the current replication from `system_schema.keyspaces`, and runs `ALTER KEYSPACE` only when it differs.
 
-## Example roles (opinion)
+### Repair
 
-The four default roles, their names and their rights are an opinion. Set `cassandra_access_roles` to replace them.
+With `cassandra_access_repair: true` (the default), the role:
+
+1. writes the marker file `cassandra_access_repair_marker` on the first host, mode `0600`, before it changes the replication;
+2. changes the replication;
+3. runs `nodetool repair --full system_auth` on each host of the group, one at a time;
+4. removes the marker once every host is repaired.
+
+A run also repairs every host when it finds the marker, with or without a change. A repair that failed or was interrupted therefore runs again on the next run. The marker is on the first host of the group. After a change of the inventory order, the role does not see a marker on the old first host.
+
+With `cassandra_access_repair: false`, the role writes no marker and runs no repair. The repair is then left to the operator, on each node, one at a time:
+
+```bash
+nodetool repair --full system_auth
+```
+
+## Example roles
+
+The four default roles are `readonly`, `readwrite`, `dba` and `security`. Set `cassandra_access_roles` to replace them.
 
 | Role | Rights |
 |------|--------|
@@ -130,13 +210,13 @@ The four default roles, their names and their rights are an opinion. Set `cassan
 | `dba` | `CREATE` on `ALL KEYSPACES`; `ALTER`, `DROP`, `SELECT` and `MODIFY` on each listed keyspace |
 | `security` | `CREATE`, `ALTER`, `DROP`, `AUTHORIZE` and `DESCRIBE` on `ALL ROLES` |
 
-`resource: keyspaces` means each keyspace in `cassandra_access_keyspaces`. Any other resource is used as written in CQL: `ALL KEYSPACES`, `KEYSPACE <name>`, `TABLE <keyspace>.<table>`, `ALL ROLES`, `ROLE <name>`, `ALL FUNCTIONS`, `ALL FUNCTIONS IN KEYSPACE <name>` or `ALL MBEANS`. `member_of` lists other roles to grant to the role. With an empty `cassandra_access_keyspaces`, the four roles exist, but only `dba` and `security` have rights.
+With an empty `cassandra_access_keyspaces`, the four roles exist, but only `dba` and `security` have rights.
 
-(Opinion: rights on listed keyspaces instead of `ALL KEYSPACES`.) A role with `SELECT ON ALL KEYSPACES` reads every application keyspace, also those created later. In the tests it could not read `system_auth.roles`, so it does not see the password hashes. See [Results of the tests](#results-of-the-tests).
+A role with `SELECT ON ALL KEYSPACES` reads every application keyspace, also those created later. On Cassandra 5.0.9 in the tests, it could not read `system_auth.roles`, so it did not see the password hashes. See [Results of the tests](#results-of-the-tests).
 
 `dba` keeps `CREATE ON ALL KEYSPACES`, so it can create new keyspaces. Cassandra gives the creator of a keyspace all rights on it.
 
-`security` is in effect a superuser. With `AUTHORIZE ON ALL ROLES`, it can grant itself any role, including a superuser role. Give it only to people who may act as a superuser.
+`security` is in effect a superuser. With `AUTHORIZE ON ALL ROLES`, it can grant itself any role, including a superuser role. On Cassandra 5.0.9 in the tests, a member of `security` granted the new superuser to another role. Give it only to people who may act as a superuser.
 
 Grants are additive. The role grants each permission that is missing, and never revokes one. A permission removed from the list stays until it is revoked by hand:
 
@@ -144,25 +224,19 @@ Grants are additive. The role grants each permission that is missing, and never 
 REVOKE MODIFY ON KEYSPACE orders FROM readwrite;
 ```
 
-A role with `state: absent` is dropped with `DROP ROLE IF EXISTS`.
-
 ## Users
-
-Each user in `cassandra_access_users` is `{name, password, roles, state}`. Keep the passwords in Ansible Vault:
-
-```bash
-ansible-vault encrypt_string --stdin-name vault_orders_app_password
-```
 
 For a user with `state: present` (the default), the role:
 
 1. creates the user with `CREATE ROLE IF NOT EXISTS ... WITH PASSWORD = '...' AND LOGIN = true` when it does not exist;
-2. tries to log in as the user. When the login fails, it sets the password from the list with `ALTER ROLE ... WITH PASSWORD = '...' AND LOGIN = true`, clears the auth caches and waits until the new password logs in;
+2. tries to log in as the user. When Cassandra refuses the login, it sets the password from the list with `ALTER ROLE ... WITH PASSWORD = '...' AND LOGIN = true`, clears the auth caches and waits until the new password logs in;
 3. grants each role in `roles` that the user does not have yet.
 
-The role never reads the stored password hash. A failed test login is how it finds a new password. Roles are granted, never revoked, like the permissions.
+The role never reads the stored password hash. A refused test login is how it finds a new password. So any refused login resets the user to the password in the inventory and gives it the login right again, and the run reports a change. A password changed by hand, or a `LOGIN = false` set by hand, is undone on the next run. The inventory must be the only source of these passwords.
 
-A user with `state: absent` is dropped with `DROP ROLE IF EXISTS`. It needs no password.
+The role does not manage superusers as users. It stops before any change when a user in `cassandra_access_users` exists as a superuser role.
+
+Roles are granted, never revoked, like the permissions.
 
 ## Logging in by hand
 
@@ -170,6 +244,12 @@ A user with `state: absent` is dropped with `DROP ROLE IF EXISTS`. It needs no p
 
 ```bash
 /opt/cassandra-cqlsh-venv/bin/cqlsh -u dbadmin <address>
+```
+
+With client TLS on, add `--ssl`, and point `SSL_CERTFILE` at the CA chain file:
+
+```bash
+SSL_CERTFILE=/path/to/ca-chain.pem /opt/cassandra-cqlsh-venv/bin/cqlsh --ssl -u dbadmin <address>
 ```
 
 Never put a password on the command line with `-p`. Other users of the host can see it in the process list, and the shell keeps it in its history. For scripts, use a credentials file that only its owner can read:
@@ -197,13 +277,13 @@ nodetool invalidaterolescache
 nodetool invalidatepermissionscache
 ```
 
-Then it repeats the login check every 10 seconds until it gives the wanted result, for up to `cassandra_access_cache_wait` seconds (default 180).
+Then it repeats the login check every 10 seconds until it gives the wanted result, for up to `cassandra_access_cache_wait` seconds (default 180). These `nodetool` commands exist from Cassandra 4.1 (CASSANDRA-16404).
 
 ## TLS
 
 With `cassandra_access_ssl: true`, `cqlsh` connects with TLS and checks the certificate of the node. `cassandra_access_ssl` follows `cassandra_ssl_client_encryption_enabled` by default.
 
-`cassandra_access_ssl_ca_file` is the CA chain file on the Cassandra node that signed the node certificates, for example `/etc/cassandra/tls/client-ca-chain.pem` from the `pki` role. It is required with TLS.
+`cassandra_access_ssl_ca_file` is the CA chain file on the first host that signed the node certificates. It is required with TLS. Any CA chain file on the node works. The `pki` role, once it is in the collection, will write one to `/etc/cassandra/tls/client-ca-chain.pem`.
 
 The role writes `cqlshrc` with:
 
@@ -216,17 +296,64 @@ certfile = /etc/cassandra/tls/client-ca-chain.pem
 validate = true
 ```
 
-`validate = true` checks that the CA file signed the node certificate. The `cqlsh` from PyPI does not check the host name: in the tests, a connection by a name that is not in the certificate worked. (Opinion: use a CA that signs only Cassandra nodes.)
+`cqlsh` reads `SSL_VALIDATE` and `SSL_CERTFILE` from the environment before `cqlshrc`, so the role sets both on the `cqlsh` task.
 
-Logins with a client certificate are not supported.
+`validate = true` checks that the CA file signed the node certificate. On Cassandra 5.0.9 with `cqlsh` 6.2.x in the tests, `cqlsh` did not check the host name: a connection by a name that is not in the certificate worked.
+
+## Security notes
+
+- With `cassandra_access_ssl: false`, the passwords of `CREATE ROLE` and `ALTER ROLE` cross the network in clear text, from `cqlsh` to `cassandra_access_address`. The default address is the RPC address of the first host, not `localhost`. Use TLS in production.
+- The audit log does not hold the passwords. On Cassandra 5.0.9 in the tests, the audit log was written by `FileAuditLogger` with the categories `DDL`, `DCL`, `AUTH` and `ERROR`.
+- With `cassandra_access_disable_default_superuser: true`, every run checks that the login as `cassandra` is refused. So each run writes a failed `AUTH` event for `cassandra` to the audit log.
+- The role does not hide a password that Ansible prints in its own error output. See [Passwords](#passwords).
+
+## Troubleshooting
+
+| Message | Cause |
+|---------|-------|
+| `Neither <superuser> nor cassandra can log in.` | Cassandra refused both logins. The password of the new superuser in the inventory is wrong, and `cassandra` is disabled or has another password. |
+| `<superuser> exists, but its login with cassandra_access_superuser_password failed.` | The new superuser exists, with another password, or without the login right. The role stops before any change. |
+| `cqlsh on <host> could log in to <address>:<port> neither as <superuser> nor as cassandra ... Cassandra did not refuse the login.` | No login was refused: the node is down, the address, the port or the TLS settings are wrong, or the cluster could not read `system_auth`. The message ends with the output of `cqlsh`. |
+| `Cassandra neither accepted nor refused the login of <user> ...` | The same causes, for the login check of a user. The role stops before it resets the password. |
+| `The login as cassandra with cassandra_access_default_password still works after <n> tries` | The auth caches did not clear in time. Check that `nodetool` works on each host, or raise `cassandra_access_cache_wait`. |
+| `nodetool <command> failed on <host>` | Wrong `cassandra_access_nodetool`, or a wrong JMX login in `cassandra_jmx_user` and `cassandra_jmx_password`. |
+| `cassandra_access needs Cassandra 4.1 or later` | The cluster runs an older Cassandra. See [Compatibility](#compatibility). |
+
+A login of `cassandra` is read at `QUORUM`, and the other logins at `LOCAL_ONE`, as the [Apache Cassandra documentation](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/security.html#password-authentication) states. With nodes of a datacenter down, a login can fail for that reason alone.
+
+When no superuser can log in, the role cannot help. The Apache Cassandra documentation describes the authenticator and authorizer settings in [Security](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/security.html), but it gives no procedure to regain a lost superuser login. This role does not describe one either.
+
+## Limitations
+
+- The role does not change the password of the new superuser.
+- The role never revokes a permission or a role.
+- Logins with a client certificate are not supported.
+- Every Molecule scenario has one node. The paths for several nodes and datacenters are not tested.
+- CQL runs on the first host of the group, also with `--limit`.
+- Check mode only checks the settings.
+- Cassandra 4.1 or later. Only 5.0.9 is tested.
+
+## Opinions
+
+These choices are opinions of the role, not rules of Cassandra:
+
+- 3 copies of `system_auth` in each datacenter by default.
+- The four example roles, their names and their rights.
+- Rights on listed keyspaces instead of `ALL KEYSPACES`.
+- Disable `cassandra` instead of dropping it.
+- Tools and agents get a user with only the rights they need, not the new superuser.
+- A CA that signs only Cassandra nodes, because `cqlsh` does not check the host name.
 
 ## Compatibility
 
 | Cassandra | Status |
 |-----------|--------|
 | 5.0 | Tested (5.0.9) |
-| 4.1 | Untested |
-| 3.11 | Untested |
+| 4.1 | Supported, not tested |
+| 4.0 | Not supported: no `nodetool invalidatecredentialscache`, `invalidaterolescache` or `invalidatepermissionscache` |
+| 3.11 | Not supported: no `system.peers_v2` and none of those `nodetool` commands |
+
+The role reads `release_version` in step 1 and stops before any change on a version older than 4.1.
 
 ## Results of the tests
 
@@ -243,7 +370,7 @@ The Molecule scenarios settle these questions on Cassandra 5.0.9, with the `cqls
 | Does it connect with TLS 1.3 and P-384 only? | Yes. With `TLSv1.3`, `TLS_AES_256_GCM_SHA384` and `-Djdk.tls.namedGroups=secp384r1` on the node, `cqlsh` connected. `openssl s_client` with TLS 1.2, or with TLS 1.3 and P-256, was refused. |
 | Does `validate = true` check the host name? | No. It checks that the CA file signed the node certificate. A connection by a name that is not in the certificate worked. Only a trusted CA file protects the connection. |
 | What does `cqlsh` return when a statement from stdin fails? | 2, and stderr holds `<stdin>:<line>:` before the error. A failed connection or login returns 1. |
-| Does the audit log hide the password of `CREATE ROLE`? | Yes. With `FileAuditLogger` and the `DCL` category, `CREATE ROLE` is in the audit log, but none of the passwords that `CREATE ROLE` and `ALTER ROLE` set is. |
+| Does the audit log hide the password of `CREATE ROLE`? | Yes. With `FileAuditLogger` and the categories `DDL`, `DCL`, `AUTH` and `ERROR`, `CREATE ROLE` is in the audit log, but none of the passwords that `CREATE ROLE` and `ALTER ROLE` set is. |
 
 ## Testing
 
@@ -255,9 +382,11 @@ molecule test -s default
 | Scenario | What it checks |
 |----------|----------------|
 | `default` | New superuser, `cassandra` disabled, `system_auth` replication and repair, the rights of the four roles, a new password, a removed user, no leftover files, idempotence, the questions above |
-| `interrupted` | `molecule_admin` exists and `cassandra` still logs in as a superuser. The run disables `cassandra`. |
+| `interrupted` | `molecule_admin` exists, `cassandra` still logs in as a superuser, a repair of `system_auth` is pending, and a killed run left its login folder. The run disables `cassandra`, repairs `system_auth`, removes the marker and removes the folder. |
 | `tls` | Client TLS 1.3 only, PEM files, P-384 only. A connection without TLS is refused. |
-| `keep-default` | `cassandra_access_disable_default_superuser: false` keeps the default login and prints the warning. |
-| `rejected` | Each wrong setting fails before any CQL runs, and a failed statement fails the task. |
+| `keep-default` | `cassandra_access_disable_default_superuser: false` keeps the default login and prints the warning. A role is a member of a role later in the list, and a role is named `select`. |
+| `rejected` | Each wrong setting fails before any change, with an error that names it: wrong names, passwords, grants, paths of `cqlsh` and `nodetool`, a Cassandra that is too old, a new superuser with another password, and a user that is a superuser role. A connection error does not count as a refused login, and a failed statement fails the task. |
 
-CI checks the output of converge, which runs with `--diff` and `-vvv`, for the test passwords and for `PRIVATE KEY`.
+Each scenario installs Cassandra 5.0.9 on one node in `prepare.yml`.
+
+CI checks the output of converge, idempotence, side_effect and verify for every test password and for `PRIVATE KEY`. It sets `COLUMNS` to 10000, so that Molecule does not wrap a line, and with it a password, at the width of the terminal. The `default` scenario runs with `--diff` and `-vvv`.
