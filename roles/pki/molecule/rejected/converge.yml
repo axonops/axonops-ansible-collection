@@ -300,3 +300,38 @@
               - "ansible_failed_result.msg is search('The root CA ' ~ rejected_base ~ '/pki-shortroot/root/ca.crt expires on')"
               - "ansible_failed_result.msg is search('before a new certificate of 90 days would')"
             fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case IPv6 address in a long form
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_server_extra_san: ["IP:fd00:0:0:0:0:0:0:1"]
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search('IP:fd00:0:0:0:0:0:0:1 as IP:fd00::1')"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case CA key that cannot be read
+      vars:
+        pki_dir: "{{ rejected_base }}/pki-unread"
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search(rejected_base ~ '/pki-unread/internode/ca.key cannot be read')"
+            fail_msg: "{{ ansible_failed_result.msg }}"

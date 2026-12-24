@@ -61,6 +61,57 @@
     gather_subset: ["!all", "!min", network]
   when: ansible_facts['default_ipv4'] is not defined
 
+# OpenSSL writes IPv6 addresses in one short lowercase form. A name in another form would never
+# match the certificate, so the CA host writes the IPv6 names into a throwaway CSR and reads them back.
+- name: Check the form of the IPv6 subject alternative names
+  when: _pki_ipv6_san | length > 0
+  vars:
+    _pki_ipv6_san: "{{ pki_server_san | select('match', 'IP:.*:') | list }}"
+  block:
+    - name: Make a throwaway key in memory for the check
+      community.crypto.openssl_privatekey_pipe:
+        type: ECC
+        curve: "{{ pki_key_curve }}"
+      delegate_to: "{{ pki_ca_host }}"
+      run_once: true
+      become: "{{ pki_ca_become }}"
+      check_mode: false
+      register: _pki_san_key
+      changed_when: false
+      no_log: true
+      diff: false
+
+    - name: Write the IPv6 names into a throwaway CSR
+      community.crypto.openssl_csr_pipe:
+        privatekey_content: "{{ _pki_san_key.privatekey }}"
+        subject_alt_name: "{{ _pki_ipv6_san }}"
+        use_common_name_for_san: false
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      check_mode: false
+      register: _pki_san_csr
+      changed_when: false
+      diff: false
+
+    - name: Read the IPv6 names back
+      community.crypto.openssl_csr_info:
+        content: "{{ _pki_san_csr.csr }}"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      check_mode: false
+      register: _pki_san_info
+
+    - name: Check that each IPv6 name is in the form OpenSSL writes
+      ansible.builtin.assert:
+        that: _pki_wrong | length == 0
+        fail_msg: >-
+          Write {% for p in _pki_wrong %}{{ p.0 }} as {{ p.1 }}{{ ', ' if not loop.last }}{% endfor %}
+          in pki_server_san or pki_server_extra_san. In another form the name never matches the
+          certificate.
+        quiet: true
+      vars:
+        _pki_wrong: "{{ _pki_ipv6_san | zip(_pki_san_info.subject_alt_name) | rejectattr('0', 'in', _pki_san_info.subject_alt_name) | list }}"
+
 - name: Look for the CA files on the CA host
   ansible.builtin.stat:
     path: "{{ pki_dir }}/{{ item.0 }}/{{ item.1 }}"
@@ -86,6 +137,8 @@
 
 - name: Check the CA tree before CAs are created
   when: not (_pki_server_only | default(false))
+  vars:
+    _pki_trusted_missing: "{{ _pki_ca_crt_missing | select('in', ['root'] + _pki_issuing_cas) | list }}"
   block:
     - name: Fail when the root CA certificate is missing but lower CAs exist
       ansible.builtin.fail:
@@ -112,21 +165,22 @@
         path: "{{ pki_server_dir }}/internode-ca.pem"
         get_checksum: false
       register: _pki_node_trust
-      when: _pki_ca_crt_missing | length > 0
+      when: _pki_trusted_missing | length > 0
 
-    # Nodes that trust the earlier CAs would not trust certificates from new ones.
+    # Nodes that trust the earlier CAs would not trust certificates from new ones. Only the root and
+    # the issuing CAs count: the nodes do not trust the AxonOps CA, so it can be added at any time.
     - name: Fail when CAs are missing but a node trusts an earlier CA
       ansible.builtin.assert:
         that: _pki_trusting | length == 0 or pki_allow_new_ca | bool
         fail_msg: >-
-          These CAs do not exist in {{ pki_dir }} on {{ pki_ca_host }}: {{ _pki_ca_crt_missing | join(', ') }}.
+          These CAs do not exist in {{ pki_dir }} on {{ pki_ca_host }}: {{ _pki_trusted_missing | join(', ') }}.
           But these nodes already hold {{ pki_server_dir }}/internode-ca.pem from an earlier run:
           {{ _pki_trusting | join(', ') }}. Restore {{ pki_dir }} from the backup, or set pki_allow_new_ca to true to create
           new CAs with the same names.
         quiet: true
       vars:
         _pki_trusting: "{{ ansible_play_hosts | select('in', hostvars) | map('extract', hostvars) | selectattr('_pki_node_trust.stat.exists', 'defined') | selectattr('_pki_node_trust.stat.exists') | map(attribute='inventory_hostname') | list }}"
-      when: _pki_ca_crt_missing | length > 0
+      when: _pki_trusted_missing | length > 0
 
 - name: Read the CA certificates that exist
   community.crypto.x509_certificate_info:
@@ -197,7 +251,8 @@
     _pki_bad: "{{ (_pki_bad_text | default('', true)).split('|') | map('trim') | select | list }}"
     # A template of control blocks alone can come back as None when it renders nothing.
     _pki_bad_text: >-
-      {% for r in _pki_ca_key_info.results %}{% if not (r.can_parse_key | default(false)) %}pki_{{ r.item }}_ca_passphrase
+      {% for r in _pki_ca_key_info.results %}{% if not (r.can_load_key | default(false)) %}{{ pki_dir }}/{{ r.item }}/ca.key
+      cannot be read.|{% elif not (r.can_parse_key | default(false)) %}pki_{{ r.item }}_ca_passphrase
       does not open {{ pki_dir }}/{{ r.item }}/ca.key.|{% elif not (r.key_is_consistent | default(true)) %}{{ pki_dir }}/{{ r.item }}/ca.key
       is not a consistent key.|{% elif r.item in _pki_crt_pub and _pki_crt_pub[r.item] != r.public_key %}{{ pki_dir }}/{{ r.item }}/ca.key
       does not match {{ pki_dir }}/{{ r.item }}/ca.crt.|{% endif %}{% endfor %}

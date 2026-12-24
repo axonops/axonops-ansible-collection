@@ -110,7 +110,7 @@ jobs:
         run: |
           if [ "${{ matrix.scenario }}" = default ]; then logs="converge.log idempotence.log verify.log"; else logs="test.log"; fi
           for f in $logs; do test -s "$f"; done
-          ! grep -F -e molecule-root-passphrase -e molecule-internode-passphrase -e molecule-client-passphrase -e molecule-wrong-passphrase -e 'PRIVATE KEY' $logs
+          ! grep -F -e molecule-root-passphrase -e molecule-internode-passphrase -e molecule-client-passphrase -e molecule-axonops-passphrase -e molecule-wrong-passphrase -e 'PRIVATE KEY' $logs
 
   molecule-older-ansible:
     # An older ansible-core, which evaluates conditions and filters differently.
@@ -159,4 +159,4 @@ jobs:
         shell: bash
         run: |
           for f in test-default.log test-renew.log test-rejected.log; do test -s "$f"; done
-          ! grep -F -e molecule-root-passphrase -e molecule-internode-passphrase -e molecule-client-passphrase -e molecule-wrong-passphrase -e 'PRIVATE KEY' test-default.log test-renew.log test-rejected.log
+          ! grep -F -e molecule-root-passphrase -e molecule-internode-passphrase -e molecule-client-passphrase -e molecule-axonops-passphrase -e molecule-wrong-passphrase -e 'PRIVATE KEY' test-default.log test-renew.log test-rejected.log

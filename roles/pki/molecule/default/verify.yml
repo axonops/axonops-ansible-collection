@@ -292,6 +292,28 @@
       ansible.builtin.assert:
         that: pki_renewed_files == []
 
+    # The AxonOps CA added to a tree that the nodes trust already. No node trusts it yet,
+    # so the role must not ask for pki_allow_new_ca.
+    - name: Add the AxonOps CA to the running tree
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+      vars:
+        pki_axonops_ca_enabled: true
+
+    - name: Read the AxonOps CA certificate  # noqa: run-once[task]
+      community.crypto.x509_certificate_info:
+        path: "{{ pki_dir }}/axonops/ca.crt"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_axonops
+
+    - name: The AxonOps CA comes from the root, and no node certificate is renewed
+      ansible.builtin.assert:
+        that:
+          - pki_renewed_files == []
+          - pki_verify_axonops.issuer.commonName == 'Cassandra root CA'
+          - pki_verify_axonops.subject.commonName == 'AxonOps CA'
+
     # Criterion 15 and an offline root: with all CAs in place, the root key and its passphrase
     # are not needed. The key goes back at the end of this part.
     - name: Move the root CA key away  # noqa: run-once[task]

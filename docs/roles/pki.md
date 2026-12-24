@@ -119,7 +119,7 @@ The files in `pki_internode_extra_trusted_cas` and `pki_client_extra_trusted_cas
 
 `pki_server_san` is `DNS:<inventory_hostname>`, then `IP:` with the default IPv4 address of the node, then `pki_server_extra_san`. An inventory name that is an address goes in as `IP:` only.
 
-The role compares the names in the certificate with `pki_server_san` on each run. OpenSSL prints an IPv6 address in its short lowercase form, for example `IP:fd00::1`. Write IPv6 addresses in that form. In any other form, such as `IP:fd00:0:0:0:0:0:0:1`, the role sees a difference on every run and renews each time.
+The role compares the names in the certificate with `pki_server_san` on each run. OpenSSL prints an IPv6 address in its short lowercase form, for example `IP:fd00::1`. Write IPv6 addresses in that form. In any other form, such as `IP:fd00:0:0:0:0:0:0:1`, the name would never match the certificate. The role therefore checks the form of each IPv6 name before any change, and stops with the form to use.
 
 ## The cassandra user
 
@@ -146,7 +146,7 @@ The [cassandra](cassandra.md) role creates the user when it installs Cassandra, 
 
 `pki_dir` defaults to `{{ playbook_dir }}/pki`, so it moves with the playbook. In production a fixed absolute path is safer (opinion). `pki_dir` must be an absolute path, or the role stops.
 
-The role creates the CAs that have no `ca.crt` in `pki_dir`. A wrong or empty `pki_dir` would then lead to new CAs that no node trusts. To prevent this, the role checks `pki_server_dir/internode-ca.pem` on the nodes before it creates a CA. When a node already has that file, the role stops and creates nothing. Set `pki_allow_new_ca: true` to create the new CAs anyway, for example after a planned removal of a lost CA.
+The role creates the CAs that have no `ca.crt` in `pki_dir`. A wrong or empty `pki_dir` would then lead to new CAs that no node trusts. To prevent this, the role checks `pki_server_dir/internode-ca.pem` on the nodes before it creates the root, internode or client CA. When a node already has that file, the role stops and creates nothing. The AxonOps CA does not count: no node trusts it, so it can be added to a running tree without `pki_allow_new_ca`. Set `pki_allow_new_ca: true` to create the new CAs anyway, for example after a planned removal of a lost CA.
 
 All CA work happens on one host, `pki_ca_host`. The role does not copy `pki_dir` to other hosts.
 
@@ -155,6 +155,7 @@ All CA work happens on one host, `pki_ca_host`. The role does not copy `pki_dir`
 `ca.key` and `ca.crt` of a CA belong together. A CA exists when its `ca.crt` exists.
 
 - When both files are missing, the role creates the CA.
+- When `ca.key` exists but `ca.crt` is missing, for example after a first run that stopped in the middle, the role keeps the key and creates only the certificate. The passphrase of that CA must open the existing key.
 - When `ca.crt` exists and `ca.key` is missing, the role makes no new key, because a new key would not match the certificate. It stops when that CA has to sign in the run, and names the missing file. In a run where the CA does not sign, the role goes on.
 - When `root/ca.crt` is missing but a lower CA exists, the role stops. A new root CA would not have signed the lower CAs.
 
@@ -290,7 +291,7 @@ With OpenBao, the [pki_agent](pki_agent.md) role issues and renews certificates 
 - The default subject alternative names hold the default IPv4 address only. Add IPv6 addresses and other names with `pki_server_extra_san`.
 - The AxonOps CA issues no certificate yet.
 - The role does not remove files. After an entry is removed from `pki_server_certificates`, its `<name>.d` folder, its key and `<name>.pem` stay on the nodes. Delete them by hand.
-- The check for an earlier CA on the nodes sees only the hosts of the current play batch.
+- The check for an earlier CA on the nodes sees only the hosts that are in the play at that point. It misses hosts left out with `--limit`, hosts of other play batches, and hosts that failed or could not be reached earlier in the play.
 
 ## Compatibility
 
@@ -359,9 +360,9 @@ MOLECULE_DISTRO=debian12 molecule test -s rejected
 
 All scenarios use the machine that runs Molecule as the CA host. They do not install Cassandra.
 
-- `default` starts two nodes and runs the role. It checks the CA tree, the node files, their owners and modes, the trust files, a second run with no change, a run without the root key and with an empty root passphrase, `tasks_from: server`, and extra trusted CAs.
+- `default` starts two nodes and runs the role. It checks the CA tree, the node files, their owners and modes, the trust files, a second run with no change, the AxonOps CA added to the running tree, a run without the root key and with an empty root passphrase, `tasks_from: server`, and extra trusted CAs.
 - `renew` starts two nodes with short lifetimes. It checks renewal with new keys, check mode, and renewal after a lost internode CA was created again with the same name.
-- `rejected` starts one node and runs the role with wrong settings: lifetimes, `pki_dir`, extended key usages, a missing user or group, missing passphrases, a wrong passphrase, a lost CA key, an extra trusted CA file with a key, CAs that expire too soon, and missing CAs while a node trusts an earlier CA. It checks that each case stops the role before any file changes.
+- `rejected` starts one node and runs the role with wrong settings: lifetimes, `pki_dir`, extended key usages, a missing user or group, missing passphrases, a wrong passphrase, a CA key that cannot be read, a lost CA key, an IPv6 name in a long form, an extra trusted CA file with a key, CAs that expire too soon, and missing CAs while a node trusts an earlier CA. It checks that each case stops the role before any file changes.
 
 The CI workflow also searches the logs of all runs for the test passphrases and for key headers.
 
