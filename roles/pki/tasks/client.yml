@@ -144,6 +144,36 @@
              or _pki_client_sources_now is skipped
              or (_pki_client_sources_now.content | b64decode) != _pki_client_sources }}
 
+    # A Java package does not always put keytool on the PATH: the java role links only java on
+    # Red Hat systems. A keytool next to the java on the PATH is the second choice.
+    - name: Find keytool on the keytool host
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          if command -v "$PKI_KEYTOOL" 2>/dev/null; then exit 0; fi
+          case "$PKI_KEYTOOL" in */*) exit 1 ;; esac
+          java=$(command -v java) || exit 1
+          keytool="$(dirname "$(readlink -f "$java")")/keytool"
+          test -x "$keytool" && echo "$keytool"
+        executable: /bin/bash
+      environment:
+        PKI_KEYTOOL: "{{ pki_keytool_path }}"
+      delegate_to: "{{ pki_keytool_host }}"
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      register: _pki_keytool_found
+      when: _pki_client_stores_due | bool
+
+    - name: Fail when keytool is not found
+      ansible.builtin.fail:
+        msg: >-
+          keytool ({{ pki_keytool_path }}, pki_keytool_path) was not found on {{ pki_keytool_host }} (pki_keytool_host),
+          and there is no keytool next to the java on the PATH. Install Java there, or set pki_keytool_path.
+      when:
+        - _pki_client_stores_due | bool
+        - _pki_keytool_found.rc != 0 or _pki_keytool_found.stdout_lines | length == 0
+
     - name: Read the client certificate
       community.crypto.x509_certificate_info:
         path: "{{ _pki_cdir }}/client.crt"
@@ -283,7 +313,7 @@
         - name: Import the CA certificates into the truststores
           ansible.builtin.command:
             argv:
-              - "{{ pki_keytool_path }}"
+              - "{{ _pki_keytool_found.stdout_lines | first }}"
               - -importcert
               - -noprompt
               - -storetype
