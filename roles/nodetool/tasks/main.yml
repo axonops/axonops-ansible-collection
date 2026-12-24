@@ -16,6 +16,17 @@
   ansible.builtin.import_tasks: wrapper.yml
   tags: [nodetool, nodetool_wrapper]
 
+# bash-completion and auditd come from packages. On a Debian or Ubuntu host
+# whose apt cache was never updated, apt finds no package.
+- name: Update apt cache (Debian/Ubuntu)
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - nodetool_completion_enabled or nodetool_auditd_enabled
+  tags: [nodetool, nodetool_shell, nodetool_auditd]
+
 - name: Shell completion and profile
   ansible.builtin.import_tasks: shell.yml
   tags: [nodetool, nodetool_shell]
