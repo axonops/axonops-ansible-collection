@@ -18,3 +18,5 @@ _pki_ca_with_passphrase: >-
      + (['internode'] if pki_internode_ca_passphrase | default('', true) | length > 0 else [])
      + (['client'] if pki_client_ca_passphrase | default('', true) | length > 0 else [])
      + (['axonops'] if pki_axonops_ca_passphrase | default('', true) | length > 0 else []) }}
+# Whether the truststore password is long enough for keytool. Holds a boolean only, never the password.
+_pki_client_password_ok: "{{ pki_client_truststore_password | default('', true) | length >= 6 }}"

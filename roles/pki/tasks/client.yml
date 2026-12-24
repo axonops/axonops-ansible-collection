@@ -1,0 +1,457 @@
+---
+# Creates the files for one application under pki_dir/clients/<pki_client_name> on the CA host:
+# ca.pem, truststore.p12, truststore.sources, and on request truststore.jks and a client certificate.
+# Runs with include_role and tasks_from: client. The CAs must exist.
+# keytool runs on pki_keytool_host in a temporary folder, which is removed at the end. No other
+# file on that host changes. A truststore holds public certificates only.
+- name: Check the settings
+  ansible.builtin.include_tasks: validate.yml
+  vars:
+    _pki_server_only: true
+
+- name: Check pki_client_name
+  ansible.builtin.assert:
+    # \Z and not $: $ also matches before a newline at the end.
+    that: pki_client_name is string and pki_client_name is match('[a-z0-9][a-z0-9_.-]{0,62}\Z')
+    fail_msg: >-
+      pki_client_name is "{{ pki_client_name }}". It must match ^[a-z0-9][a-z0-9_.-]{0,62}$:
+      lowercase letters, digits, '.', '_' and '-', 63 characters at most, starting with a letter or a digit.
+    quiet: true
+
+- name: Check the truststore password
+  ansible.builtin.assert:
+    that: _pki_client_password_ok | bool
+    fail_msg: pki_client_truststore_password is empty or shorter than 6 characters. keytool needs at least 6.
+    quiet: true
+  diff: false
+
+- name: Check pki_keytool_host
+  ansible.builtin.assert:
+    that: pki_keytool_host | default('', true) | length > 0
+    fail_msg: >-
+      pki_keytool_host is not set, and the inventory group {{ pki_cassandra_group }} (pki_cassandra_group)
+      has no host. Set pki_keytool_host to a host with Java.
+    quiet: true
+
+- name: Create the files for the application
+  run_once: true
+  vars:
+    _pki_cdir: "{{ pki_dir }}/clients/{{ pki_client_name }}"
+    _pki_client_stores: "{{ ['truststore.p12'] + (['truststore.jks'] if pki_client_jks | bool else []) }}"
+  block:
+    # Part 1 reads and checks. It changes nothing.
+    - name: Look for the client CA and the root CA certificates
+      ansible.builtin.stat:
+        path: "{{ pki_dir }}/{{ item }}/ca.crt"
+        get_checksum: false
+      loop: [client, root]
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_ca_stat
+
+    - name: Fail when a CA certificate is missing
+      ansible.builtin.fail:
+        msg: >-
+          These CA certificates do not exist: {{ _pki_absent | map('regex_replace', '^', pki_dir ~ '/') | map('regex_replace', '$', '/ca.crt') | join(', ') }}.
+          Run the whole pki role first to create the CAs.
+      vars:
+        _pki_absent: "{{ _pki_client_ca_stat.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
+      when: _pki_absent | length > 0
+
+    - name: Read the client CA and the root CA certificates
+      ansible.builtin.slurp:
+        src: "{{ pki_dir }}/{{ item }}/ca.crt"
+      loop: [client, root]
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_ca_slurp
+
+    # no_log, as a wrong file could hold a key.
+    - name: Read the extra trusted CA files
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: "{{ pki_client_extra_trusted_cas }}"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_extra_slurp
+      no_log: true
+
+    - name: Check that the extra trusted CA files hold certificates only
+      ansible.builtin.assert:
+        that: _pki_bad | length == 0
+        fail_msg: >-
+          These extra trusted CA files must hold certificates only, and at least one:
+          {{ _pki_bad | join(', ') }}.
+        quiet: true
+      vars:
+        _pki_bad: "{{ (_pki_extra_bad | default('', true)).split('|') | select | list }}"
+        _pki_extra_bad: >-
+          {% for r in _pki_client_extra_slurp.results %}{% set t = r.content | b64decode %}{% if 'PRIVATE KEY' in t
+          or 'BEGIN CERTIFICATE' not in t %}{{ r.item }}|{% endif %}{% endfor %}
+
+    # One alias for each certificate: client-ca, root-ca, then extra-1, extra-2 and so on.
+    - name: List the CA certificates of the application in order
+      ansible.builtin.set_fact:
+        _pki_client_pems: "{{ _pki_pems }}"
+        _pki_client_aliases: "{{ ['client-ca', 'root-ca'] + range(1, _pki_pems | length - 1) | map('regex_replace', '^', 'extra-') | list }}"
+      vars:
+        _pki_cert_re: '-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----'
+        _pki_texts: "{{ (_pki_client_ca_slurp.results + _pki_client_extra_slurp.results) | map(attribute='content') | map('b64decode') | list }}"
+        _pki_pems: "{{ _pki_texts | map('regex_findall', _pki_cert_re) | flatten }}"
+
+    - name: Read the CA certificates of the application
+      community.crypto.x509_certificate_info:
+        content: "{{ item }}"
+        valid_at:
+          server: "+{{ pki_server_days }}d"
+      loop: "{{ _pki_client_pems }}"
+      loop_control:
+        label: "{{ _pki_client_aliases[_pki_idx] }}"
+        index_var: _pki_idx
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      check_mode: false
+      register: _pki_client_ca_info
+
+    - name: Look for the files of the application
+      ansible.builtin.stat:
+        path: "{{ _pki_cdir }}/{{ item }}"
+        get_checksum: false
+      loop: [truststore.p12, truststore.jks, truststore.sources, client.key, client.crt]
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_stat
+
+    - name: Note the files of the application that exist
+      ansible.builtin.set_fact:
+        _pki_client_has: "{{ _pki_client_stat.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+        _pki_client_sources: "{{ _pki_client_ca_info.results | map(attribute='fingerprints.sha256') | map('upper') | join('\n') }}\n"
+
+    - name: Read truststore.sources
+      ansible.builtin.slurp:
+        src: "{{ _pki_cdir }}/truststore.sources"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_sources_now
+      when: "'truststore.sources' in _pki_client_has"
+
+    # The truststores are made again when the CA set changed or a truststore is missing.
+    - name: Work out whether the truststores are due
+      ansible.builtin.set_fact:
+        _pki_client_stores_due: >-
+          {{ 'truststore.p12' not in _pki_client_has
+             or (pki_client_jks | bool and 'truststore.jks' not in _pki_client_has)
+             or _pki_client_sources_now is skipped
+             or (_pki_client_sources_now.content | b64decode) != _pki_client_sources }}
+
+    - name: Read the client certificate
+      community.crypto.x509_certificate_info:
+        path: "{{ _pki_cdir }}/client.crt"
+        valid_at:
+          renew: "+{{ pki_renew_days }}d"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      check_mode: false
+      register: _pki_client_crt_info
+      when:
+        - pki_client_certificate | bool
+        - "'client.crt' in _pki_client_has"
+
+    - name: Read the public key of the client key
+      community.crypto.openssl_privatekey_info:
+        path: "{{ _pki_cdir }}/client.key"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      check_mode: false
+      register: _pki_client_key_info
+      when:
+        - pki_client_certificate | bool
+        - "'client.key' in _pki_client_has"
+      no_log: true
+
+    # The same reasons as for the node certificates, see server.yml.
+    - name: Work out whether the client certificate is due
+      ansible.builtin.set_fact:
+        _pki_client_due: >-
+          {{ pki_client_certificate | bool
+             and (pki_force_renew | bool
+                  or _ci is skipped or _ki is skipped
+                  or not _ci.valid_at.renew
+                  or _ci.subject_ordered != [['commonName', pki_client_name]]
+                  or (_ci.extended_key_usage | default([], true)) != ['TLS Web Client Authentication']
+                  or _ci.issuer_ordered != _pki_client_ca_info.results[0].subject_ordered
+                  or (_pki_client_ca_info.results[0].subject_key_identifier is not none
+                      and _ci.authority_key_identifier != _pki_client_ca_info.results[0].subject_key_identifier)
+                  or _ki.public_key != _ci.public_key
+                  or _ki.public_data.curve | default('') != pki_key_curve) }}
+      vars:
+        _ci: "{{ _pki_client_crt_info }}"
+        _ki: "{{ _pki_client_key_info }}"
+
+    - name: Fail when the client CA key is not in place but has to sign
+      ansible.builtin.fail:
+        msg: >-
+          {{ pki_dir }}/client/ca.key does not exist, but the client CA has to sign the certificate of
+          {{ pki_client_name }}. Restore the key from the backup.
+      when:
+        - _pki_client_due | bool
+        - "'client' in _pki_ca_key_lost"
+
+    - name: Check the passphrase of the client CA when it has to sign
+      ansible.builtin.assert:
+        that: "'client' in _pki_ca_with_passphrase"
+        fail_msg: pki_client_ca_passphrase is empty, but the client CA has to sign the certificate of {{ pki_client_name }}.
+        quiet: true
+      when: _pki_client_due | bool
+      diff: false
+
+    - name: Fail when the client CA or the root expires before a new certificate would
+      ansible.builtin.fail:
+        msg: >-
+          {% for r in _pki_expiring %}{{ r.subject.commonName | default(r.item) }} expires on
+          {{ (r.not_after | to_datetime('%Y%m%d%H%M%SZ')).strftime('%Y-%m-%d %H:%M UTC') }},
+          before a new certificate of {{ pki_server_days }} days would. {% endfor %}CA replacement
+          is not available in this version of the role.
+      vars:
+        _pki_expiring: "{{ _pki_client_ca_info.results[0:2] | rejectattr('valid_at.server') | list }}"
+      when:
+        - _pki_client_due | bool
+        - _pki_expiring | length > 0
+
+    # Part 2 makes the changes.
+    - name: Create the folders of the application
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - "{{ pki_dir }}/clients"
+        - "{{ _pki_cdir }}"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_dirs
+
+    - name: Write ca.pem
+      ansible.builtin.copy:
+        content: "{{ _pki_client_pems | join('\n') }}\n"
+        dest: "{{ _pki_cdir }}/ca.pem"
+        mode: "0644"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_ca_pem
+
+    - name: Make the truststores with keytool
+      when:
+        - _pki_client_stores_due | bool
+        - not ansible_check_mode
+      block:
+        - name: Create a temporary folder on the keytool host
+          ansible.builtin.tempfile:
+            state: directory
+            suffix: pki_client
+          delegate_to: "{{ pki_keytool_host }}"
+          register: _pki_keytool_tmp
+
+        # tempfile makes the folder with mode 0700. This keeps it so on any system.
+        - name: Keep the temporary folder private
+          ansible.builtin.file:
+            path: "{{ _pki_keytool_tmp.path }}"
+            state: directory
+            mode: "0700"
+          delegate_to: "{{ pki_keytool_host }}"
+
+        - name: Create a temporary folder on the control node
+          ansible.builtin.tempfile:
+            state: directory
+            suffix: pki_client
+          delegate_to: localhost
+          become: false
+          register: _pki_client_stage
+
+        - name: Copy the CA certificates to the keytool host
+          ansible.builtin.copy:
+            content: "{{ item }}\n"
+            dest: "{{ _pki_keytool_tmp.path }}/{{ _pki_client_aliases[_pki_idx] }}.pem"
+            mode: "0644"
+          loop: "{{ _pki_client_pems }}"
+          loop_control:
+            label: "{{ _pki_client_aliases[_pki_idx] }}"
+            index_var: _pki_idx
+          delegate_to: "{{ pki_keytool_host }}"
+
+        # The password goes in the environment only, never on the command line.
+        - name: Import the CA certificates into the truststores
+          ansible.builtin.command:
+            argv:
+              - "{{ pki_keytool_path }}"
+              - -importcert
+              - -noprompt
+              - -storetype
+              - "{{ item.0 }}"
+              - -alias
+              - "{{ item.1 }}"
+              - -file
+              - "{{ _pki_keytool_tmp.path }}/{{ item.1 }}.pem"
+              - -keystore
+              - "{{ _pki_keytool_tmp.path }}/truststore.{{ item.0 | lower | replace('pkcs12', 'p12') }}"
+              - -storepass:env
+              - PKI_STOREPASS
+          environment:
+            PKI_STOREPASS: "{{ pki_client_truststore_password }}"
+          loop: "{{ _pki_client_types | product(_pki_client_aliases) | list }}"
+          vars:
+            _pki_client_types: "{{ ['PKCS12'] + (['JKS'] if pki_client_jks | bool else []) }}"
+          delegate_to: "{{ pki_keytool_host }}"
+          changed_when: true
+          no_log: true
+
+        - name: Fetch the truststores to the control node
+          ansible.builtin.fetch:
+            src: "{{ _pki_keytool_tmp.path }}/{{ item }}"
+            dest: "{{ _pki_client_stage.path }}/{{ item }}"
+            flat: true
+          loop: "{{ _pki_client_stores }}"
+          delegate_to: "{{ pki_keytool_host }}"
+
+        # fetch writes to the control node. The copy puts the files on the CA host.
+        - name: Put the truststores into the folder of the application
+          ansible.builtin.copy:
+            src: "{{ _pki_client_stage.path }}/{{ item }}"
+            dest: "{{ _pki_cdir }}/{{ item }}"
+            mode: "0644"
+          loop: "{{ _pki_client_stores }}"
+          delegate_to: "{{ pki_ca_host }}"
+          become: "{{ pki_ca_become }}"
+          register: _pki_client_stores_copy
+
+        # A JKS truststore left from an earlier run would hold the earlier CA set.
+        - name: Remove a JKS truststore of an earlier CA set
+          ansible.builtin.file:
+            path: "{{ _pki_cdir }}/truststore.jks"
+            state: absent
+          when: not pki_client_jks | bool
+          delegate_to: "{{ pki_ca_host }}"
+          become: "{{ pki_ca_become }}"
+          register: _pki_client_jks_rm
+      always:
+        - name: Remove the temporary folder on the keytool host
+          ansible.builtin.file:
+            path: "{{ _pki_keytool_tmp.path }}"
+            state: absent
+          delegate_to: "{{ pki_keytool_host }}"
+          when: _pki_keytool_tmp.path is defined
+
+        - name: Remove the temporary folder on the control node
+          ansible.builtin.file:
+            path: "{{ _pki_client_stage.path }}"
+            state: absent
+          delegate_to: localhost
+          become: false
+          when: _pki_client_stage.path is defined
+
+    # Written after the truststores. A run that stops in the middle makes them again next time.
+    - name: Write truststore.sources
+      ansible.builtin.copy:
+        content: "{{ _pki_client_sources }}"
+        dest: "{{ _pki_cdir }}/truststore.sources"
+        mode: "0644"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_sources_copy
+
+    # The key is made on the CA host: the application does not run on a host in the inventory.
+    - name: Create the client key and certificate
+      when: _pki_client_due | bool
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      block:
+        - name: Create a new client key
+          community.crypto.openssl_privatekey:
+            path: "{{ _pki_cdir }}/client.key"
+            type: ECC
+            curve: "{{ pki_key_curve }}"
+            format: pkcs8
+            regenerate: always
+            mode: "0600"
+          register: _pki_client_key
+          no_log: true
+          diff: false
+
+        - name: Create the CSR of the client certificate
+          community.crypto.openssl_csr_pipe:
+            privatekey_path: "{{ _pki_cdir }}/client.key"
+            common_name: "{{ pki_client_name }}"
+            use_common_name_for_san: false
+            key_usage: [digitalSignature]
+            key_usage_critical: true
+            extended_key_usage: [clientAuth]
+            digest: "{{ pki_digest }}"
+          when: not ansible_check_mode
+          register: _pki_client_csr
+          diff: false
+
+        - name: Sign the client certificate with the client CA
+          community.crypto.x509_certificate_pipe:
+            provider: ownca
+            csr_content: "{{ _pki_client_csr.csr }}"
+            ownca_path: "{{ pki_dir }}/client/ca.crt"
+            ownca_privatekey_path: "{{ pki_dir }}/client/ca.key"
+            ownca_privatekey_passphrase: "{{ pki_client_ca_passphrase }}"
+            ownca_digest: "{{ pki_digest }}"
+            ownca_not_before: "{{ pki_not_before }}"
+            ownca_not_after: "+{{ pki_server_days }}d"
+          when: not ansible_check_mode
+          register: _pki_client_signed
+          no_log: true
+
+        - name: Write client.crt
+          ansible.builtin.copy:
+            content: "{{ _pki_client_signed.certificate }}"
+            dest: "{{ _pki_cdir }}/client.crt"
+            mode: "0644"
+          when: not ansible_check_mode
+          register: _pki_client_crt_copy
+
+    - name: Read client.crt for the chain
+      ansible.builtin.slurp:
+        src: "{{ _pki_cdir }}/client.crt"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_crt_now
+      when:
+        - pki_client_certificate | bool
+        - not ansible_check_mode or not _pki_client_due | bool
+
+    - name: Write client-chain.pem
+      ansible.builtin.copy:
+        content: "{{ _pki_client_crt_now.content | b64decode | trim }}\n{{ _pki_client_pems[0] }}\n"
+        dest: "{{ _pki_cdir }}/client-chain.pem"
+        mode: "0644"
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_chain
+      when: _pki_client_crt_now is not skipped
+
+    # In check mode the truststores and the certificate are not made, but are due.
+    - name: Note whether a file of the application changed
+      ansible.builtin.set_fact:
+        pki_renewed_clients: "{{ [_pki_cdir] if (_pki_changed_count | int > 0 or _pki_client_stores_due | bool or _pki_client_due | bool) else [] }}"
+      vars:
+        _pki_regs:
+          - "{{ _pki_client_dirs }}"
+          - "{{ _pki_client_ca_pem }}"
+          - "{{ _pki_client_stores_copy | default({}) }}"
+          - "{{ _pki_client_jks_rm | default({}) }}"
+          - "{{ _pki_client_sources_copy }}"
+          - "{{ _pki_client_key | default({}) }}"
+          - "{{ _pki_client_crt_copy | default({}) }}"
+          - "{{ _pki_client_chain }}"
+        _pki_changed_count: "{{ _pki_regs | selectattr('changed', 'defined') | selectattr('changed') | list | length }}"
+
+    - name: Report the folders of applications with new files
+      ansible.builtin.debug:
+        msg: >-
+          {% if pki_renewed_clients | length > 0 %}New files in {{ pki_renewed_clients | join(', ') }}.
+          An earlier client certificate stays valid until it expires. The owner of the application
+          must pick up the new files.{% else %}No file changed in {{ _pki_cdir }}.{% endif %}
+          pki_renewed_clients: {{ pki_renewed_clients }}
