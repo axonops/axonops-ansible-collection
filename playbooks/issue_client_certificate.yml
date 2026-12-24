@@ -1,0 +1,33 @@
+---
+# Creates the CA files and the truststores for one application, under
+# <pki_dir>/clients/<pki_client_name>/ on the CA host of the pki role.
+#
+#   ansible-playbook -i inventory axonops.axonops.issue_client_certificate -e pki_client_name=<name>
+#
+# pki_dir must be set in the inventory or with -e. keytool runs on the first host of the
+# inventory group "cassandra" (-e cassandra_hosts=<group> for another group, or set
+# pki_keytool_host), in a temporary folder that is removed at the end. No other file on a
+# Cassandra node changes. See docs/roles/pki.md#files-for-an-application.
+- name: Create the files for one application
+  # <group>[0] is the first host of the group.
+  hosts: "{{ pki_keytool_host | default((cassandra_hosts | default('cassandra')) ~ '[0]') }}"
+  gather_facts: false
+  become: true
+  tasks:
+    # Without pki_dir the role default would point into the installed collection.
+    - name: Check that pki_client_name and pki_dir are set
+      ansible.builtin.assert:
+        that:
+          - pki_client_name | default('', true) | length > 0
+          - pki_dir | default('', true) | length > 0
+        fail_msg: >-
+          Set pki_client_name and pki_dir in the inventory or with -e. The default pki_dir of the
+          pki role would point into the installed collection.
+        quiet: true
+
+    - name: Create the files with the pki role
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+        tasks_from: client
+      vars:
+        pki_keytool_host: "{{ inventory_hostname }}"
