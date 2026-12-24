@@ -136,7 +136,7 @@ ansible-galaxy collection install $LATEST
 
 ### Collection playbooks
 
-Run a playbook of the collection by its full name, for example `ansible-playbook -i inventory axonops.axonops.issue_client_certificate -e pki_client_name=orders`.
+Run a playbook of the collection by its full name, for example `ansible-playbook -i inventory axonops.axonops.issue_client_certificate -e pki_client_name=orders`. This playbook also needs `pki_dir` and `pki_client_truststore_password` in the inventory or with `-e`. Keep the password in Ansible Vault.
 
 | Playbook | Purpose |
 |----------|---------|
