@@ -72,7 +72,7 @@ The role writes `client-ca-chain.pem` to the nodes only. A client on another hos
 | `pki_server_days` | int | `90` | Lifetime of node certificates |
 | `pki_renew_days` | int | `30` | Renew a node certificate when it expires within this many days. At least 14. |
 | `pki_force_renew` | bool | `false` | Renew all node certificates in this run |
-| `pki_allow_new_ca` | bool | `false` | Create the missing CAs even when a node already has `internode-ca.pem` from an earlier CA. When `false`, the role stops in that case. |
+| `pki_allow_new_ca` | bool | `false` | Create a missing root, internode or client CA even when a node already has `internode-ca.pem` from an earlier CA. When `false`, the role stops in that case. The AxonOps CA needs no flag. |
 | `pki_root_ca_common_name` | str | `Cassandra root CA` | Common name of the root CA |
 | `pki_internode_ca_common_name` | str | `Cassandra internode CA` | Common name of the internode CA |
 | `pki_client_ca_common_name` | str | `Cassandra client CA` | Common name of the client CA |
@@ -89,7 +89,7 @@ The role writes `client-ca-chain.pem` to the nodes only. A client on another hos
 | `pki_server_key_mode` | str | `"0600"` | Mode of the keys and of `<name>.pem` |
 | `pki_server_cert_mode` | str | `"0644"` | Mode of the certificates and the trust files |
 | `pki_server_san` | list | `DNS:<inventory_hostname>`, `IP:<default IPv4>`, then `pki_server_extra_san` | Subject alternative names. An inventory name that is an address goes in as `IP:` only. |
-| `pki_server_extra_san` | list | `[]` | More subject alternative names, for example `DNS:node1.example.com`. Write IPv6 addresses in the short lowercase form, for example `IP:fd00::1`. |
+| `pki_server_extra_san` | list | `[]` | More subject alternative names, for example `DNS:node1.example.com`. Write IPv6 addresses in the short lowercase form, for example `IP:fd00::1`. The role stops on another form. |
 | `pki_internode_extra_trusted_cas` | list | `[]` | CA files on `pki_ca_host` to add to `internode-ca.pem`. Certificates only. |
 | `pki_client_extra_trusted_cas` | list | `[]` | CA files on `pki_ca_host` to add to `client-ca.pem` and `client-ca-chain.pem`. Certificates only. |
 | `pki_install_dependencies` | bool | `true` | Install `python3-cryptography` on the nodes |
