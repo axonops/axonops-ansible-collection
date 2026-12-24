@@ -111,6 +111,8 @@ Private CA and Cassandra node certificates, created and renewed by Ansible.
 
 **Use when**: Cassandra nodes need TLS certificates and there is no company CA or OpenBao. The CA keys stay on the CA host, the node keys stay on the nodes.
 
+The playbook `axonops.axonops.issue_client_certificate` creates the CA files and truststores for an application. See [Files for an application](pki.md#files-for-an-application).
+
 #### [pki_agent](pki_agent.md)
 Automated PKI certificate management using OpenBao Agent.
 

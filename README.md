@@ -159,10 +159,13 @@ in the [./examples](./examples) directory. There are two sections:
 
 ### Collection playbooks
 
+Run a playbook of the collection by its full name, for example `ansible-playbook -i inventory axonops.axonops.issue_client_certificate -e pki_client_name=orders`. This playbook also needs `pki_dir` and `pki_client_truststore_password` in the inventory or with `-e`. Keep the password in Ansible Vault.
+
 | Playbook | Purpose |
 |----------|---------|
 | `axonops.axonops.check_versions` | Report the AxonOps packages installed on each host against the latest releases. Changes nothing. See [version_check](docs/roles/version_check.md) |
 | `axonops.axonops.check_apache_versions` | Report Apache Cassandra and Kafka on each host against the latest release of their line. Changes nothing. See [version_check](docs/roles/version_check.md#apache-cassandra-and-kafka) |
+| `axonops.axonops.issue_client_certificate` | Create the CA files and truststores for one application. Changes no Cassandra node. See [pki](docs/roles/pki.md#files-for-an-application) |
 
 ```bash
 ansible-playbook -i inventory axonops.axonops.check_versions

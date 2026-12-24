@@ -11,6 +11,7 @@ The full guide is [docs/roles/pki.md](../../docs/roles/pki.md).
 - PEM files that the `cassandra` role reads in file mode.
 - Renewal when a certificate expires within `pki_renew_days` days or no longer matches the settings.
 - A CA whose `ca.crt` exists is never replaced, and gets no new key. With all lower CAs in place, the root key can stay offline.
+- With `tasks_from: client`: the CA files and truststores for one application, and an optional client certificate. The playbook `axonops.axonops.issue_client_certificate` runs it. See [Files for an application](../../docs/roles/pki.md#files-for-an-application).
 
 The role uses only `ansible.builtin` and `community.crypto` modules.
 
@@ -38,6 +39,16 @@ client.pem
 internode-ca.pem        internode CA (+ pki_internode_extra_trusted_cas)
 client-ca.pem           client CA (+ pki_client_extra_trusted_cas)
 client-ca-chain.pem     client CA, root CA (+ pki_client_extra_trusted_cas)
+```
+
+For each application, under `pki_dir/clients/<pki_client_name>/` on the CA host (`tasks_from: client`):
+
+```text
+ca.pem               client CA, root CA (+ pki_client_extra_trusted_cas), for Python clients and Node.js (Node.js not tested)
+truststore.p12       the same certificates as a PKCS12 truststore, for Java
+truststore.jks       only with pki_client_jks: true
+truststore.sources   SHA-256 of each certificate in the truststores
+client.key, client.crt, client-chain.pem   only with pki_client_certificate: true
 ```
 
 ## What trusts what
@@ -94,7 +105,21 @@ The role writes `client-ca-chain.pem` to the nodes only. A client on another hos
 | `pki_client_extra_trusted_cas` | list | `[]` | CA files on `pki_ca_host` to add to `client-ca.pem` and `client-ca-chain.pem`. Certificates only. |
 | `pki_install_dependencies` | bool | `true` | Install `python3-cryptography` on the nodes |
 
+Variables of `tasks_from: client`:
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `pki_client_name` | str | none, required | Name of the application and of its folder under `pki_dir/clients/`. Must match `^[a-z0-9][a-z0-9_.-]{0,62}$`. |
+| `pki_client_certificate` | bool | `false` | Create `client.key`, `client.crt` (`clientAuth`) and `client-chain.pem` as well. Renews them by the rules of the node certificates. |
+| `pki_client_jks` | bool | `false` | Create `truststore.jks` as well as `truststore.p12` |
+| `pki_client_truststore_password` | str | `""` | Password of the truststores, at least 6 characters. Keep it in Ansible Vault. `keytool` reads it from a file of mode `0600` in its temporary folder. The role stops when it is empty or too short. |
+| `pki_keytool_host` | str | `"{{ (groups[pki_cassandra_group] \| default([]) + ['']) \| first }}"` | Host that runs `keytool` in a temporary folder. It needs Java only. Empty when the group has no host, and the role then stops with a message that names this variable. The playbook reads it from `-e` only. |
+| `pki_keytool_path` | str | `keytool` | Path or name of `keytool` on `pki_keytool_host`. When a name without `/` is not on the PATH, the role uses the `keytool` next to `java`. A path with `/` is used as it is. |
+| `pki_cassandra_group` | str | `cassandra` | Inventory group of the Cassandra nodes, for the default of `pki_keytool_host` |
+
 The role sets the fact `pki_renewed_files` on each node: the `<name>.pem` paths it replaced in the run. It is an empty list when nothing changed. In check mode it lists the files that a normal run would renew.
+
+`tasks_from: client` sets the fact `pki_renewed_clients`: the application folders where a file changed in the run, or an empty list.
 
 ## Example Playbook
 
@@ -128,9 +153,10 @@ cd roles/pki
 molecule test -s default
 molecule test -s renew
 molecule test -s rejected
+molecule test -s client
 ```
 
-The `default` and `renew` scenarios start two node containers, `rejected` starts one. All use the machine that runs Molecule as the CA host. They do not install Cassandra. See [Testing](../../docs/roles/pki.md#testing) for what each scenario checks.
+The `default` and `renew` scenarios start two node containers, `rejected` and `client` start one. `client` installs Zulu 17 on its node for `keytool`. All use the machine that runs Molecule as the CA host. They do not install Cassandra. See [Testing](../../docs/roles/pki.md#testing) for what each scenario checks.
 
 ## License
 
