@@ -372,16 +372,6 @@
           delegate_to: "{{ pki_ca_host }}"
           become: "{{ pki_ca_become }}"
           register: _pki_client_stores_copy
-
-        # A JKS truststore left from an earlier run would hold the earlier CA set.
-        - name: Remove a JKS truststore of an earlier CA set
-          ansible.builtin.file:
-            path: "{{ _pki_cdir }}/truststore.jks"
-            state: absent
-          when: not pki_client_jks | bool
-          delegate_to: "{{ pki_ca_host }}"
-          become: "{{ pki_ca_become }}"
-          register: _pki_client_jks_rm
       always:
         - name: Remove the temporary folder on the keytool host
           ansible.builtin.file:
@@ -397,6 +387,16 @@
           delegate_to: localhost
           become: false
           when: _pki_client_stage.path is defined
+
+    # A JKS truststore that is no longer asked for would keep an old CA set.
+    - name: Remove truststore.jks when pki_client_jks is false
+      ansible.builtin.file:
+        path: "{{ _pki_cdir }}/truststore.jks"
+        state: absent
+      when: not pki_client_jks | bool
+      delegate_to: "{{ pki_ca_host }}"
+      become: "{{ pki_ca_become }}"
+      register: _pki_client_jks_rm
 
     # Written after the truststores. A run that stops in the middle makes them again next time.
     - name: Write truststore.sources
