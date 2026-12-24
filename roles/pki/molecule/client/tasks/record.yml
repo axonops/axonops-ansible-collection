@@ -38,6 +38,6 @@
       'public_key': pki_verify_record_crt.public_key | default(none),
       'sums': ns.sums, 'modes': ns.modes,
       'ca_count': lookup('file', pki_dir ~ '/clients/' ~ pki_verify_app ~ '/ca.pem') | regex_findall('-----BEGIN CERTIFICATE-----') | length,
-      'sources': lookup('file', pki_dir ~ '/clients/' ~ pki_verify_app ~ '/truststore.sources') | split('\n') | select | list}
+      'sources': lookup('file', pki_dir ~ '/clients/' ~ pki_verify_app ~ '/truststore.sources') | split | list}
       | to_json }}
   delegate_to: localhost
