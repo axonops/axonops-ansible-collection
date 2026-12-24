@@ -1,0 +1,3 @@
+# {{ ansible_managed }}
+# Records each run of the real nodetool, also when it is called without the wrapper.
+-w {{ nodetool_real_path }} -p x -k nodetool

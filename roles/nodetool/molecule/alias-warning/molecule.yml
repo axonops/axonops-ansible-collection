@@ -1,0 +1,49 @@
+---
+dependency:
+  name: galaxy
+  options:
+    ignore-errors: true
+driver:
+  name: docker
+platforms:
+  - name: ${MOLECULE_INSTANCE_NAME:-"nodetool"}
+    image: "geerlingguy/docker-${MOLECULE_DISTRO:-rockylinux9}-ansible:latest"
+    command: ${MOLECULE_DOCKER_COMMAND:-""}
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+provisioner:
+  name: ansible
+  options:
+    diff: true
+  playbooks:
+    prepare: ../default/prepare.yml
+    converge: ../default/converge.yml
+    verify: verify.yml
+  inventory:
+    group_vars:
+      all:
+        cassandra_version: "5.0.9"
+        cassandra_cluster_name: nodetool
+        cassandra_dc: dc1
+        cassandra_rack: rack1
+        cassandra_max_heap_size: 512M
+        cassandra_install_format: tar
+        cassandra_start_on_install: true
+        cassandra_seeds: "{{ ansible_default_ipv4.address }}"
+        cassandra_cqlsh_venv_enabled: false
+        cassandra_jmx_password: molecule-jmx-password
+        # The cassandra role writes alias nodetool= to /etc/profile.d/cassandra.sh.
+        cassandra_bash_profile: true
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - destroy

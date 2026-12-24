@@ -1,0 +1,44 @@
+---
+# Group of the people and services that may run nodetool. Members can read
+# the JMX password in nodetool_credentials_file.
+nodetool_group: nodetool
+
+# Service users added to the group when they exist. Missing users are skipped.
+nodetool_system_users:
+  - axonops
+  - cassandra
+
+# People added to the group. Each user must exist, or the role fails.
+nodetool_users: []
+
+# JMX login that the wrapper adds when the caller gives none.
+nodetool_jmx_user: "{{ cassandra_jmx_user | default('cassandra') }}"
+nodetool_jmx_password: "{{ cassandra_jmx_password | default('') }}"
+nodetool_jmx_port: "{{ cassandra_jmx_port | default(7199) }}"
+
+# Cassandra home with bin/nodetool and conf/.
+nodetool_cassandra_home: /opt/cassandra
+nodetool_cassandra_log_dir: "{{ cassandra_log_dir | default('/var/log/cassandra') }}"
+
+# Configuration folder of the client, set as CASSANDRA_CONF by the wrapper.
+nodetool_conf_dir: /etc/nodetool
+# File with "<user> <password>", passed to nodetool with -pwf.
+nodetool_credentials_file: /etc/nodetool/jmx.credentials
+# The wrapper. In login shells /usr/local/bin comes before the Cassandra bin
+# folder in PATH. sudo on Rocky Linux and RHEL needs the full path.
+nodetool_wrapper_path: /usr/local/bin/nodetool
+
+# Syslog facility and tag of the record that the wrapper writes for each call.
+nodetool_log_facility: authpriv
+nodetool_log_tag: nodetool
+
+# auditd rule that records direct calls of the real nodetool.
+nodetool_auditd_enabled: false
+
+# Bash completion for nodetool.
+nodetool_completion_enabled: true
+# Keyspace and table completion runs cqlsh, so it is off by default.
+nodetool_completion_keyspaces: false
+
+# alias tailcass='tail -100f <log dir>/system.log' in /etc/profile.d/nodetool.sh.
+nodetool_tailcass_enabled: true

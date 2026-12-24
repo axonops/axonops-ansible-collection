@@ -94,6 +94,11 @@ Optional. Installs an OpenLDAP directory with users and groups, for people who h
 
 **Use when**: AxonOps users need to log in, and there is no LDAP server or Active Directory to connect to. With an existing directory, only the [server](server.md#ldap-configuration) role is needed.
 
+#### [nodetool](nodetool.md)
+Installs a `nodetool` wrapper that adds the JMX login from a password file and writes a log record for each call. Only members of the `nodetool` group can run it.
+
+**Use when**: Cassandra runs with `cassandra_jmx_password`, and people or services need `nodetool` without the password on the command line and without the `cassandra` group.
+
 ### Security Roles (continued)
 
 #### [pki_agent](pki_agent.md)
@@ -144,6 +149,7 @@ Deploys an AxonOps stack (OpenSearch, axon-server, axon-dash, one to three Cassa
 | **elastic** | Elasticsearch installation (legacy / existing deployments) | Server |
 | **java** | Java installation | Cassandra, Elastic |
 | **openldap** | LDAP directory for people who have none (optional) | Server |
+| **nodetool** | nodetool wrapper, JMX login and records | Cassandra nodes |
 | **pki_agent** | OpenBao-managed certificates | Cassandra, OpenSearch nodes |
 | **preflight** | System validation | Before any installation |
 | **version_check** | Installed and pinned AxonOps versions against the latest releases | Agent, server, dash |
