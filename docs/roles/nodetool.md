@@ -151,7 +151,7 @@ Every member of the `nodetool` group can read the JMX password. Add only people 
 
 A new member of the group gets access at the next login. A running process keeps the groups it started with, so a service such as the AxonOps agent needs a restart.
 
-The example service checks in `examples/configurations` pick `nodetool` with `if type nodetool`. `type` also finds the wrapper for a user outside the group. Such a check, or an agent that was not restarted after it joined the group, then fails with `Permission denied` and does not fall back to `/opt/cassandra/bin/nodetool`. Checks run by members write one record for each run.
+The example service checks in `examples/configurations` pick `nodetool` with `if type nodetool`. In `bash`, `type` also finds the wrapper for a user outside the group (measured on Rocky Linux 9). Such a check, or an agent that was not restarted after it joined the group, then fails with `Permission denied` and does not fall back to `/opt/cassandra/bin/nodetool`. Checks run by members write one record for each run.
 
 ## The cassandra role's alias
 

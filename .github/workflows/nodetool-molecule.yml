@@ -59,8 +59,8 @@ jobs:
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
           MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
 
-      # create also runs prepare.yml, so converge.log below holds only the
-      # converge of the nodetool role.
+      # converge runs prepare.yml again, so converge.log also holds its
+      # output. The checks below hold for both.
       - name: Run Molecule create
         run: molecule -v create -s ${{ matrix.scenario }}
         env:
