@@ -13,6 +13,8 @@
     # Built from two words, so that a log of this run never holds the text of a key header.
     pki_verify_pk: "{{ 'PRIVATE' }} {{ 'KEY' }}"
     # keytool -list: the alias, the date, trustedCertEntry, then the fingerprint on the next line.
+    # The msg of a failure line. It is the last key of the result.
+    pki_verify_msg_re: '(?m)^fatal: .*"msg": "(.*)"\}\s*$'
     pki_verify_list_re: '(?m)^([^,\n]+),.*, trustedCertEntry,\s*\nCertificate fingerprint \(SHA-256\): ([0-9A-F:]+)'
     pki_verify_fp: "{{ dict(['client-ca', 'root-ca'] | zip(pki_verify_ca_info.results | map(attribute='fingerprints.sha256') | map('upper'))) }}"
   tasks:
@@ -350,10 +352,11 @@
           - item.stdout is search('failed=1')
           - item.stdout is search('changed=0')
           - pki_verify_fatal is search(item.item.name)
-        fail_msg: "{{ item.stdout }}"
+        fail_msg: "{{ item.stdout }} {{ item.stderr }}"
       vars:
-        # Task names hold the variable names too. Only the failure message counts.
-        pki_verify_fatal: "{{ item.stdout | regex_findall('(?m)^fatal: .*$') | join(' ') }}"
+        # Task names and the failed condition hold the variable names too. Only the message counts.
+        # ansible-core 2.19 and later print failures to stderr, older versions to stdout.
+        pki_verify_fatal: "{{ ((item.stdout | regex_findall(pki_verify_msg_re)) + (item.stderr | regex_findall(pki_verify_msg_re))) | join(' ') }}"
       loop: "{{ pki_verify_rejected.results }}"
       loop_control:
         label: "{{ item.item.name }}"
@@ -361,7 +364,7 @@
     - name: Criterion 12, the playbook refuses a missing pki_dir and names both variables
       ansible.builtin.assert:
         that:
-          - "pki_verify_rejected.results[1].stdout | regex_findall('(?m)^fatal: .*$') | join(' ') is search('pki_client_name')"
+          - "((pki_verify_rejected.results[1].stdout | regex_findall(pki_verify_msg_re)) + (pki_verify_rejected.results[1].stderr | regex_findall(pki_verify_msg_re))) | join(' ') is search('pki_client_name')"
 
     - name: Criterion 12, no file in pki_dir changed
       ansible.builtin.assert:
