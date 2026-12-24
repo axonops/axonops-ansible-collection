@@ -614,7 +614,7 @@
       ansible.builtin.assert:
         that:
           - pki_verify_keytool_only.rc == 0
-          - pki_verify_keytool_only.stdout is search('keytool-only +: ok=')
+          - "pki_verify_keytool_only.stdout is search('keytool-only +: ok=')"
           - pki_verify_keytool_only_files.files | map(attribute='path') | map('basename') | sort == ['ca.pem', 'truststore.p12', 'truststore.sources']
         fail_msg: "{{ pki_verify_keytool_only.stdout }} {{ pki_verify_keytool_only.stderr }}"
 
