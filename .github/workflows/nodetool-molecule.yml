@@ -76,21 +76,22 @@ jobs:
         run: molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
         env:
           PY_COLORS: '1'
+          COLUMNS: '10000'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
           MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Check that converge did not print the JMX password
-        run: "! grep -F molecule-jmx-password converge.log"
+        run: "test -s converge.log && ! grep -F molecule-jmx-password converge.log"
 
       - name: Check that converge did not print a private key
-        run: "! grep -F 'PRIVATE KEY' converge.log"
+        run: "test -s converge.log && ! grep -F 'PRIVATE KEY' converge.log"
 
       - name: Check that converge warned about the alias of the cassandra role
         if: matrix.scenario == 'alias-warning'
         # Molecule wraps long lines, so look for one word of the warning.
-        run: grep -F cassandra_bash_profile converge.log
+        run: test -s converge.log && grep -F cassandra_bash_profile converge.log
 
       - name: Run Molecule idempotence
         if: matrix.scenario == 'default' || matrix.scenario == 'bare-host'
@@ -110,6 +111,7 @@ jobs:
         run: molecule -v verify -s ${{ matrix.scenario }} 2>&1 | tee verify.log
         env:
           PY_COLORS: '1'
+          COLUMNS: '10000'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
@@ -117,8 +119,8 @@ jobs:
 
       - name: Check that verify did not print the changed JMX password
         if: matrix.scenario != 'rejected'
-        run: "! grep -F molecule-jmx-password-changed verify.log"
+        run: "test -s verify.log && ! grep -F molecule-jmx-password-changed verify.log"
 
       - name: Check that verify did not print the JMX password
         if: matrix.scenario != 'rejected'
-        run: "! grep -F molecule-jmx-password verify.log"
+        run: "test -s verify.log && ! grep -F molecule-jmx-password verify.log"
