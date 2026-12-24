@@ -13,7 +13,7 @@
       ansible.builtin.file:
         path: "{{ rejected_base }}/{{ item }}"
         state: absent
-      loop: [pki-good, pki-short, pki-empty, pki-nokey, pki-shortroot, pki-extra, rejected-state]
+      loop: [pki-good, pki-short, pki-empty, pki-nokey, pki-shortroot, pki-extra, pki-unread, rejected-state]
 
     - name: Create a CA tree with valid CAs
       ansible.builtin.include_tasks: tasks/ca_tree.yml
@@ -45,6 +45,17 @@
         tree: "{{ rejected_base }}/pki-shortroot"
         internode_days: 730
         root_days: 10
+
+    - name: Create a CA tree whose internode CA key cannot be read
+      ansible.builtin.include_tasks: tasks/ca_tree.yml
+      vars:
+        tree: "{{ rejected_base }}/pki-unread"
+        internode_days: 730
+
+    - name: Make the internode CA key of that tree unreadable
+      ansible.builtin.file:
+        path: "{{ rejected_base }}/pki-unread/internode/ca.key"
+        mode: "0000"
 
     - name: Create the folder of the extra trusted CA file
       ansible.builtin.file:

@@ -34,6 +34,7 @@ provisioner:
         pki_root_ca_passphrase: molecule-root-passphrase
         pki_internode_ca_passphrase: molecule-internode-passphrase
         pki_client_ca_passphrase: molecule-client-passphrase
+        pki_axonops_ca_passphrase: molecule-axonops-passphrase
   playbooks:
     prepare: prepare.yml
     converge: converge.yml
