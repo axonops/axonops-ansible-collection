@@ -36,6 +36,7 @@ jobs:
           - default
           - alias-warning
           - rejected
+          - bare-host
 
     steps:
       - name: Check out the codebase.
@@ -92,7 +93,7 @@ jobs:
         run: grep -F cassandra_bash_profile converge.log
 
       - name: Run Molecule idempotence
-        if: matrix.scenario == 'default'
+        if: matrix.scenario == 'default' || matrix.scenario == 'bare-host'
         run: molecule -v idempotence -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
