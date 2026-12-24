@@ -1,0 +1,82 @@
+---
+argument_specs:
+  main:
+    short_description: Install a nodetool wrapper with a JMX password file, a group and a log record for each call
+    description:
+      - Creates a group for the people and services that may run nodetool, and a JMX password file that only this group can read.
+      - Installs a wrapper that adds the JMX login from that file, writes a syslog record for each call and runs the real nodetool.
+      - Optionally adds an auditd rule, bash completion and the tailcass alias.
+    author:
+      - AxonOps Limited
+    options:
+      nodetool_group:
+        type: str
+        default: nodetool
+        description: Group of the people and services that may run nodetool. Members can read the JMX password.
+      nodetool_system_users:
+        type: list
+        elements: str
+        default: [axonops, cassandra]
+        description: Service users added to the group when they exist. Missing users are skipped and listed.
+      nodetool_users:
+        type: list
+        elements: str
+        default: []
+        description: People added to the group. Each user must exist, or the role fails.
+      nodetool_jmx_user:
+        type: str
+        default: "{{ cassandra_jmx_user | default('cassandra') }}"
+        description: JMX user that the wrapper adds when the caller gives no login.
+      nodetool_jmx_password:
+        type: str
+        default: "{{ cassandra_jmx_password | default('') }}"
+        no_log: true
+        description: JMX password written to O(nodetool_credentials_file). When empty, the file is removed.
+      nodetool_jmx_port:
+        type: int
+        default: "{{ cassandra_jmx_port | default(7199) }}"
+        description: JMX port written to C(cassandra-env.sh) in O(nodetool_conf_dir).
+      nodetool_cassandra_home:
+        type: path
+        default: /opt/cassandra
+        description: Cassandra home with C(bin/nodetool) and C(conf/).
+      nodetool_cassandra_log_dir:
+        type: path
+        default: "{{ cassandra_log_dir | default('/var/log/cassandra') }}"
+        description: Folder of C(system.log), used by the tailcass alias.
+      nodetool_conf_dir:
+        type: path
+        default: /etc/nodetool
+        description: Configuration folder of the client. The wrapper sets it as C(CASSANDRA_CONF).
+      nodetool_credentials_file:
+        type: path
+        default: /etc/nodetool/jmx.credentials
+        description: File with the JMX user and password, passed to nodetool with C(-pwf).
+      nodetool_wrapper_path:
+        type: path
+        default: /usr/local/bin/nodetool
+        description: Path of the wrapper.
+      nodetool_log_facility:
+        type: str
+        default: authpriv
+        description: Syslog facility of the record for each call.
+      nodetool_log_tag:
+        type: str
+        default: nodetool
+        description: Syslog tag of the record for each call.
+      nodetool_auditd_enabled:
+        type: bool
+        default: false
+        description: When V(true), installs auditd and a rule that records each run of the real nodetool.
+      nodetool_completion_enabled:
+        type: bool
+        default: true
+        description: When V(true), installs bash-completion and the nodetool completion script.
+      nodetool_completion_keyspaces:
+        type: bool
+        default: false
+        description: When V(true), sets C(NODETOOL_COMPLETE_KEYSPACES=1), so completion lists keyspaces and tables with cqlsh.
+      nodetool_tailcass_enabled:
+        type: bool
+        default: true
+        description: When V(true), adds the alias C(tailcass) for C(tail -100f) on C(system.log).

@@ -1,0 +1,8 @@
+---
+- name: Install the nodetool wrapper
+  ansible.builtin.template:
+    src: nodetool-wrapper.sh.j2
+    dest: "{{ nodetool_wrapper_path }}"
+    owner: root
+    group: "{{ nodetool_group }}"
+    mode: "0750"

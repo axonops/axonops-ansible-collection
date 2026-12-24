@@ -1,0 +1,51 @@
+---
+# Cassandra 5.0 with JMX authentication, as in roles/cassandra/molecule/jmx-password.
+# The alias-warning scenario uses this file too, with cassandra_bash_profile: true.
+- name: Prepare Cassandra with a JMX password and two test users
+  hosts: all
+  pre_tasks:
+    - name: Workaround missing man1 dir in test containers
+      ansible.builtin.file:
+        path: /usr/share/man/man1
+        state: directory
+        mode: "0755"
+
+    - name: Install ps for the process check in verify.yml
+      ansible.builtin.package:
+        name: "{{ 'procps-ng' if ansible_os_family == 'RedHat' else 'procps' }}"
+        state: present
+
+  roles:
+    - role: axonops.axonops.java
+      vars:
+        java_use_zulu: true
+    - role: axonops.axonops.cassandra
+
+  post_tasks:
+    - name: Create the test users
+      ansible.builtin.user:
+        name: "{{ item }}"
+        shell: /bin/bash
+        create_home: true
+      loop:
+        - molecule-member
+        - molecule-outsider
+
+    # The role must not create a home folder for an existing user.
+    - name: Create a test user without a home folder
+      ansible.builtin.user:
+        name: molecule-nohome
+        shell: /bin/bash
+        create_home: false
+
+    - name: Read the profile file of the cassandra role
+      ansible.builtin.stat:
+        path: /etc/profile.d/cassandra.sh
+        checksum_algorithm: sha256
+      register: nodetool_prepare_profile
+
+    - name: Keep its checksum for verify.yml
+      ansible.builtin.copy:
+        dest: /root/molecule-cassandra-profile.sha256
+        content: "{{ nodetool_prepare_profile.stat.checksum | default('absent') }}\n"
+        mode: "0600"

@@ -1,0 +1,25 @@
+---
+# validate.yml read the users and checked nodetool_users.
+- name: List the system users that are skipped
+  ansible.builtin.debug:
+    msg: >-
+      These users in nodetool_system_users do not exist and are not added to
+      the {{ nodetool_group }} group: {{ _nodetool_skipped | join(', ') }}
+  vars:
+    _nodetool_skipped: "{{ nodetool_system_users | difference(ansible_facts.getent_passwd.keys() | list) }}"
+  when: _nodetool_skipped | length > 0
+
+- name: Create the nodetool group
+  ansible.builtin.group:
+    name: "{{ nodetool_group }}"
+    state: present
+
+# append: true keeps the other groups of each user. The role never removes a
+# user from a group, and never creates a home folder.
+- name: Add the users to the nodetool group
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: "{{ nodetool_group }}"
+    append: true
+    create_home: false
+  loop: "{{ (nodetool_system_users | intersect(ansible_facts.getent_passwd.keys() | list) + nodetool_users) | unique }}"

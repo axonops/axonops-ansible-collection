@@ -1,0 +1,18 @@
+---
+- name: Verify the packages on a bare host
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Read the completion file
+      ansible.builtin.stat:
+        path: /etc/bash_completion.d/nodetool
+      register: nodetool_verify_completion
+
+    - name: The bash-completion package and the nodetool completion are installed
+      ansible.builtin.assert:
+        that:
+          - "'bash-completion' in ansible_facts.packages"
+          - nodetool_verify_completion.stat.exists

@@ -1,0 +1,41 @@
+---
+- name: Remove the audit rule
+  ansible.builtin.file:
+    path: /etc/audit/rules.d/nodetool.rules
+    state: absent
+  notify: Load the audit rules
+  when: not nodetool_auditd_enabled
+
+- name: Add the audit rule
+  when: nodetool_auditd_enabled
+  block:
+    - name: Install auditd
+      ansible.builtin.package:
+        name: "{{ 'auditd' if ansible_facts['os_family'] == 'Debian' else 'audit' }}"
+        state: present
+
+    - name: Start auditd
+      ansible.builtin.service:
+        name: auditd
+        state: started
+        enabled: true
+
+    # The rule needs the real path: /opt/cassandra is a link to the folder of
+    # the installed version.
+    - name: Read the real path of nodetool
+      ansible.builtin.command:
+        argv: [readlink, -f, "{{ nodetool_cassandra_home }}/bin/nodetool"]
+      register: _nodetool_real_path
+      changed_when: false
+      check_mode: false
+
+    - name: Write the audit rule
+      ansible.builtin.template:
+        src: auditd.rules.j2
+        dest: /etc/audit/rules.d/nodetool.rules
+        owner: root
+        group: root
+        mode: "0640"
+      vars:
+        nodetool_real_path: "{{ _nodetool_real_path.stdout }}"
+      notify: Load the audit rules
