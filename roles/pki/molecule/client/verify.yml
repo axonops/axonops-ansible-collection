@@ -142,7 +142,7 @@
       ansible.builtin.assert:
         that:
           - pki_verify_lists.results[3].stdout is search('contains 3 entries')
-          - dict(pki_verify_lists.results[3].stdout | regex_findall(pki_verify_list_re)) == pki_verify_fp | combine({'extra-1': pki_verify_internode_fp})
+          - "dict(pki_verify_lists.results[3].stdout | regex_findall(pki_verify_list_re)) == pki_verify_fp | combine({'extra-1': pki_verify_internode_fp})"
         fail_msg: "{{ pki_verify_lists.results[3].stdout }}"
 
     - name: List a truststore with a wrong password
@@ -338,7 +338,7 @@
           - pki_verify_s.back.ca_count == 2
           - pki_verify_s.back.sources == [pki_verify_fp['client-ca'], pki_verify_fp['root-ca']]
           - pki_verify_s.back.renewed == [pki_verify_orders]
-        fail_msg: "{{ pki_verify_s }}"
+        fail_msg: "orders: {{ pki_verify_s }}"
       vars:
         pki_verify_s:
           base: "{{ lookup('file', pki_verify_state ~ '/orders-base.json') | from_json }}"
