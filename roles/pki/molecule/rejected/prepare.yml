@@ -1,0 +1,91 @@
+---
+- name: Prepare the node
+  ansible.builtin.import_playbook: ../default/prepare.yml
+
+- name: Create the CA trees for the cases on the CA host
+  hosts: localhost
+  gather_facts: false
+  vars:
+    rejected_base: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+    pki_verify_tree_paths: "{{ ['pki-good', 'pki-short', 'pki-nokey', 'pki-shortroot', 'pki-extra'] | map('regex_replace', '^', rejected_base ~ '/') | list }}"
+  tasks:
+    - name: Remove the CA trees of an earlier run
+      ansible.builtin.file:
+        path: "{{ rejected_base }}/{{ item }}"
+        state: absent
+      loop: [pki-good, pki-short, pki-empty, pki-nokey, pki-shortroot, pki-extra, rejected-state]
+
+    - name: Create a CA tree with valid CAs
+      ansible.builtin.include_tasks: tasks/ca_tree.yml
+      vars:
+        tree: "{{ rejected_base }}/pki-good"
+        internode_days: 730
+
+    - name: Create a CA tree whose internode CA has 10 days left
+      ansible.builtin.include_tasks: tasks/ca_tree.yml
+      vars:
+        tree: "{{ rejected_base }}/pki-short"
+        internode_days: 10
+
+    - name: Create a CA tree whose internode CA key is then removed
+      ansible.builtin.include_tasks: tasks/ca_tree.yml
+      vars:
+        tree: "{{ rejected_base }}/pki-nokey"
+        internode_days: 730
+
+    - name: Remove the internode CA key of that tree
+      ansible.builtin.file:
+        path: "{{ rejected_base }}/pki-nokey/internode/ca.key"
+        state: absent
+
+    # The tree has no axonops CA. The case that enables it needs a new lower CA from this root.
+    - name: Create a CA tree whose root has 10 days left
+      ansible.builtin.include_tasks: tasks/ca_tree.yml
+      vars:
+        tree: "{{ rejected_base }}/pki-shortroot"
+        internode_days: 730
+        root_days: 10
+
+    - name: Create the folder of the extra trusted CA file
+      ansible.builtin.file:
+        path: "{{ rejected_base }}/pki-extra"
+        state: directory
+        mode: "0700"
+
+    # A key in place of a CA certificate. The role must refuse to copy it to the nodes.
+    - name: Create a key as a wrong extra trusted CA file
+      community.crypto.openssl_privatekey:
+        path: "{{ rejected_base }}/pki-extra/key.pem"
+        type: ECC
+        curve: secp384r1
+        mode: "0600"
+      no_log: true
+
+    - name: Read the checksums of the CA trees
+      ansible.builtin.find:
+        paths: "{{ pki_verify_tree_paths }}"
+        recurse: true
+        get_checksum: true
+      register: pki_verify_trees
+
+    - name: Keep the checksums for verify.yml
+      ansible.builtin.copy:
+        dest: "{{ rejected_base }}/rejected-checksums.json"
+        mode: "0600"
+        content: "{{ pki_verify_trees.files | items2dict(key_name='path', value_name='checksum') | to_json }}"
+
+- name: Give the node a trust file from an earlier CA
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Create the folder of the guard case
+      ansible.builtin.file:
+        path: /opt/pki-guard/tls
+        state: directory
+        mode: "0755"
+
+    - name: Create the trust file of the guard case
+      ansible.builtin.copy:
+        dest: /opt/pki-guard/tls/internode-ca.pem
+        content: "earlier CA\n"
+        mode: "0644"

@@ -1,0 +1,69 @@
+---
+# The CA host keeps the CA keys. All CA tasks and all signing run there.
+pki_ca_host: localhost
+pki_ca_become: false
+# Folder of the CA tree on the CA host. Back it up and keep it out of Git.
+pki_dir: "{{ playbook_dir }}/pki"
+
+# Opinion (2026-12-23): ECDSA P-384 keys and SHA-384 signatures. See docs/roles/pki.md.
+pki_key_curve: secp384r1
+pki_digest: sha384
+# notBefore of node certificates, in the past to allow for small clock differences.
+pki_not_before: "-5m"
+
+# Lifetimes in days. Each one must be below the next: renew < server < lower CA < root.
+pki_root_ca_days: 1461
+pki_lower_ca_days: 730
+pki_server_days: 90
+pki_renew_days: 30
+pki_force_renew: false
+
+# Create new CAs when CA files are missing although a node already trusts an earlier CA.
+# Without it the role stops, as a lost pki_dir would else end in new CAs that no node trusts.
+pki_allow_new_ca: false
+
+pki_root_ca_common_name: Cassandra root CA
+pki_internode_ca_common_name: Cassandra internode CA
+pki_client_ca_common_name: Cassandra client CA
+pki_axonops_ca_enabled: false
+pki_axonops_ca_common_name: AxonOps CA
+
+# Passphrases of the CA keys. Keep them in Ansible Vault.
+# The root passphrase is needed only when a CA has to be created.
+# A lower CA passphrase is needed when that CA has to be created or has to sign a certificate.
+pki_root_ca_passphrase: ""
+pki_internode_ca_passphrase: ""
+pki_client_ca_passphrase: ""
+pki_axonops_ca_passphrase: ""
+
+# Certificates on each node. ca is internode or client.
+pki_server_certificates:
+  - name: internode
+    ca: internode
+    extended_key_usage: [serverAuth, clientAuth]
+  - name: client
+    ca: client
+    extended_key_usage: [serverAuth]
+
+pki_server_dir: /etc/cassandra/tls
+pki_server_owner: cassandra
+pki_server_group: cassandra
+pki_server_key_mode: "0600"
+pki_server_cert_mode: "0644"
+
+# Subject alternative names of each node certificate. By default the inventory name
+# (as DNS:, or as IP: when it is an address), the default IPv4 address, then pki_server_extra_san.
+pki_server_extra_san: []
+pki_server_san: >-
+  {{
+    ([('IP:' if inventory_hostname is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}$|^[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*$') else 'DNS:') ~ inventory_hostname]
+     + (['IP:' ~ ansible_facts['default_ipv4']['address']] if (ansible_facts['default_ipv4'] | default({}))['address'] is defined else [])
+     + pki_server_extra_san) | unique
+  }}
+
+# Extra CA files (paths on the CA host) to add to the trust files, for example during a CA change.
+pki_internode_extra_trusted_cas: []
+pki_client_extra_trusted_cas: []
+
+# Install python3-cryptography on the nodes. The community.crypto modules need it.
+pki_install_dependencies: true

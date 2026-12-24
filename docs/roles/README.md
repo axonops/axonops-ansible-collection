@@ -101,6 +101,11 @@ Installs a `nodetool` wrapper that adds the JMX login from a password file and w
 
 ### Security Roles (continued)
 
+#### [pki](pki.md)
+Private CA and Cassandra node certificates, created and renewed by Ansible.
+
+**Use when**: Cassandra nodes need TLS certificates and there is no company CA or OpenBao. The CA keys stay on the CA host, the node keys stay on the nodes.
+
 #### [pki_agent](pki_agent.md)
 Automated PKI certificate management using OpenBao Agent.
 
@@ -150,6 +155,7 @@ Deploys an AxonOps stack (OpenSearch, axon-server, axon-dash, one to three Cassa
 | **java** | Java installation | Cassandra, Elastic |
 | **openldap** | LDAP directory for people who have none (optional) | Server |
 | **nodetool** | nodetool wrapper, JMX login and records | Cassandra nodes |
+| **pki** | Private CA and node certificates | Cassandra nodes |
 | **pki_agent** | OpenBao-managed certificates | Cassandra, OpenSearch nodes |
 | **preflight** | System validation | Before any installation |
 | **version_check** | Installed and pinned AxonOps versions against the latest releases | Agent, server, dash |

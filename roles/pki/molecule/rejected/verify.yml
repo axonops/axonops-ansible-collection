@@ -1,0 +1,46 @@
+---
+# Criterion 16: every case failed before any file changed.
+- name: Verify that the rejected cases changed nothing
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Look for the folder of the node files
+      ansible.builtin.stat:
+        path: /etc/cassandra
+      register: pki_verify_etc_cassandra
+
+    - name: List the files of the guard case
+      ansible.builtin.find:
+        paths: /opt/pki-guard
+        recurse: true
+        file_type: any
+        get_checksum: true
+      register: pki_verify_guard
+
+    - name: Look for the empty pki_dir  # noqa: run-once[task]
+      ansible.builtin.stat:
+        path: "{{ rejected_base }}/pki-empty"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_empty
+
+    - name: Read the checksums of the CA trees  # noqa: run-once[task]
+      ansible.builtin.find:
+        paths: "{{ ['pki-good', 'pki-short', 'pki-nokey', 'pki-shortroot', 'pki-extra'] | map('regex_replace', '^', rejected_base ~ '/') | list }}"
+        recurse: true
+        get_checksum: true
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_trees
+
+    - name: No file was created on the node or the CA host, and the CA trees are unchanged
+      ansible.builtin.assert:
+        that:
+          - not pki_verify_etc_cassandra.stat.exists
+          - not pki_verify_empty.stat.exists
+          - pki_verify_guard.files | map(attribute='path') | sort == ['/opt/pki-guard/tls', '/opt/pki-guard/tls/internode-ca.pem']
+          - (pki_verify_guard.files | selectattr('path', 'eq', '/opt/pki-guard/tls/internode-ca.pem') | first).checksum == ('earlier CA\n' | hash('sha1'))
+          - pki_verify_sums | length == 24
+          - pki_verify_sums == lookup('file', rejected_base ~ '/rejected-checksums.json') | from_json
+      vars:
+        pki_verify_sums: "{{ pki_verify_trees.files | items2dict(key_name='path', value_name='checksum') }}"

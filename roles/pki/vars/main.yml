@@ -1,0 +1,20 @@
+---
+# Internal values. Not meant to be changed.
+_pki_lower_cas: "{{ ['internode', 'client'] + (['axonops'] if pki_axonops_ca_enabled | bool else []) }}"
+_pki_all_cas: "{{ ['root'] + _pki_lower_cas }}"
+# CAs that can issue node certificates.
+_pki_issuing_cas: [internode, client]
+# x509_certificate_info returns the long OpenSSL names of extended key usages.
+_pki_eku_long_names:
+  serverAuth: TLS Web Server Authentication
+  clientAuth: TLS Web Client Authentication
+  codeSigning: Code Signing
+  emailProtection: E-mail Protection
+  timeStamping: Time Stamping
+  OCSPSigning: OCSP Signing
+# Names of the CAs whose passphrase is set. Holds names only, never a passphrase.
+_pki_ca_with_passphrase: >-
+  {{ (['root'] if pki_root_ca_passphrase | default('', true) | length > 0 else [])
+     + (['internode'] if pki_internode_ca_passphrase | default('', true) | length > 0 else [])
+     + (['client'] if pki_client_ca_passphrase | default('', true) | length > 0 else [])
+     + (['axonops'] if pki_axonops_ca_passphrase | default('', true) | length > 0 else []) }}
