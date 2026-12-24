@@ -1,0 +1,90 @@
+---
+# Acceptance criterion 11. Each wrong setting fails before any CQL runs. verify.yml checks
+# that nothing changed in Cassandra.
+- name: Converge with wrong settings
+  hosts: cassandra
+  tasks:
+    - name: Check that each wrong setting is rejected
+      ansible.builtin.include_tasks: tasks/rejected.yml
+      loop:
+        - name: cassandra_access_superuser_name
+          case: the default superuser
+          vars: {cassandra_access_superuser_name: cassandra}
+        - name: cassandra_access_superuser_name
+          case: empty
+          vars: {cassandra_access_superuser_name: ""}
+        - name: cassandra_access_superuser_name
+          case: not a plain name
+          vars: {cassandra_access_superuser_name: "Admin-1"}
+        - name: cassandra_access_superuser_password
+          case: empty
+          vars: {cassandra_access_superuser_password: ""}
+        - name: cassandra_access_superuser_password
+          case: the default password
+          vars: {cassandra_access_superuser_password: cassandra}
+        - name: cassandra_access_users
+          case: a user named cassandra
+          vars: {cassandra_access_users: [{name: cassandra, password: molecule-user-password}]}
+        - name: cassandra_access_users
+          case: a user named like the new superuser
+          vars: {cassandra_access_users: [{name: molecule_admin, password: molecule-user-password}]}
+        - name: cassandra_access_users
+          case: a user without a password
+          vars: {cassandra_access_users: [{name: molecule_user, password: ""}]}
+        - name: cassandra_access_users
+          case: a user name that is not a plain name
+          vars: {cassandra_access_users: [{name: "Bad user", password: molecule-user-password}]}
+        - name: cassandra_access_users
+          case: a password with a line break
+          vars: {cassandra_access_users: [{name: molecule_user, password: "molecule\nuser"}]}
+        - name: cassandra_access_users
+          case: a user with a role that is not a plain name
+          vars: {cassandra_access_users: [{name: molecule_user, password: molecule-user-password, roles: ["Bad role"]}]}
+        - name: cassandra_access_roles
+          case: a role name that is not a plain name
+          vars: {cassandra_access_roles: [{name: "Read only"}]}
+        - name: cassandra_access_roles
+          case: an unknown resource
+          vars: {cassandra_access_roles: [{name: molecule_role, permissions: [{permission: SELECT, resource: "ALL THINGS"}]}]}
+        - name: cassandra_access_roles
+          case: an unknown permission
+          vars: {cassandra_access_roles: [{name: molecule_role, permissions: [{permission: READ, resource: ALL KEYSPACES}]}]}
+        - name: cassandra_access_ssl_ca_file
+          case: TLS without a CA file
+          vars: {cassandra_access_ssl: true}
+        - name: cassandra_access_keyspaces
+          case: a system keyspace
+          vars: {cassandra_access_keyspaces: [system_auth]}
+        - name: cassandra_access_keyspaces
+          case: a name that is not a plain name
+          vars: {cassandra_access_keyspaces: ["molecule-app"]}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.name }}: {{ verify_case.case }}"
+
+    # The exit status of the pip cqlsh when a statement from stdin fails.
+    - name: Check that a failed statement fails the task
+      block:
+        - name: Run a statement with a syntax error
+          ansible.builtin.include_role:
+            name: cassandra_access
+            tasks_from: cql
+          vars:
+            _cassandra_access_cql_user: cassandra
+            _cassandra_access_cql_password: cassandra
+            _cassandra_access_cql: "SELEC 1;"
+            _cassandra_access_cql_secret: false
+
+        - name: Fail if the statement was accepted
+          ansible.builtin.fail:
+            msg: The task did not fail on a bad statement.
+      rescue:
+        - name: Show the exit status of cqlsh
+          ansible.builtin.debug:
+            msg: "cqlsh exit status for a bad statement from stdin: {{ _cassandra_access_cql_result.rc }}"
+
+        - name: The task failed because of the statement
+          ansible.builtin.assert:
+            that:
+              - "'return code' in ansible_failed_result.msg"
+              - "'<stdin>:' in _cassandra_access_cql_result.stderr"

@@ -1,0 +1,8 @@
+---
+# An interrupted run: molecule_admin exists, and cassandra still logs in as a superuser.
+- name: Install Cassandra and create molecule_admin by hand as cassandra
+  ansible.builtin.import_playbook: ../resources/prepare.yml
+  vars:
+    molecule_prepare_cql: >-
+      CREATE ROLE IF NOT EXISTS molecule_admin WITH PASSWORD = 'molecule-admin-password'
+      AND SUPERUSER = true AND LOGIN = true;

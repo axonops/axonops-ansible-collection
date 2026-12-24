@@ -1,0 +1,10 @@
+---
+- name: Converge and keep the default superuser
+  hosts: cassandra
+  vars:
+    cassandra_access_superuser_name: molecule_admin
+    cassandra_access_superuser_password: molecule-admin-password
+    cassandra_access_nodetool: /opt/cassandra/bin/nodetool
+    cassandra_access_disable_default_superuser: false
+  roles:
+    - role: cassandra_access

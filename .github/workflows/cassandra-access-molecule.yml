@@ -1,0 +1,105 @@
+---
+name: Cassandra Access Molecule
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'roles/cassandra_access/**'
+      - '.github/workflows/cassandra-access-molecule.yml'
+  pull_request:
+    paths:
+      - 'roles/cassandra_access/**'
+      - '.github/workflows/cassandra-access-molecule.yml'
+
+defaults:
+  run:
+    working-directory: roles/cassandra_access
+
+jobs:
+  molecule:
+    name: Molecule Cassandra Access (${{ matrix.scenario }} / ${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro:
+          - rockylinux9
+          - rockylinux10
+          - ubuntu2204
+          - ubuntu2404
+          - ubuntu2604
+          - debian12
+          - debian13
+        scenario:
+          - default
+          - interrupted
+          - tls
+          - keep-default
+          - rejected
+    env:
+      PY_COLORS: '1'
+      ANSIBLE_FORCE_COLOR: '1'
+      MOLECULE_DISTRO: ${{ matrix.distro }}
+      MOLECULE_INSTANCE_NAME: cassandra-access-${{ matrix.scenario }}-${{ matrix.distro }}
+      ANSIBLE_ROLES_PATH: ${{ github.workspace }}/roles
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # The tls scenario creates its certificate with community.crypto on the runner.
+      - name: Install test dependencies.
+        run: pip3 install ansible molecule molecule-plugins[docker] docker cryptography
+
+      - name: Run Molecule destroy (ignore failures)
+        run: molecule -v destroy -s ${{ matrix.scenario }}
+        continue-on-error: true
+
+      # Create and prepare run apart from converge, so that converge.log holds only the role.
+      - name: Run Molecule create
+        run: molecule -v create -s ${{ matrix.scenario }}
+
+      - name: Run Molecule prepare
+        run: molecule -v prepare -s ${{ matrix.scenario }}
+
+      - name: Run Molecule converge
+        shell: bash
+        run: molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
+
+      - name: Check that converge did not print a test password
+        run: >-
+          ! grep -F -e molecule-admin-password -e molecule-reader-password -e molecule-jmx-password
+          -e molecule-ro-password -e molecule-rw-password -e molecule-dba-password -e molecule-sec-password
+          -e molecule-gone-password converge.log
+
+      - name: Check that converge did not print a private key
+        run: "! grep -F 'PRIVATE KEY' converge.log"
+
+      - name: Check that converge printed the warning about the default login
+        if: matrix.scenario == 'keep-default'
+        run: grep -F 'cassandra_access_disable_default_superuser is false' converge.log
+
+      - name: Run Molecule idempotence
+        if: matrix.scenario != 'rejected'
+        run: molecule -v idempotence -s ${{ matrix.scenario }}
+
+      - name: Run Molecule side_effect
+        if: matrix.scenario == 'default'
+        shell: bash
+        run: molecule -v side-effect -s ${{ matrix.scenario }} 2>&1 | tee side_effect.log
+
+      - name: Check that side_effect did not print a test password
+        if: matrix.scenario == 'default'
+        run: >-
+          ! grep -F -e molecule-admin-password -e molecule-reader-password -e molecule-jmx-password
+          -e 'PRIVATE KEY' side_effect.log
+
+      - name: Run Molecule verify
+        run: molecule -v verify -s ${{ matrix.scenario }}

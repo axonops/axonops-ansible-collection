@@ -1,0 +1,15 @@
+---
+# Acceptance criteria 10 and 14: no JMX login file, CQL folder or credentials file is left.
+- name: Look for files that the role leaves behind
+  ansible.builtin.find:
+    paths: [/tmp, /var/tmp, /root]
+    patterns: ["nodetool-*", "cassandra-access-*", credentials]
+    file_type: any
+    recurse: true
+    hidden: true
+  register: cassandra_access_test_leftovers
+
+- name: No JMX login, CQL folder or credentials file is left
+  ansible.builtin.assert:
+    that: cassandra_access_test_leftovers.files | length == 0
+    fail_msg: "Left behind: {{ cassandra_access_test_leftovers.files | map(attribute='path') | list }}"
