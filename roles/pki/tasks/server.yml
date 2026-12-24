@@ -335,6 +335,7 @@
           - item.basic_constraints is none
           - item.name_constraints_permitted is none
           - item.name_constraints_excluded is none
+          - item.extensions_by_oid.keys() | difference(_pki_csr_oids) | length == 0
         fail_msg: "The CSR of {{ item.item.item.name }} on {{ inventory_hostname }} does not ask for the wanted certificate. Nothing was signed."
         quiet: true
       loop: "{{ _pki_csr_info.results }}"
@@ -343,6 +344,8 @@
       vars:
         _eku_names: "{{ dict(item.item.item.extended_key_usage | zip(item.item.item.extended_key_usage) | list) | combine(_pki_eku_long_names) }}"
         _want_eku: "{{ item.item.item.extended_key_usage | map('extract', _eku_names) | list }}"
+        # Key usage, subject alternative names and extended key usage: the extensions the role asks for.
+        _pki_csr_oids: ["2.5.29.15", "2.5.29.17", "2.5.29.37"]
 
     - name: Sign the CSRs on the CA host
       community.crypto.x509_certificate_pipe:
