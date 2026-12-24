@@ -261,7 +261,7 @@
           - "'ASN1 OID: secp384r1' in pki_verify_crt_text.stdout"
           - "'NIST CURVE: P-384' in pki_verify_crt_text.stdout"
           - "'ecdsa-with-SHA384' in pki_verify_crt_text.stdout"
-          - pki_verify_crt_verify.stdout is search(': OK$')
+          - "pki_verify_crt_verify.stdout is search(': OK$')"
           - pki_verify_crt_info.subject_ordered == [['commonName', 'billing']]
           - pki_verify_crt_info.extended_key_usage == ['TLS Web Client Authentication']
           - pki_verify_crt_info.issuer.commonName == 'Cassandra client CA'
@@ -361,7 +361,7 @@
     - name: Criterion 12, the playbook refuses a missing pki_dir and names both variables
       ansible.builtin.assert:
         that:
-          - pki_verify_rejected.results[1].stdout | regex_findall('(?m)^fatal: .*$') | join(' ') is search('pki_client_name')
+          - "pki_verify_rejected.results[1].stdout | regex_findall('(?m)^fatal: .*$') | join(' ') is search('pki_client_name')"
 
     - name: Criterion 12, no file in pki_dir changed
       ansible.builtin.assert:
