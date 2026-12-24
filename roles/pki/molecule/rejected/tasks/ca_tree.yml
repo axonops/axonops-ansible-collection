@@ -1,0 +1,59 @@
+---
+# Makes root, internode and client CAs under {{ tree }}, the way the pki role lays them out.
+# The internode CA lives {{ internode_days }} days.
+- name: Create the folders
+  ansible.builtin.file:
+    path: "{{ tree }}/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: ["", root, internode, client]
+
+- name: Create the CA keys
+  community.crypto.openssl_privatekey:
+    path: "{{ tree }}/{{ item }}/ca.key"
+    type: ECC
+    curve: secp384r1
+    format: pkcs8
+    cipher: auto
+    passphrase: "{{ lookup('vars', 'pki_' ~ item ~ '_ca_passphrase') }}"
+    mode: "0600"
+  loop: [root, internode, client]
+  no_log: true
+
+- name: Create the CA CSRs
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ tree }}/{{ item }}/ca.key"
+    privatekey_passphrase: "{{ lookup('vars', 'pki_' ~ item ~ '_ca_passphrase') }}"
+    common_name: "Molecule {{ item }} CA"
+    use_common_name_for_san: false
+    basic_constraints: ["CA:TRUE", "pathlen:{{ (item == 'root') | ternary(1, 0) }}"]
+    basic_constraints_critical: true
+    key_usage: [keyCertSign, cRLSign]
+    key_usage_critical: true
+  loop: [root, internode, client]
+  register: pki_verify_csr
+  no_log: true
+
+- name: Create the root CA certificate
+  community.crypto.x509_certificate:
+    path: "{{ tree }}/root/ca.crt"
+    provider: selfsigned
+    privatekey_path: "{{ tree }}/root/ca.key"
+    privatekey_passphrase: "{{ pki_root_ca_passphrase }}"
+    csr_content: "{{ pki_verify_csr.results[0].csr }}"
+    selfsigned_not_after: +1461d
+    mode: "0644"
+  no_log: true
+
+- name: Create the internode and client CA certificates
+  community.crypto.x509_certificate:
+    path: "{{ tree }}/{{ item.0 }}/ca.crt"
+    provider: ownca
+    csr_content: "{{ item.1.csr }}"
+    ownca_path: "{{ tree }}/root/ca.crt"
+    ownca_privatekey_path: "{{ tree }}/root/ca.key"
+    ownca_privatekey_passphrase: "{{ pki_root_ca_passphrase }}"
+    ownca_not_after: "+{{ (item.0 == 'internode') | ternary(internode_days, 730) }}d"
+    mode: "0644"
+  loop: "{{ ['internode', 'client'] | zip(pki_verify_csr.results[1:]) | list }}"
+  no_log: true

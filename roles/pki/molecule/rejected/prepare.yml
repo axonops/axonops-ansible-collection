@@ -1,0 +1,40 @@
+---
+- name: Prepare the node
+  ansible.builtin.import_playbook: ../default/prepare.yml
+
+- name: Create the CA trees for the cases on the CA host
+  hosts: localhost
+  gather_facts: false
+  vars:
+    rejected_base: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+  tasks:
+    - name: Remove the CA trees of an earlier run
+      ansible.builtin.file:
+        path: "{{ rejected_base }}/{{ item }}"
+        state: absent
+      loop: [pki-good, pki-short, pki-empty, rejected-state]
+
+    - name: Create a CA tree with valid CAs
+      ansible.builtin.include_tasks: tasks/ca_tree.yml
+      vars:
+        tree: "{{ rejected_base }}/pki-good"
+        internode_days: 730
+
+    - name: Create a CA tree whose internode CA has 10 days left
+      ansible.builtin.include_tasks: tasks/ca_tree.yml
+      vars:
+        tree: "{{ rejected_base }}/pki-short"
+        internode_days: 10
+
+    - name: Read the checksums of the CA trees
+      ansible.builtin.find:
+        paths: ["{{ rejected_base }}/pki-good", "{{ rejected_base }}/pki-short"]
+        recurse: true
+        get_checksum: true
+      register: pki_verify_trees
+
+    - name: Keep the checksums for verify.yml
+      ansible.builtin.copy:
+        dest: "{{ rejected_base }}/rejected-checksums.json"
+        mode: "0600"
+        content: "{{ pki_verify_trees.files | items2dict(key_name='path', value_name='checksum') | to_json }}"

@@ -1,0 +1,36 @@
+---
+# Criterion 16: every case failed before any file changed.
+- name: Verify that the rejected cases changed nothing
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Look for the folder of the node files
+      ansible.builtin.stat:
+        path: /etc/cassandra
+      register: pki_verify_etc_cassandra
+
+    - name: Look for the empty pki_dir  # noqa: run-once[task]
+      ansible.builtin.stat:
+        path: "{{ rejected_base }}/pki-empty"
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_empty
+
+    - name: Read the checksums of the CA trees  # noqa: run-once[task]
+      ansible.builtin.find:
+        paths: ["{{ rejected_base }}/pki-good", "{{ rejected_base }}/pki-short"]
+        recurse: true
+        get_checksum: true
+      delegate_to: localhost
+      run_once: true
+      register: pki_verify_trees
+
+    - name: No file was created on the node or the CA host, and the CA trees are unchanged
+      ansible.builtin.assert:
+        that:
+          - not pki_verify_etc_cassandra.stat.exists
+          - not pki_verify_empty.stat.exists
+          - pki_verify_sums | length == 12
+          - pki_verify_sums == lookup('file', rejected_base ~ '/rejected-checksums.json') | from_json
+      vars:
+        pki_verify_sums: "{{ pki_verify_trees.files | items2dict(key_name='path', value_name='checksum') }}"
