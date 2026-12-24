@@ -87,9 +87,17 @@
       loop_control:
         label: "{{ item.dest }}"
 
+    # The java role links only java on Red Hat systems. keytool is next to it.
+    - name: Find keytool on the node
+      ansible.builtin.shell:
+        cmd: set -o pipefail && command -v keytool || echo "$(dirname "$(readlink -f "$(command -v java)")")/keytool"
+        executable: /bin/bash
+      register: pki_verify_keytool
+      changed_when: false
+
     - name: List each truststore with keytool
       ansible.builtin.command:
-        argv: [keytool, -list, -storetype, "{{ item.type }}", -keystore, "{{ pki_verify_work }}/{{ item.file }}", "-storepass:env", PKI_STOREPASS]
+        argv: ["{{ pki_verify_keytool.stdout | trim }}", -list, -storetype, "{{ item.type }}", -keystore, "{{ pki_verify_work }}/{{ item.file }}", "-storepass:env", PKI_STOREPASS]
       environment:
         PKI_STOREPASS: "{{ pki_client_truststore_password }}"
       loop:
@@ -113,7 +121,7 @@
 
     - name: List a truststore with a wrong password
       ansible.builtin.command:
-        argv: [keytool, -list, -storetype, PKCS12, -keystore, "{{ pki_verify_work }}/orders.p12", "-storepass:env", PKI_STOREPASS]
+        argv: ["{{ pki_verify_keytool.stdout | trim }}", -list, -storetype, PKCS12, -keystore, "{{ pki_verify_work }}/orders.p12", "-storepass:env", PKI_STOREPASS]
       environment:
         PKI_STOREPASS: wrong-password
       register: pki_verify_wrong
