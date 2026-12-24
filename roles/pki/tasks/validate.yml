@@ -1,0 +1,110 @@
+---
+# Checks the settings. Changes nothing. Runs before any other task of the role.
+- name: Check that pki_renew_days is 14 or more
+  ansible.builtin.assert:
+    that: pki_renew_days | int >= 14
+    fail_msg: "pki_renew_days is {{ pki_renew_days }}. It must be 14 or more."
+    quiet: true
+
+- name: Check that pki_renew_days is below pki_server_days
+  ansible.builtin.assert:
+    that: pki_renew_days | int < pki_server_days | int
+    fail_msg: "pki_renew_days ({{ pki_renew_days }}) must be below pki_server_days ({{ pki_server_days }})."
+    quiet: true
+
+- name: Check that pki_server_days is below pki_lower_ca_days
+  ansible.builtin.assert:
+    that: pki_server_days | int < pki_lower_ca_days | int
+    fail_msg: "pki_server_days ({{ pki_server_days }}) must be below pki_lower_ca_days ({{ pki_lower_ca_days }})."
+    quiet: true
+
+- name: Check that pki_lower_ca_days is below pki_root_ca_days
+  ansible.builtin.assert:
+    that: pki_lower_ca_days | int < pki_root_ca_days | int
+    fail_msg: "pki_lower_ca_days ({{ pki_lower_ca_days }}) must be below pki_root_ca_days ({{ pki_root_ca_days }})."
+    quiet: true
+
+- name: Check pki_server_certificates
+  ansible.builtin.assert:
+    that:
+      - pki_server_certificates | selectattr('name', 'undefined') | list | length == 0
+      - pki_server_certificates | selectattr('ca', 'undefined') | list | length == 0
+      - pki_server_certificates | selectattr('extended_key_usage', 'undefined') | list | length == 0
+      - pki_server_certificates | map(attribute='name') | unique | list | length == pki_server_certificates | length
+      - pki_server_certificates | rejectattr('name', 'match', '^[A-Za-z0-9_-]+$') | list | length == 0
+      - pki_server_certificates | rejectattr('ca', 'in', _pki_issuing_cas) | list | length == 0
+      - pki_server_certificates | rejectattr('extended_key_usage') | list | length == 0
+      - pki_server_certificates | map(attribute='extended_key_usage') | select('string') | list | length == 0
+    fail_msg: >-
+      Each entry of pki_server_certificates needs a unique name (letters, digits, - and _),
+      a ca out of {{ _pki_issuing_cas | join(', ') }} and a list extended_key_usage.
+    quiet: true
+
+- name: Gather the network facts for the default subject alternative names
+  ansible.builtin.setup:
+    gather_subset: ["!all", "!min", network]
+  when: ansible_facts['default_ipv4'] is not defined
+
+- name: Look for the CA files on the CA host
+  ansible.builtin.stat:
+    path: "{{ pki_dir }}/{{ item.0 }}/{{ item.1 }}"
+    get_checksum: false
+  loop: "{{ _pki_all_cas | product(['ca.key', 'ca.crt']) | list }}"
+  loop_control:
+    label: "{{ item.0 }}/{{ item.1 }}"
+  delegate_to: "{{ pki_ca_host }}"
+  run_once: true
+  become: "{{ pki_ca_become }}"
+  register: _pki_ca_files
+
+- name: Note the CA files that are missing
+  ansible.builtin.set_fact:
+    _pki_ca_key_missing: "{{ _pki_ca_files.results | selectattr('item.1', 'eq', 'ca.key') | rejectattr('stat.exists') | map(attribute='item.0') | list }}"
+    _pki_ca_crt_missing: "{{ _pki_ca_files.results | selectattr('item.1', 'eq', 'ca.crt') | rejectattr('stat.exists') | map(attribute='item.0') | list }}"
+
+# The root passphrase is needed when any CA has to be created: the root signs the lower CAs.
+# A lower CA passphrase is needed when that CA has to be created.
+- name: Check the passphrases of the CAs that have to be created
+  ansible.builtin.assert:
+    that: _pki_empty | length == 0
+    fail_msg: >-
+      {{ 'pki_' ~ (_pki_empty | join('_ca_passphrase, pki_')) ~ '_ca_passphrase' }} is empty,
+      but these CAs have to be created in {{ pki_dir }}: {{ _pki_create | join(', ') }}.
+      The root CA key signs every lower CA.
+    quiet: true
+  vars:
+    _pki_create: "{{ (_pki_ca_key_missing + _pki_ca_crt_missing) | unique | list }}"
+    _pki_need: "{{ ((['root'] if _pki_create | length > 0 else []) + _pki_create) | unique | list }}"
+    _pki_empty: "{{ _pki_need | reject('in', _pki_ca_with_passphrase) | list }}"
+  when: not (_pki_server_only | default(false))
+  diff: false
+
+- name: Look for the owner of the node files
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ pki_server_owner }}"
+    fail_key: false
+  register: _pki_owner
+
+- name: Check that the owner of the node files exists
+  ansible.builtin.assert:
+    that: _pki_owner.ansible_facts.getent_passwd[pki_server_owner] is not none
+    fail_msg: >-
+      The user {{ pki_server_owner }} does not exist on {{ inventory_hostname }}.
+      Create it before this role runs, see docs/roles/pki.md#the-cassandra-user.
+    quiet: true
+
+- name: Look for the group of the node files
+  ansible.builtin.getent:
+    database: group
+    key: "{{ pki_server_group }}"
+    fail_key: false
+  register: _pki_group
+
+- name: Check that the group of the node files exists
+  ansible.builtin.assert:
+    that: _pki_group.ansible_facts.getent_group[pki_server_group] is not none
+    fail_msg: >-
+      The group {{ pki_server_group }} does not exist on {{ inventory_hostname }}.
+      Create it before this role runs, see docs/roles/pki.md#the-cassandra-user.
+    quiet: true
