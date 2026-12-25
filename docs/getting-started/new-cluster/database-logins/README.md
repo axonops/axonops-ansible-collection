@@ -78,7 +78,7 @@ The `cassandra_access` role creates four roles without a login. Users get their 
 
 Why three copies of `system_auth` (opinion): with three copies, a login still works when one node of three is down. The Apache Cassandra documentation names 3 to 5 copies in each datacenter as best practice.
 
-What the source says: the Apache Cassandra documentation on security says that "operators should create another superuser and disable the default one", and disables it with `ALTER ROLE cassandra WITH SUPERUSER = false AND LOGIN = false`. For `system_auth` it says: "Best practice is to configure a replication factor of 3 to 5 per-DC." These quotes were checked on 2026-12-25.
+What the source says: the Apache Cassandra documentation on security tells operators to create another superuser and to disable the default one, with `ALTER ROLE cassandra WITH SUPERUSER = false AND LOGIN = false`. For `system_auth` it says: "Best practice is to configure a replication factor of 3 to 5 per-DC." The text was compared with the page on 2026-12-25.
 
 Sources:
 
@@ -108,10 +108,9 @@ Make each password long and random, for example 32 letters and digits from a pas
 
 ## Create the example keyspace
 
-The role grants rights on the keyspaces in `cassandra_access_keyspaces`, but it does not create them. Cassandra refuses a grant on a keyspace that does not exist, so `shop` must exist before the run. Create it now, as `cassandra`, which still logs in. On `cass-02`:
+The role grants rights on the keyspaces in `cassandra_access_keyspaces`, but it does not create them. Cassandra refuses a grant on a keyspace that does not exist, so `shop` must exist before the run. Create it now, as `cassandra`, which still logs in. Log in to `cass-02`, if the session of lesson 9 is closed, with `ssh ubuntu@192.0.2.22`. Then:
 
 ```bash
-ssh ubuntu@192.0.2.22
 cqlsh 10.0.0.21 -u cassandra -e "CREATE KEYSPACE IF NOT EXISTS shop WITH replication = {'class': 'NetworkTopologyStrategy', 'dc1': 3}; CREATE TABLE IF NOT EXISTS shop.orders (id int PRIMARY KEY, item text);"
 ```
 
@@ -182,7 +181,7 @@ Back on the control node:
 ansible-playbook playbooks/database-logins.yml
 ```
 
-Ansible asks for the vault password. Tasks that run on another node show it after an arrow, for example `cass-01 -> cass-02`. The recap shows `failed=0`.
+Ansible asks for the vault password. The `nodetool` tasks run on each node and show it after an arrow, for example `cass-01 -> cass-02`. The recap shows `failed=0`.
 
 ## Check that it works
 
@@ -255,7 +254,7 @@ cqlsh 10.0.0.21 -u shop_app -e "INSERT INTO shop.orders (id, item) VALUES (1, 'b
 cqlsh 10.0.0.21 -u shop_app -e "CREATE TABLE shop.notes (id int PRIMARY KEY, note text)"
 ```
 
-The `INSERT` is expected to work. The `CREATE TABLE` is expected to be refused, with `User shop_app has no CREATE permission on <keyspace shop> or any of its parents`.
+The `INSERT` is expected to work. The `CREATE TABLE` is expected to be refused. An example of the message, not from a run of this course: `User shop_app has no CREATE permission on <keyspace shop> or any of its parents`.
 
 `ops_dba` has the role `dba`. It can create and drop a table, and it cannot create a role:
 
@@ -265,7 +264,7 @@ cqlsh 10.0.0.21 -u ops_dba -e "DROP TABLE shop.notes"
 cqlsh 10.0.0.21 -u ops_dba -e "CREATE ROLE extra WITH LOGIN = false"
 ```
 
-The first two are expected to work. The third is expected to be refused, with `User ops_dba has no CREATE permission on <all roles> or any of its parents`.
+The first two are expected to work. The third is expected to be refused. An example of the message, not from a run of this course: `User ops_dba has no CREATE permission on <all roles> or any of its parents`.
 
 ### A login with one node stopped
 
@@ -305,9 +304,9 @@ Every run checks that the login as `cassandra` is refused. So every run writes a
 ## Logging in from now on
 
 - `cqlsh -u <name>` asks for the password. Never add `-p`.
-- People log in with a user of their own, not with `dbadmin`. Tools and agents get a user with only the rights they need (opinion of the role).
+- Tools and agents get a user with only the rights they need, not `dbadmin` (opinion of the role). People who work on the cluster can get a user each in the same way (opinion): add them to `cassandra_access_users`, with a password in the encrypted file, and run the playbook.
 - For a script that must log in without a prompt, the role documentation shows a credentials file that only its owner can read: see [Logging in by hand](../../../roles/cassandra_access.md#logging-in-by-hand).
-- The role resets each user in `cassandra_access_users` to the password in the encrypted file on every run. A password changed by hand is undone on the next run. To change a password, change it in the encrypted file and run the playbook.
+- On every run the role tries to log in as each user in `cassandra_access_users`. When the login is refused, it sets the password from the encrypted file again and gives the login right back. So a password or a `LOGIN = false` set by hand is undone on the next run. To change a password, change it in the encrypted file and run the playbook.
 - The role does not change the password of `dbadmin`. To change it, run `ALTER ROLE` by hand, then set the new password in the encrypted file.
 
 ## If something goes wrong

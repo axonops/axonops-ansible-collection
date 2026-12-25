@@ -5,7 +5,7 @@ Course: [new cluster on AxonOps Cloud](../cloud.md)
 Give JMX a password, apply it with a restart of one node at a time, and install the `nodetool` role so that people can still run `nodetool` without typing the password.
 
 > [!NOTE]
-> Parts of this lesson are not verified on a running cluster. The tests of the `nodetool` role use one node in a container, so a run on three nodes, `auditd` and the records in `/var/log/auth.log` are not part of them. Whether a later change of the JMX password needs a restart of Cassandra is not checked in this course. The output in this lesson is an example and does not come from a run of this course.
+> Parts of this lesson are not verified on a running cluster. The tests of the `nodetool` role use one node, and its `auditd` rule is not tested. This lesson has not been run on three nodes. Whether a later change of the JMX password needs a restart of Cassandra is not checked in this course. The output in this lesson is an example and does not come from a run of this course.
 
 ## What this lesson covers
 
@@ -34,9 +34,9 @@ The collection must be the version named in [What is needed](../cloud.md#what-is
 
 ## Why JMX needs a password
 
-`nodetool` talks to Cassandra over JMX, on port 7199. By default JMX listens only on the node itself and needs no password, so every user and every program on the server can run `nodetool`. That includes `nodetool drain`, `nodetool decommission` and `nodetool stopdaemon`, which stop the node or take it out of the cluster.
+`nodetool` talks to Cassandra over JMX, on port 7199. By default JMX listens only on the node itself and needs no password, so every user and every program on the server can run `nodetool`. That includes `nodetool drain`, `nodetool decommission` and `nodetool stopdaemon`, which stop client traffic, stop the Cassandra process, or remove the node from the cluster.
 
-`cassandra_jmx_password` turns on a JMX password. From then on, `nodetool` and every other tool that connects to JMX need a user and that password. The port still listens only on the node, so the firewall rules do not change.
+`cassandra_jmx_password` turns on a JMX password. From then on, `nodetool` and every other tool that connects to JMX need a user and that password. The password does not change where JMX listens: the `cassandra-env.sh` that the `cassandra` role writes keeps it on the node itself. The firewall rules of the course stay as they are.
 
 The JMX login has nothing to do with the database logins of lesson 10. JMX reads its own password file, and its user is named `cassandra` by default. The database login `cassandra` stays disabled.
 
@@ -123,11 +123,17 @@ Every member of the `nodetool` group can read the JMX password in `/etc/nodetool
 
 The records are a log, not a control. A missing record does not prove that nobody ran `nodetool`, and the user names in a record come from the environment of the caller. See [What the records prove](../../../roles/nodetool.md#what-the-records-prove).
 
+### Why a group and a wrapper (opinion)
+
+The group, the wrapper, the records and turning off the alias are choices of the role, not Cassandra requirements. Cassandra itself only needs the JMX login on each call, which `-u` with `-pw` or `-pwf` gives.
+
+Why (opinion of the role): the password stays off the command line, the same `nodetool` works in scripts and checks, and each call leaves a record. The wrapper runs `nodetool` even when the record fails, because `nodetool` must work during an incident. The full list is in [Opinions](../../../roles/nodetool.md#opinions) of the `nodetool` role documentation.
+
 ### auditd (optional)
 
 `auditd` is the audit service of Linux. With `nodetool_auditd_enabled: true`, the role installs it and adds a rule that records each run of the real `nodetool`, also the runs that do not go through the wrapper. `sudo ausearch -k nodetool` lists them.
 
-`auditd` needs a virtual or physical machine. It does not run in a container. This lesson leaves it off. To turn it on, add `nodetool_auditd_enabled: true` to `inventory/group_vars/cassandra.yml` and run the playbook again. After a Cassandra upgrade, run the playbook again too: the rule holds the real path of `nodetool`, which changes with the version.
+`auditd` needs a virtual or physical machine. It does not run in a container. This lesson leaves it off, which is the default of the role (opinion of the role: it installs a package and does not work in containers). To turn it on, add `nodetool_auditd_enabled: true` to `inventory/group_vars/cassandra.yml` and run the playbook again. After a Cassandra upgrade, run the playbook again too: the rule holds the real path of `nodetool`, which changes with the version.
 
 ## The playbook
 
@@ -151,7 +157,7 @@ The task that waits for each node now runs the wrapper. `/opt/cassandra/bin/node
 
 The whole file is in [`playbooks/cassandra.yml`](playbooks/cassandra.yml).
 
-- The task uses the full path. Ansible tasks do not read `/etc/profile.d`, so `nodetool` alone would not be found.
+- The task uses the full path of the wrapper. A bare `nodetool` depends on the path of the task, and on Rocky Linux and Red Hat Enterprise Linux `sudo` does not search `/usr/local/bin`. The full path works on all of them.
 - The task runs as root, which can run the wrapper without being in the group. Each try writes a record, with `user=root` and the login user of Ansible after `login=`.
 - `playbooks/database-logins.yml` does not change. The `cassandra_access` role reads `cassandra_jmx_password` from `group_vars`, and passes the JMX login to `/opt/cassandra/bin/nodetool` itself, from a temporary file.
 
@@ -232,25 +238,31 @@ The lines show `-u cassandra -pwf /etc/nodetool/jmx.credentials`: the name of th
 ubuntu   java ... org.apache.cassandra.tools.NodeTool -p 7199 -u cassandra -pwf /etc/nodetool/jmx.credentials repair --full system_auth
 ```
 
-If `ps` prints nothing, the repair finished before it. Run the four lines again with `sleep 1`.
+`-p 7199` is the JMX port, not a password. The shell also prints lines about the background job, such as `[1] 12345` and `Done`, which can be ignored. The repair of `system_auth` takes a few seconds. If `ps` prints nothing, the repair finished before it. Run the four lines again with `sleep 1`.
 
 ### A record for each call
 
 ```bash
-sudo grep 'nodetool:' /var/log/auth.log | tail -n 3
+sudo journalctl -t nodetool -n 3 -o cat
 ```
 
-On Rocky Linux and Red Hat Enterprise Linux the file is `/var/log/secure`. `sudo journalctl -t nodetool -n 3 -o cat` shows the same records on any of them. An example of a record, not from a run of this course:
+An example of a record, not from a run of this course:
 
 ```text
-2026-12-25T10:12:01.417342+00:00 cass-02 nodetool: user=ubuntu login=ubuntu cwd=/home/ubuntu added_login=yes args=status
+user=ubuntu login=ubuntu cwd=/home/ubuntu added_login=yes args=status
+```
+
+With `rsyslog`, the same records are also in `/var/log/auth.log` on Ubuntu and Debian, and in `/var/log/secure` on Rocky Linux and Red Hat Enterprise Linux:
+
+```bash
+sudo grep 'nodetool:' /var/log/auth.log | tail -n 3
 ```
 
 `added_login=yes` means that the wrapper added the JMX login. The calls of Ansible from the run show `user=root`.
 
 ### Completion and tailcass
 
-Type `nodetool statusg` and press Tab. The line is expected to become `nodetool statusgossip`. Two presses of Tab after `nodetool ` list the commands.
+In the new shell, type `nodetool statusg` and press Tab. The line is expected to become `nodetool statusgossip`. Two presses of Tab after `nodetool ` list the commands.
 
 Then:
 
