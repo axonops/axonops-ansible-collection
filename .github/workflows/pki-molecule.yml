@@ -1,0 +1,162 @@
+---
+name: PKI Molecule
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'roles/pki/**'
+      - '.github/workflows/pki-molecule.yml'
+  pull_request:
+    paths:
+      - 'roles/pki/**'
+      - '.github/workflows/pki-molecule.yml'
+
+defaults:
+  run:
+    working-directory: roles/pki
+
+jobs:
+  molecule:
+    name: Molecule pki (${{ matrix.scenario }} / ${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro:
+          - rockylinux9
+          - rockylinux10
+          - ubuntu2204
+          - ubuntu2404
+          - ubuntu2604
+          - debian12
+          - debian13
+        scenario:
+          - default
+          - renew
+          - rejected
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install test dependencies.
+        run: pip3 install ansible molecule molecule-plugins[docker] docker
+
+      - name: Run Molecule destroy (ignore failures)
+        run: molecule -v destroy -s ${{ matrix.scenario }}
+        continue-on-error: true
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: pki-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      # Each run is kept in a log, and the logs are searched for the test passphrases and key headers.
+      # COLUMNS keeps molecule from wrapping a line in the middle of a match.
+      - name: Run Molecule converge
+        if: matrix.scenario == 'default'
+        shell: bash
+        run: molecule -v converge -s default 2>&1 | tee converge.log
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          COLUMNS: '10000'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: pki-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule idempotence
+        if: matrix.scenario == 'default'
+        shell: bash
+        run: molecule -v idempotence -s default 2>&1 | tee idempotence.log
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          COLUMNS: '10000'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: pki-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule verify
+        if: matrix.scenario == 'default'
+        shell: bash
+        run: molecule -v verify -s default 2>&1 | tee verify.log
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          COLUMNS: '10000'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: pki-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule test
+        if: matrix.scenario != 'default'
+        shell: bash
+        run: molecule -v test -s ${{ matrix.scenario }} 2>&1 | tee test.log
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          COLUMNS: '10000'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: pki-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Check that no run printed a passphrase or a key
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if [ "${{ matrix.scenario }}" = default ]; then logs="converge.log idempotence.log verify.log"; else logs="test.log"; fi
+          for f in $logs; do test -s "$f"; done
+          ! grep -F -e molecule-root-passphrase -e molecule-internode-passphrase -e molecule-client-passphrase -e molecule-axonops-passphrase -e molecule-wrong-passphrase -e 'PRIVATE KEY' $logs
+
+  molecule-older-ansible:
+    # An older ansible-core, which evaluates conditions and filters differently.
+    name: Molecule pki (debian12, ansible-core 2.17)
+    runs-on: ubuntu-latest
+    env:
+      PY_COLORS: '1'
+      ANSIBLE_FORCE_COLOR: '1'
+      COLUMNS: '10000'
+      MOLECULE_DISTRO: debian12
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install test dependencies.
+        run: |
+          pip3 install "ansible-core>=2.17,<2.18" molecule molecule-plugins[docker] docker
+          ansible-galaxy collection install community.crypto community.docker ansible.posix
+
+      - name: Run Molecule test (default)
+        shell: bash
+        run: molecule -v test -s default 2>&1 | tee test-default.log
+        env:
+          MOLECULE_INSTANCE_NAME: pki-default-old
+
+      - name: Run Molecule test (renew)
+        shell: bash
+        run: molecule -v test -s renew 2>&1 | tee test-renew.log
+        env:
+          MOLECULE_INSTANCE_NAME: pki-renew-old
+
+      - name: Run Molecule test (rejected)
+        shell: bash
+        run: molecule -v test -s rejected 2>&1 | tee test-rejected.log
+        env:
+          MOLECULE_INSTANCE_NAME: pki-rejected-old
+
+      - name: Check that no run printed a passphrase or a key
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          for f in test-default.log test-renew.log test-rejected.log; do test -s "$f"; done
+          ! grep -F -e molecule-root-passphrase -e molecule-internode-passphrase -e molecule-client-passphrase -e molecule-axonops-passphrase -e molecule-wrong-passphrase -e 'PRIVATE KEY' test-default.log test-renew.log test-rejected.log

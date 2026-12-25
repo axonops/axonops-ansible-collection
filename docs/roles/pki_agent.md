@@ -1,5 +1,7 @@
 # pki_agent Role
 
+For a private CA without OpenBao, see the [pki](pki.md) role.
+
 ## Overview
 
 The `pki_agent` role installs and configures [OpenBao Agent](https://openbao.org/docs/agent-and-proxy/agent) for automated PKI certificate lifecycle management. The agent authenticates to an OpenBao server, issues X.509 certificates via the PKI secrets engine, writes them to disk, and rotates them automatically before expiry — no cron jobs and no manual renewals. This role is OpenBao-only; HashiCorp Vault is not supported.

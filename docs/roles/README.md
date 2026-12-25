@@ -94,6 +94,11 @@ Optional. Installs an OpenLDAP directory with users and groups, for people who h
 
 ### Security Roles (continued)
 
+#### [pki](pki.md)
+Private CA and Cassandra node certificates, created and renewed by Ansible.
+
+**Use when**: Cassandra nodes need TLS certificates and there is no company CA or OpenBao. The CA keys stay on the CA host, the node keys stay on the nodes.
+
 #### [pki_agent](pki_agent.md)
 Automated PKI certificate management using OpenBao Agent.
 
@@ -137,6 +142,7 @@ Deploys an AxonOps stack (OpenSearch, axon-server, axon-dash, one to three Cassa
 | **elastic** | Elasticsearch installation (legacy / existing deployments) | Server |
 | **java** | Java installation | Cassandra, Elastic |
 | **openldap** | LDAP directory for people who have none (optional) | Server |
+| **pki** | Private CA and node certificates | Cassandra nodes |
 | **pki_agent** | OpenBao-managed certificates | Cassandra, OpenSearch nodes |
 | **preflight** | System validation | Before any installation |
 | **docker** | Docker CE and Compose plugin | Devcluster |
