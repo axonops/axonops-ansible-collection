@@ -1,0 +1,37 @@
+---
+- name: Database logins
+  hosts: cassandra
+  become: true
+  vars:
+    # The new superuser. Its password comes from the encrypted file.
+    cassandra_access_superuser_name: dbadmin
+    cassandra_access_superuser_password: "{{ vault_cassandra_superuser_password }}"
+
+    # cqlsh connects with TLS and checks the certificate of the node with this CA chain.
+    cassandra_access_ssl: true
+    cassandra_access_ssl_ca_file: /etc/cassandra/tls/client-ca-chain.pem
+
+    # The nodetool of the tar install. It is not on the path of an Ansible task.
+    cassandra_access_nodetool: /opt/cassandra/bin/nodetool
+
+    # The keyspaces that the example roles get rights on.
+    cassandra_access_keyspaces:
+      - shop
+
+    # One user for each example role, except security.
+    cassandra_access_users:
+      - name: shop_report
+        password: "{{ vault_shop_report_password }}"
+        roles: [readonly]
+      - name: shop_app
+        password: "{{ vault_shop_app_password }}"
+        roles: [readwrite]
+      - name: ops_dba
+        password: "{{ vault_ops_dba_password }}"
+        roles: [dba]
+      # The application orders, from lesson 15.
+      - name: orders_app
+        password: "{{ vault_orders_app_password }}"
+        roles: [readwrite]
+  roles:
+    - role: axonops.axonops.cassandra_access

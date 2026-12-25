@@ -1,0 +1,56 @@
+---
+cassandra_version: "5.0.9"
+cassandra_cluster_name: learning
+cassandra_dc: dc1
+cassandra_rack: rack1
+cassandra_listen_address: "{{ node_ip }}"
+cassandra_rpc_address: "{{ node_ip }}"
+cassandra_seeds: "{{ hostvars[groups['cassandra'][0]].node_ip }}"
+cassandra_start_on_install: true
+cassandra_start_on_boot: true
+
+cassandra_compaction_throughput: 32MiB/s
+
+# Certificates. The CA lives in the pki folder of the project, on the control node.
+pki_dir: "{{ inventory_dir | dirname }}/pki"
+pki_server_extra_san:
+  - "IP:{{ node_ip }}"
+
+# TLS between the nodes, port 7000. The files come from the pki role.
+cassandra_ssl_internode_encryption: all
+cassandra_ssl_internode_ssl_context_factory: pem
+cassandra_ssl_internode_keystore_file: /etc/cassandra/tls/internode.pem
+cassandra_ssl_truststore_file: /etc/cassandra/tls/internode-ca.pem
+cassandra_ssl_internode_protocol: TLSv1.3
+
+# TLS for clients, port 9042. Connections without TLS are refused.
+cassandra_ssl_client_encryption_enabled: true
+cassandra_ssl_client_encryption_optional: false
+cassandra_ssl_client_ssl_context_factory: pem
+cassandra_ssl_client_keystore_file: /etc/cassandra/tls/client.pem
+cassandra_ssl_client_truststore_file: /etc/cassandra/tls/client-ca.pem
+cassandra_ssl_client_encryption_protocol: TLSv1.3
+
+# Key exchange with the P-384 group only, on both ports.
+cassandra_jvm17_server_settings:
+  - -Djdk.tls.namedGroups=secp384r1
+
+# A password for JMX, which nodetool uses. From now on nodetool needs a login.
+cassandra_jmx_password: "{{ vault_cassandra_jmx_password }}"
+# The nodetool alias of the cassandra role would bypass the nodetool wrapper.
+cassandra_bash_profile: false
+# People who may run nodetool. Each user must exist on every node.
+nodetool_users:
+  - ubuntu
+
+# AxonOps Cloud. The agent connects to AxonOps Cloud unless another server is set.
+axon_agent_customer_name: "{{ vault_axonops_org_name }}"
+axon_agent_key: "{{ vault_axonops_agent_key }}"
+axon_agent_tls_mode: TLS
+# The Java agent for Cassandra 5.0 on Java 17. The cassandra role reads it too, and
+# adds the lines that load it to cassandra-env.sh.
+axon_java_agent: axon-cassandra5.0-agent-jdk17
+
+# Files for applications. The playbook issue_client_certificate reads this, with
+# pki_client_name from -e. Each application has its own truststore password.
+pki_client_truststore_password: "{{ vault_pki_client_truststore_passwords[pki_client_name] }}"
