@@ -115,7 +115,7 @@ The wrapper runs when `/usr/local/bin` comes before `/opt/cassandra/bin` in the 
 
 `tailcass` is a short name for `tail -100f /var/log/cassandra/system.log`. `bash` completion fills in the commands of `nodetool` with the Tab key.
 
-The `axonops` user comes with the agents in lesson 13. Until then, the role lists it as a user that does not exist, and skips it. A run of this playbook after the agent is installed adds `axonops` to the group. A running program keeps the groups it started with, so the agent then needs a restart.
+`axonops` is the user of the AxonOps agents, which come in lesson 13. The `cassandra` role creates that user on every run, also before any agent is installed, so the `nodetool` role adds it to the group in this lesson already. The agents start later, with the group. A running program keeps the groups it started with: a program that runs as a user before the user joins a group needs a restart to get the group.
 
 ### Who can read the JMX password
 
@@ -169,7 +169,7 @@ ansible-playbook playbooks/cassandra.yml
 
 `serial: 1` from lesson 9 does the work one node at a time. On `cass-01`, the `cassandra` role writes the password file and the new JMX settings, and the `nodetool` role installs its files. Then the handler restarts Cassandra: turning on the JMX password needs a restart. The playbook waits until `cass-01` is `UN` again, through the wrapper, and then goes on with `cass-02` and `cass-03`.
 
-`FAILED - RETRYING: [cass-01]: Wait until this node has joined the cluster` is normal during the restart. The message that `axonops` does not exist is expected before lesson 13. The recap shows `failed=0`.
+`FAILED - RETRYING: [cass-01]: Wait until this node has joined the cluster` is normal during the restart. The recap shows `failed=0`.
 
 > [!WARNING]
 > This playbook restarts each node. Before running it on a cluster in use, check that `nodetool status` shows `UN` for every node.
