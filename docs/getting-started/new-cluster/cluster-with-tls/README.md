@@ -363,6 +363,6 @@ The recap should show `changed=0` for each node, and no handler should restart C
 
 ## Next
 
-The next lessons of this course are not written yet. Go back to the [course page](../cloud.md).
+Lesson 10 of this course is [Database logins](../database-logins/). The [course page](../cloud.md) lists all lessons.
 
 Further reading: [`cassandra` role, SSL/TLS configuration](../../../roles/cassandra.md#ssltls-configuration), [`pki` role](../../../roles/pki.md), [Ansible: `serial`](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_strategies.html)

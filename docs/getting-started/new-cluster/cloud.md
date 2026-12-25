@@ -40,8 +40,8 @@ Work through them in order. Lessons shared with the other courses keep their own
 | 7 | [Store secrets](../07-store-secrets/) | An encrypted file in the project |
 | 8 | [Certificates](certificates/) | A private CA on the control node and certificates on the node |
 | 9 | [Three-node cluster with TLS](cluster-with-tls/) | Three nodes that use TLS 1.3 only |
-| 10 | Database logins | Not written yet |
-| 11 | JMX and nodetool | Not written yet |
+| 10 | [Database logins](database-logins/) | A new superuser, example roles and users |
+| 11 | [JMX and nodetool](jmx-and-nodetool/) | `nodetool` with a JMX password |
 | 12 | AxonOps Cloud account | Not written yet |
 | 13 | Connect to AxonOps Cloud | Not written yet |
 | 14 | Rotate certificates | Not written yet |
