@@ -44,8 +44,8 @@ Work through them in order. Lessons shared with the other courses keep their own
 | 9 | [Three-node cluster with TLS](cluster-with-tls/) | Three nodes that use TLS 1.3 only |
 | 10 | [Database logins](database-logins/) | A new superuser, example roles and users |
 | 11 | [JMX and nodetool](jmx-and-nodetool/) | `nodetool` with a JMX password |
-| 12 | AxonOps Cloud account | Not written yet |
-| 13 | Connect to AxonOps Cloud | Not written yet |
+| 12 | [AxonOps Cloud account](../existing-cluster/cloud-account/) | The organization name and agent key in the encrypted file |
+| 13 | [Connect to AxonOps Cloud](connect-to-cloud/) | The agents installed, and the cluster in AxonOps Cloud |
 | 14 | Rotate certificates | Not written yet |
 | 15 | Add an application | Not written yet |
 | 16 | Add a node | Not written yet |
