@@ -1,4 +1,7 @@
-Course: [existing cluster on AxonOps Cloud](../cloud.md)
+Course: [existing cluster on AxonOps Cloud](../cloud.md) | [new cluster on AxonOps Cloud](../../new-cluster/cloud.md)
+
+> [!NOTE]
+> On the course for a [new cluster on AxonOps Cloud](../../new-cluster/cloud.md), this is lesson 12. Do not replace the contents of the encrypted file: it holds the passphrases of the CAs and the passwords of lessons 10 and 11. Open it with `ansible-vault edit inventory/group_vars/all/vault.yml`, keep the eight lines that are there, and add the two lines of [Put them in the encrypted file](#put-them-in-the-encrypted-file) at the end. The whole file is in [`vault.yml.example`](../../new-cluster/connect-to-cloud/inventory/group_vars/all/vault.yml.example) of lesson 13. Go on with [Connect to AxonOps Cloud](../../new-cluster/connect-to-cloud/) at the end of this lesson.
 
 # AxonOps Cloud account
 
