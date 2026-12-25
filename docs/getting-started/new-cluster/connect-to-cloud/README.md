@@ -64,7 +64,7 @@ The settings go in `group_vars` and not in the playbook, because two roles read 
 `axon_agent_version` and `axon_java_agent_version` are not set, so the role installs the latest release of each package. Lesson 9 of the course with a self-hosted AxonOps server sets them to fixed versions. A fixed version makes later runs repeatable. When a newer release exists, the role then prints a `WARNING:` line.
 
 > [!WARNING]
-> `/etc/axonops/axon-agent.yml` on each server holds the agent key. The `agent` role writes it with mode `0644`, so every user on the server can read it. Do not run the playbook with `--diff`, which prints the changes to that file, key included. Avoid `-vvv` as well.
+> `/etc/axonops/axon-agent.yml` on each server holds the agent key. The `agent` role writes it with mode `0644`, so every user on the server can read it. Do not run the playbook with `--diff`, which prints the changes to that file, key included. Avoid `-vvv` as well. Pull request [#194](https://github.com/axonops/axonops-ansible-collection/pull/194) changes the mode to `0640`, and issue [#316](https://github.com/axonops/axonops-ansible-collection/issues/316) keeps the key out of `--diff` output.
 
 ## The playbook
 
