@@ -2,7 +2,7 @@
 
 # A new Cassandra cluster on AxonOps Cloud
 
-This course builds a new three-node Apache Cassandra® 5.0 cluster with Ansible and connects it to AxonOps Cloud. With AxonOps Cloud there is no AxonOps server to install or look after.
+This course builds a new three-node Apache Cassandra® 5.0 cluster with Ansible, connects it to AxonOps Cloud, and then adds a fourth node. With AxonOps Cloud there is no AxonOps server to install or look after.
 
 Besides Cassandra, the course sets up synchronized clocks, TLS between the nodes and for clients, database logins and a JMX password, each in a lesson of its own.
 
@@ -21,6 +21,8 @@ Already running Cassandra? See [Choose a course](../README.md#choose-a-course).
 6. Database logins: a new superuser, logins for an example application, and the default `cassandra` login turned off.
 7. A JMX password, and a `nodetool` command that uses it without the password being typed.
 8. The AxonOps agents, connected to AxonOps Cloud.
+9. The trust files and a database user for an application.
+10. A fourth node, added without a change on the other three.
 
 > [!WARNING]
 > Use new servers for this course. Its playbooks install and restart software, and lesson 9 turns on TLS on a running node. They must not be run against servers that hold real data.
@@ -47,15 +49,16 @@ Work through them in order. Lessons shared with the other courses keep their own
 | 12 | [AxonOps Cloud account](../existing-cluster/cloud-account/) | The organization name and agent key in the encrypted file |
 | 13 | [Connect to AxonOps Cloud](connect-to-cloud/) | The agents installed, and the cluster in AxonOps Cloud |
 | 14 | Rotate certificates | Not written yet |
-| 15 | Add an application | Not written yet |
-| 16 | Add a node | Not written yet |
+| 15 | [Add an application](add-an-application/) | The files and a database user for an application |
+| 16 | [Add a node](add-a-node/) | A fourth node, with no change on the other three |
 
 Terms such as `--limit`, `nodetool` or `UN` are explained in [Terms used in the lessons](../README.md#terms-used-in-the-lessons).
 
 ## What is needed
 
 - A control node, as in [what is needed](../README.md#what-is-needed), with internet access to download the collection.
-- Three new servers, of the size given there: one from lesson 2, and two more from lesson 9. Each needs SSH access, a user with `sudo` rights, Python 3 and internet access.
+- Four new servers, of the size given there: one from lesson 2, two more from lesson 9, and one more from lesson 16. Each needs SSH access, a user with `sudo` rights, Python 3 and internet access.
+- For lesson 15, a host that stands for an application, with Python 3. It must reach port 9042 of the Cassandra servers. The control node can serve, when the firewall allows it.
 - The first release of the collection that contains the `pki`, `nodetool` and `cassandra_access` roles. Version 0.9.0, which lesson 3 names, does not contain them.
   <!-- TODO(owner): name the first release that contains the pki, nodetool and cassandra_access roles, here and in the NOTE of lesson 3. -->
 - An AxonOps Cloud account, from lesson 12 on, with access to the console at <https://console.axonops.cloud>. To get one, see [axonops.com](https://axonops.com/).
