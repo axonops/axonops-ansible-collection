@@ -338,7 +338,7 @@ What the sources say:
 - In a post of 2026-12-03, the Chrome Security Team says that Chrome intends to stop trusting CA keys with ECDSA P-256 from 2027-03-15, for certificate chains to a root in the Chrome Root Store. An update of 2026-12-11 says that Chrome will not block P-256 root or intermediate CAs in locally trusted private PKIs. A private CA for Cassandra is such a PKI, so this change does not affect it.
 - In a post of 2026-12-03, Mozilla says that most intermediate and root certificates already use stronger algorithms like P-384 and RSA-4096.
 
-Why P-384 here (opinion): it matches what most public roots and intermediates already use, and it stays clear of the P-256 CA keys that Chrome plans to stop trusting on the public web. No source above says that P-384 lasts longer than P-256 against quantum attacks. Both fall under the same NIST dates. Short node lifetimes keep a later change of algorithm small.
+Why P-384 here (opinion): Mozilla reports that most public roots and intermediates already use stronger algorithms like P-384, and P-384 stays clear of the P-256 CA keys that Chrome plans to stop trusting on the public web. No source above says that P-384 lasts longer than P-256 against quantum attacks. Both fall under the same NIST dates. Short node lifetimes keep a later change of algorithm small.
 
 Sources:
 
