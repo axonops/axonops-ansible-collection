@@ -16,7 +16,7 @@ Two questions decide which course to follow.
 
 | | AxonOps Cloud (recommended) | Self-hosted AxonOps |
 |---|---|---|
-| **New cluster** | [A new cluster on AxonOps Cloud](new-cluster/cloud.md). Some of its lessons are not written yet | [The lessons below](#lessons): a new cluster and an AxonOps server |
+| **New cluster** | [A new cluster on AxonOps Cloud](new-cluster/cloud.md). Some of its lessons are not written yet | [The lessons below](#lessons): a new cluster and an AxonOps server, without HTTPS or logins. A secured course is being written: [A new cluster with a self-hosted AxonOps server](new-cluster/self-hosted.md) |
 | **Existing cluster** | [Connect an existing cluster to AxonOps Cloud](existing-cluster/cloud.md) | [Connect an existing cluster to a self-hosted AxonOps server](existing-cluster/self-hosted.md) |
 
 The courses share their first lessons. The rest of this page describes the course for a new cluster with a self-hosted AxonOps server.
