@@ -475,7 +475,7 @@ Why the root goes into the CA file of an application (opinion): a client without
 
 Why PKCS12 for applications (opinion): it is the default type of current Java and a format that other tools read too. JKS is offered for older software only.
 
-Why P-384 here (opinion): it matches what most public roots and intermediates already use, and it stays clear of the P-256 CA keys that Chrome plans to stop trusting on the public web. No source above says that P-384 lasts longer than P-256 against quantum attacks. Both fall under the same NIST dates. Short node lifetimes keep a later change of algorithm small.
+Why P-384 here (opinion): Mozilla reports that most public roots and intermediates already use stronger algorithms like P-384, and P-384 stays clear of the P-256 CA keys that Chrome plans to stop trusting on the public web. No source above says that P-384 lasts longer than P-256 against quantum attacks. Both fall under the same NIST dates. Short node lifetimes keep a later change of algorithm small.
 
 Sources:
 
