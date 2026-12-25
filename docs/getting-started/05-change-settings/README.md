@@ -1,5 +1,8 @@
 [Back to the course](../README.md) | Previous: [4. Single-node Cassandra](../04-single-node-cassandra/) | Next: [6. Three-node cluster](../06-three-node-cluster/)
 
+> [!NOTE]
+> On the course for a [new cluster on AxonOps Cloud](../new-cluster/cloud.md), go on with [Store secrets](../07-store-secrets/) at the end of this lesson. That course adds the other servers later, in [Three-node cluster with TLS](../new-cluster/cluster-with-tls/).
+
 # 5. Change settings
 
 Move the settings out of the playbook, preview a change, then apply it.

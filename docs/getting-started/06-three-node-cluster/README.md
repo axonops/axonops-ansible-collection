@@ -1,5 +1,8 @@
 [Back to the course](../README.md) | Previous: [5. Change settings](../05-change-settings/) | Next: [7. Store secrets](../07-store-secrets/)
 
+> [!NOTE]
+> The course for a [new cluster on AxonOps Cloud](../new-cluster/cloud.md) does not use this lesson. It builds the three-node cluster with TLS in [Three-node cluster with TLS](../new-cluster/cluster-with-tls/).
+
 # 6. Three-node cluster
 
 Add two servers and grow the single node into a cluster, working on one server at a time.

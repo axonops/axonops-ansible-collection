@@ -3,6 +3,9 @@
 > [!NOTE]
 > On a course for an existing cluster, stop before "Use a role" and go back to the course page for [AxonOps Cloud](../existing-cluster/cloud.md) or [self-hosted AxonOps](../existing-cluster/self-hosted.md).
 
+> [!NOTE]
+> On the course for a [new cluster on AxonOps Cloud](../new-cluster/cloud.md), set the version in `requirements.yml` to the one named in [What is needed](../new-cluster/cloud.md#what-is-needed). Version 0.9.0 has no `pki` role. Do the whole lesson, then go on with [Time synchronization](../new-cluster/time/).
+
 # 3. Install the collection
 
 Download the AxonOps collection from Ansible Galaxy, then use two of its roles to check and prepare the server.

@@ -1,7 +1,10 @@
 [Back to the course](../README.md) | Previous: [6. Three-node cluster](../06-three-node-cluster/) | Next: [8. AxonOps server](../08-axonops-server/)
 
 > [!NOTE]
-> On a course for an existing cluster, go back to the course page for [AxonOps Cloud](../existing-cluster/cloud.md) or [self-hosted AxonOps](../existing-cluster/self-hosted.md) at the end of this lesson. The Cloud course replaces the example values later. The self-hosted course keeps them.
+> On a course for an existing cluster, go back to the course page for [AxonOps Cloud](../existing-cluster/cloud.md) or [self-hosted AxonOps](../existing-cluster/self-hosted.md) at the end of this lesson. The course for an existing cluster on AxonOps Cloud replaces the example values later. The self-hosted course keeps them.
+
+> [!NOTE]
+> On the course for a [new cluster on AxonOps Cloud](../new-cluster/cloud.md), create the file with the example values shown here. That course replaces them with its own values in later lessons. Go on with [Certificates](../new-cluster/certificates/) at the end of this lesson.
 
 # 7. Store secrets
 
