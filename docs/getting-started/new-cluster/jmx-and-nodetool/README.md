@@ -5,7 +5,7 @@ Course: [new cluster on AxonOps Cloud](../cloud.md)
 Give JMX a password, apply it with a restart of one node at a time, and install the `nodetool` role so that people can still run `nodetool` without typing the password.
 
 > [!NOTE]
-> Parts of this lesson are not verified on a running cluster. The tests of the `nodetool` role use one node, and its `auditd` rule is not tested. This lesson has not been run on three nodes. Whether a later change of the JMX password needs a restart of Cassandra is not checked in this course. The output in this lesson is an example and does not come from a run of this course.
+> Parts of this lesson are not verified on a running cluster. The tests of the `nodetool` role use one node, and its `auditd` rule is not tested. This lesson has not been run on three nodes. The [nodetool role docs](../../../roles/nodetool.md#changing-the-jmx-password) report that a later change of the JMX password needs no restart, measured on one node in the tests of the role. This course does not repeat that check. The output in this lesson is an example and does not come from a run of this course.
 
 ## What this lesson covers
 

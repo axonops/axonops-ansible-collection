@@ -18,7 +18,9 @@ Already running Cassandra? See [Choose a course](../README.md#choose-a-course).
 3. Cassandra 5.0 on three servers, added one at a time.
 4. A private certificate authority (CA) on the control node, and a certificate for each node.
 5. TLS 1.3 between the nodes and on the client port. The client port refuses connections without TLS.
-6. The AxonOps agents, connected to AxonOps Cloud.
+6. Database logins: a new superuser, logins for an example application, and the default `cassandra` login turned off.
+7. A JMX password, and a `nodetool` command that uses it without the password being typed.
+8. The AxonOps agents, connected to AxonOps Cloud.
 
 > [!WARNING]
 > Use new servers for this course. Its playbooks install and restart software, and lesson 9 turns on TLS on a running node. They must not be run against servers that hold real data.
