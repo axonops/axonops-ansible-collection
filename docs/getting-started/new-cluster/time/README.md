@@ -24,11 +24,11 @@ The project from [Install the collection](../../03-install-the-collection/). Its
 
 Two parts of this course read the clock.
 
-**Cassandra.** Every write carries a timestamp. When two writes change the same value, Cassandra keeps the one with the later timestamp. A node whose clock runs ahead gives its writes timestamps that are too late, so they win over writes that were made after them. A node whose clock runs behind can lose its writes in the same way. Cassandra reports no error in either case.
+**Cassandra.** Every write carries a timestamp. Cassandra takes it from the client when the client sends one, and from the node that receives the write otherwise. When two writes change the same value, Cassandra keeps the one with the later timestamp. A clock that runs ahead gives writes timestamps that are too late, so they win over writes that were made after them. Writes stamped by a clock that runs behind can be lost in the same way. Cassandra reports no error in either case.
 
 **Certificates.** From lesson 8 on, the nodes use TLS certificates. Each certificate holds the time from which it is valid and the time at which it expires. A program that checks a certificate compares these times with its own clock. With a clock that is too far behind, a new certificate is not valid yet. With a clock that is too far ahead, a certificate expires early. The control node signs the certificates, so its own clock counts too.
 
-Neither problem shows up until data is lost or a connection fails. A time service on every server keeps each clock close to the real time, and so close to the others.
+Neither problem gives a warning in advance. A time service on every server keeps each clock close to the real time, and so close to the others.
 
 ## Choose the time servers
 

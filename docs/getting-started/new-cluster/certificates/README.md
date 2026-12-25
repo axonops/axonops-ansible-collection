@@ -14,7 +14,7 @@ Create a private certificate authority (CA) on the control node, and the TLS cer
 
 ## Before starting
 
-The project from [Store secrets](../../07-store-secrets/), with the encrypted file and the `ask_vault_pass` line in `ansible.cfg`. `cass-01` runs Cassandra from lesson 5.
+The project from [Store secrets](../../07-store-secrets/), with the encrypted file and the `ask_vault_pass` line in `ansible.cfg`. `cass-01` runs Cassandra from [Single-node Cassandra](../../04-single-node-cassandra/), lesson 5 of this course.
 
 The collection must be the version named in [What is needed](../cloud.md#what-is-needed). Version 0.9.0 has no `pki` role.
 
@@ -52,7 +52,7 @@ What trusts what, from lesson 9 on:
 | Node to node, port 7000 | `internode.pem`, from the internode CA | `internode-ca.pem` |
 | Client to node, port 9042 | `client.pem`, from the client CA | `client-ca-chain.pem`: the client CA and the root CA |
 
-A node trusts only the internode CA for other nodes. A later certificate for an application comes from the client CA, so it cannot pass as a node once nodes check each other's certificates.
+A node trusts only the internode CA for other nodes. If nodes later check each other's certificates (mutual TLS), a certificate for an application, which comes from the client CA, cannot pass as a node.
 
 ## Where the keys live
 
@@ -63,7 +63,7 @@ A node trusts only the internode CA for other nodes. A later certificate for an 
 
 A node key never leaves its node. The node sends only a signing request to the control node, and gets back only the signed certificate.
 
-Why the node keys are not encrypted: Cassandra would need the password in `cassandra.yaml`, on the same server, so it would add little. Also, a key encrypted with the default settings of OpenSSL stops Cassandra 5.0 on Java 17. See [PEM-based TLS](../../../roles/cassandra.md#pem-based-tls-cassandra-41) in the `cassandra` role documentation.
+Why the node keys are not encrypted: keys that OpenSSL encrypts with its default settings stopped Cassandra 5.0.9 on Java 17 with `PBES2 SecretKeyFactory not available`. An older format works, but Cassandra would then need the password in `cassandra.yaml`, on the same server. An unencrypted key with strict file modes gives nearly the same protection and is simpler (opinion). See [PEM-based TLS](../../../roles/cassandra.md#pem-based-tls-cassandra-41) in the `cassandra` role documentation.
 
 ## Names and lifetimes
 
@@ -83,7 +83,7 @@ The lifetimes are the defaults of the role:
 
 The role renews a node certificate when it has 30 days or less left, and makes a new key each time. It does this only when a playbook with the role runs. Nothing on the nodes renews a certificate by itself, so a playbook with the role must run at least every 30 days. From lesson 9 on, `playbooks/cassandra.yml` is such a playbook. Lesson 14 covers rotation.
 
-Each node certificate is valid from 5 minutes before it was signed, to allow for small clock differences between the control node and the nodes. This is why lesson 4 came first.
+Each node certificate is valid from 5 minutes before it was signed, to allow for small clock differences between the control node and the nodes. Larger differences are for the time service of lesson 4 to prevent.
 
 ## TLS policy (opinion)
 
@@ -104,7 +104,7 @@ What the sources say, in short:
 - NIST SP 800-186 lists P-256 and P-384 among the curves allowed for ECDSA.
 - NIST IR 8547 lists ECDSA as "Deprecated after 2030" and "Disallowed after 2035", for P-256 and P-384 alike. In a statement of 2026-12-03, NIST says it will soon release a more aggressive timeline.
 - The Chrome Security Team intends to stop trusting CA keys with ECDSA P-256 for the public web from 2027-03-15. Locally trusted private CAs, like this one, are not affected.
-- Mozilla says that most intermediate and root certificates already use P-384 or RSA-4096.
+- Mozilla says that most intermediate and root certificates already use stronger algorithms like P-384 and RSA-4096.
 
 The full list, with every choice of the role, is in [TLS policy (opinion)](../../../roles/pki.md#tls-policy-opinion) in the `pki` role documentation.
 
@@ -238,7 +238,7 @@ Look for these lines. The values are examples:
 | Line | Meaning |
 |---|---|
 | `Signature Algorithm: ecdsa-with-SHA384` | Signed with SHA-384 |
-| `Issuer: CN=Cassandra internode CA` | Signed by the internode CA |
+| `Issuer: CN = Cassandra internode CA` | Signed by the internode CA |
 | `Not Before: Dec 25 07:43:14 2026 GMT` and `Not After : Mar 25 07:48:14 2027 GMT` | `Not After` is 90 days after the certificate was signed. `Not Before` is 5 minutes before it |
 | `NIST CURVE: P-384` | The key is ECDSA P-384 |
 | `DNS:cass-01, IP Address:10.0.0.21` | The names. The address is the `node_ip` of the node |

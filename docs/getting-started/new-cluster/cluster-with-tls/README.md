@@ -4,6 +4,9 @@ Course: [new cluster on AxonOps Cloud](../cloud.md)
 
 Turn on TLS on `cass-01`, then add two servers that use TLS from their first start. Work on one server at a time.
 
+> [!NOTE]
+> Parts of this lesson are not verified on a running cluster: ECDSA P-384 node certificates from the `pki` role in the PEM support of Cassandra 5.0 on three nodes, and the `cqlsh` from PyPI with TLS 1.3 and P-384. The checks below show what the settings are meant to do. The output in this lesson is an example and does not come from a run of this course.
+
 ## What this lesson covers
 
 - The TLS settings of the `cassandra` role
@@ -57,7 +60,7 @@ ansible-inventory --graph
 
 ## Point every node at the same seed
 
-A new node joins a cluster by contacting a **seed** node. Until now `cass-01` was its own seed. With the same setting on each server, there would be three separate clusters. Change `cassandra_seeds` in `inventory/group_vars/cassandra.yml`:
+A new node joins a cluster by contacting a **seed** node. Until now each server was its own seed, so three servers would form three separate clusters. Change `cassandra_seeds` in `inventory/group_vars/cassandra.yml`:
 
 ```yaml
 cassandra_seeds: "{{ hostvars[groups['cassandra'][0]].node_ip }}"
@@ -98,7 +101,7 @@ cassandra_jvm17_server_settings:
 | `cassandra_ssl_internode_ssl_context_factory`, `cassandra_ssl_client_ssl_context_factory` | `pem` makes Cassandra read PEM files, the format of the `pki` role. Cassandra 4.1 and later can do this |
 | `cassandra_ssl_internode_keystore_file`, `cassandra_ssl_client_keystore_file` | The file with the key, the certificate and its CA that a node shows on each port |
 | `cassandra_ssl_truststore_file` | The CAs that a node trusts for other nodes |
-| `cassandra_ssl_client_truststore_file` | The CAs for client certificates. Clients in this course show no certificate, so Cassandra does not use it yet |
+| `cassandra_ssl_client_truststore_file` | The CAs for client certificates. Cassandra asks clients for a certificate only with `cassandra_ssl_client_require_client_auth: true`, which this course does not set |
 | `cassandra_ssl_internode_protocol`, `cassandra_ssl_client_encryption_protocol` | `TLSv1.3` allows TLS 1.3 only, on Cassandra 5.0. The default `TLS` also allows TLS 1.2 |
 | `cassandra_jvm17_server_settings` | Lines for the Java options file of Cassandra on Java 17, which the `java` role installs for Cassandra 5.0 |
 
@@ -108,7 +111,7 @@ The keys in the PEM files are not encrypted, so no password variable is set. See
 
 ## TLS policy (opinion)
 
-The settings below are one way to run TLS for a new Cassandra 5.0 cluster. They are opinions, not Cassandra requirements. They were checked against the sources below on 2026-12-25. A company policy comes first: when it says otherwise, change the variables.
+The settings below are one way to run TLS for Cassandra. They are opinions, not Cassandra requirements. They were checked against the sources below on 2026-12-25. The sources cover the TLS 1.3 row; the other rows follow from lesson 8 or from the course. A company policy comes first: when it says otherwise, change the variables.
 
 | Choice | Setting | Variables |
 |---|---|---|
@@ -133,6 +136,8 @@ Sources:
 With these settings, TLS encrypts the traffic on both ports. A client that checks certificates, such as `cqlsh` below, knows that it talks to a node with a certificate from the client CA.
 
 Cassandra itself does not ask the other side for a certificate. That is set by `cassandra_ssl_client_require_client_auth`, which is `false` by default, and on Cassandra 5.0 it also applies between nodes when `cassandra_ssl_internode_require_client_auth` is not set. So any machine that reaches port 7000 can open a TLS connection to a node, as if it were a node itself. The firewall rule that allows port 7000 only between the Cassandra servers is what stops it. Certificates on both sides, called mutual TLS, are not part of this course.
+
+Nothing in this course checks the names in the certificates either. `cassandra_require_endpoint_verification` is `false` by default, and `cqlsh` 6.2.x did not check the host name in the tests of the [`cassandra_access` role](../../../roles/cassandra_access.md#tls). The names from lesson 8 are there for clients that do check them.
 
 ## Work on one server at a time
 
@@ -227,7 +232,7 @@ On any of the three servers:
 nodetool status
 ```
 
-All three lines start with `UN`, as in this example:
+All three lines start with `UN`. An example of the output, not from a run of this course:
 
 ```text
 --  Address     Load        Tokens  Owns (effective)  Host ID                               Rack
@@ -236,7 +241,7 @@ UN  10.0.0.22   80.94 KiB   16      59.3%             813367d5-3b64-4782-ab2a-d8
 UN  10.0.0.23   85.97 KiB   16      76.0%             9cc47540-8f53-4805-9cba-a3d4c7bf94d5  rack1
 ```
 
-The nodes reach each other only over TLS now, so three `UN` lines also show that TLS between the nodes works.
+The nodes now connect to each other only over TLS, so three `UN` lines are expected only when TLS between the nodes works.
 
 ### A CA file for the login user
 
@@ -258,7 +263,7 @@ Connect to the client port with TLS 1.3 and the P-384 group:
 openssl s_client -connect 10.0.0.21:9042 -tls1_3 -groups secp384r1 -CAfile ~/.cassandra/client-ca-chain.pem </dev/null
 ```
 
-The connection works when the output holds these two lines. The cipher can differ:
+The connection is expected to work. The output then holds lines like these, from an OpenSSL test server and not from Cassandra. The cipher can differ:
 
 ```text
 New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
@@ -273,7 +278,7 @@ openssl s_client -connect 10.0.0.21:9042 -tls1_3 -groups prime256v1 -CAfile ~/.c
 openssl s_client -connect 10.0.0.21:9042 -tls1_3 -groups X25519 -CAfile ~/.cassandra/client-ca-chain.pem </dev/null
 ```
 
-Each one is refused. The output holds `Cipher is (NONE)` and an error line with an alert. An example, from an OpenSSL test server and not from Cassandra:
+Each one is expected to be refused. The output then holds `Cipher is (NONE)` and an error line with an alert. An example, from an OpenSSL test server and not from Cassandra:
 
 ```text
 ...:error:0A00042E:SSL routines:ssl3_read_bytes:tlsv1 alert protocol version:...
@@ -283,7 +288,7 @@ New, (NONE), Cipher is (NONE)
 
 `CONNECTED` only means that the network connection opened. The line with `Cipher is (NONE)` shows that TLS was refused.
 
-Repeat the four commands with port 7000 instead of 9042. They give the same results. Port 7000 is open between the Cassandra servers only, so run them on a Cassandra server, as here.
+Repeat the four commands with port 7000 instead of 9042. The expected results are the same. Port 7000 is open between the Cassandra servers only, so run them on a Cassandra server, as here.
 
 ### cqlsh
 
@@ -293,7 +298,7 @@ Repeat the four commands with port 7000 instead of 9042. They give the same resu
 cqlsh 10.0.0.21
 ```
 
-The client port refuses it. The error is about the connection, not about a login. An example:
+The client port is expected to refuse it. The error is about the connection, not about a login. An example of the output, not from a run of this course:
 
 ```text
 Connection error: ('Unable to connect to any servers', {'10.0.0.21:9042': ConnectionShutdown('Connection to 10.0.0.21:9042 was closed')})
@@ -321,6 +326,8 @@ Log in. `cqlsh` asks for the password when only the user name is given. The pass
 cqlsh 10.0.0.21 -u cassandra -e "SELECT cluster_name, release_version FROM system.local"
 ```
 
+An example of the output, not from a run of this course:
+
 ```text
 Password:
  cluster_name | release_version
@@ -340,7 +347,7 @@ Back on the control node:
 ansible-playbook playbooks/cassandra.yml
 ```
 
-The recap shows `changed=0` for each node, and no handler restarts Cassandra.
+The recap should show `changed=0` for each node, and no handler should restart Cassandra.
 
 ## If something goes wrong
 
@@ -349,7 +356,7 @@ The recap shows `changed=0` for each node, and no handler restarts Cassandra.
 | `cass-01` does not come back after the restart | Run `sudo journalctl -u cassandra` and read `/var/log/cassandra/system.log` on `cass-01`. A wrong path in the TLS settings shows up there |
 | `Set cassandra_ssl_client_pem_private_key, or set cassandra_ssl_client_keystore_file ...` | A TLS setting is missing or misspelled in `group_vars` |
 | A new node never becomes `UN` | Port 7000 is blocked between the servers |
-| Each server shows only itself | `cassandra_seeds` still points at the server itself. Fix it, then rebuild the new servers, because separate Cassandra clusters cannot be merged |
+| Each server shows only itself | `cassandra_seeds` still points at the server itself. Fix it, then rebuild the new servers, because separate Cassandra clusters are not merged afterwards |
 | `These CA certificates do not exist: ...` | `pki_dir` does not point to the CA of lesson 8, or `pki/` is missing on this control node |
 | `cqlsh` reports `certificate verify failed` | `certfile` in `cqlshrc` does not point to `client-ca-chain.pem` |
 | `Validation is enabled; SSL transport factory requires a valid certfile` | `cqlshrc` has `validate = true` but no `certfile` |
