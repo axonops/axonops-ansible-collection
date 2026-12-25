@@ -97,7 +97,7 @@ The defaults below are one way to run a private CA for Cassandra. They are opini
 | A new key at each renewal | always | |
 | Keys made on the node. PEM files with unencrypted keys and strict file modes | PEM | |
 
-Why P-384 (opinion): it matches what most public roots and intermediates already use, and it stays clear of the P-256 CA keys that Chrome plans to stop trusting on the public web. No source below says that P-384 lasts longer than P-256 against quantum attacks: both fall under the same NIST dates. Short node lifetimes keep a later change of algorithm small.
+Why P-384 (opinion): Mozilla reports that most public roots and intermediates already use stronger algorithms like P-384, and P-384 stays clear of the P-256 CA keys that Chrome plans to stop trusting on the public web. No source below says that P-384 lasts longer than P-256 against quantum attacks: both fall under the same NIST dates. Short node lifetimes keep a later change of algorithm small.
 
 What the sources say, in short:
 
