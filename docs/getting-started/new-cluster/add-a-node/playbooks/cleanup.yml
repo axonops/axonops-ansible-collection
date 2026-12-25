@@ -1,0 +1,18 @@
+---
+- name: Remove the data that each node no longer owns
+  hosts: cassandra
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    # The wrapper of the nodetool role adds the JMX login.
+    - name: Stop here if any node is not up and normal
+      ansible.builtin.command: /usr/local/bin/nodetool status
+      register: ring
+      check_mode: false
+      changed_when: false
+      failed_when: ring.rc != 0 or ring.stdout_lines | select('match', 'UN ') | length != groups['cassandra'] | length
+
+    - name: Run nodetool cleanup on this node
+      ansible.builtin.command: /usr/local/bin/nodetool cleanup
+      changed_when: true

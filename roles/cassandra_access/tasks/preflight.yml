@@ -1,0 +1,114 @@
+---
+# Runs before any change. Removes the login folders of a killed run, checks cqlsh, the CQL port,
+# nodetool and the Cassandra version of each host, and runs a repair of system_auth that an
+# earlier run left pending. All of it runs before step 1, so a wrong path or an old node fails
+# before system_auth changes, and a pending repair runs even when no login works.
+- name: Look for login folders that a killed run left on each host
+  ansible.builtin.find:
+    paths: [/tmp, /var/tmp]
+    patterns: ["cassandra-access-*"]
+    file_type: any
+  register: _cassandra_access_leftovers
+  run_once: true
+  delegate_to: "{{ item }}"
+  loop: "{{ groups[cassandra_access_group] }}"
+
+# Only root-owned ones: the role writes them as root.
+- name: Remove the login folders that a killed run left
+  ansible.builtin.file:
+    path: "{{ item.1.path }}"
+    state: absent
+  run_once: true
+  delegate_to: "{{ item.0.item }}"
+  loop: "{{ _cassandra_access_leftovers.results | subelements('files') }}"
+  loop_control:
+    label: "{{ item.0.item }}: {{ item.1.path }}"
+  when: item.1.uid == 0
+
+- name: Look for cqlsh on the first host
+  ansible.builtin.stat:
+    path: "{{ cassandra_access_cqlsh }}"
+  register: _cassandra_access_cqlsh_stat
+  run_once: true
+  delegate_to: "{{ _cassandra_access_host }}"
+
+- name: Stop when there is no cqlsh
+  ansible.builtin.fail:
+    msg: >-
+      cassandra_access_cqlsh: {{ cassandra_access_cqlsh }} is not a program on {{ _cassandra_access_host }}.
+      Set it to the path of cqlsh on the first host of {{ cassandra_access_group }}.
+  run_once: true
+  when: not (_cassandra_access_cqlsh_stat.stat.executable | default(false))
+
+- name: Wait for the CQL port
+  ansible.builtin.wait_for:
+    host: "{{ cassandra_access_address }}"
+    port: "{{ cassandra_access_port | int }}"
+    timeout: 120
+  run_once: true
+  delegate_to: "{{ _cassandra_access_host }}"
+
+# nodetool version needs the JMX login, so this also checks cassandra_jmx_password.
+- name: Check nodetool on each host
+  ansible.builtin.include_tasks: nodetool.yml
+  loop: "{{ groups[cassandra_access_group] }}"
+  loop_control:
+    loop_var: _cassandra_access_node
+  vars:
+    _cassandra_access_nodetool_commands:
+      - [version]
+    _cassandra_access_nodetool_changed: false
+
+- name: Stop when a host runs a Cassandra older than the role supports
+  ansible.builtin.fail:
+    msg: >-
+      cassandra_access needs Cassandra {{ _cassandra_access_min_version }} or later, for the nodetool commands
+      that clear the auth caches. nodetool version on {{ _old | join(', ') }} reports
+      {{ _old | map('extract', _cassandra_access_versions) | join(', ') }}.
+  run_once: true
+  vars:
+    _old: >-
+      {{ _cassandra_access_versions | dict2items | rejectattr('value', 'eq', '')
+         | selectattr('value', 'version', _cassandra_access_min_version, '<') | map(attribute='key') | list
+         + _cassandra_access_versions | dict2items | selectattr('value', 'eq', '') | map(attribute='key') | list }}
+  when: _old | length > 0
+
+# The marker is on the first host. See system_auth.yml.
+- name: Look for the marker of a pending repair
+  ansible.builtin.stat:
+    path: "{{ cassandra_access_repair_marker }}"
+  register: _cassandra_access_marker
+  run_once: true
+  delegate_to: "{{ _cassandra_access_host }}"
+
+- name: Warn that a repair of system_auth is pending
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: {{ cassandra_access_repair_marker }} on {{ _cassandra_access_host }} says that a repair of system_auth
+      is pending, and cassandra_access_repair is false. Run nodetool repair --full system_auth on each node, one at
+      a time, then remove the file.
+  run_once: true
+  when:
+    - _cassandra_access_marker.stat.exists
+    - not (cassandra_access_repair | bool)
+
+- name: Run the pending repair of system_auth
+  when:
+    - _cassandra_access_marker.stat.exists
+    - cassandra_access_repair | bool
+  block:
+    - name: Repair system_auth on each host, one at a time
+      ansible.builtin.include_tasks: nodetool.yml
+      loop: "{{ groups[cassandra_access_group] }}"
+      loop_control:
+        loop_var: _cassandra_access_node
+      vars:
+        _cassandra_access_nodetool_commands:
+          - [repair, --full, system_auth]
+
+    - name: Remove the marker once every host is repaired
+      ansible.builtin.file:
+        path: "{{ cassandra_access_repair_marker }}"
+        state: absent
+      run_once: true
+      delegate_to: "{{ _cassandra_access_host }}"

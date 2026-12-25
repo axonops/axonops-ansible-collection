@@ -19,6 +19,7 @@ Next: v0.5.4
   the two do not agree.
 - Commit the changes
 - Push the changes
+- Check that the collection-package workflow passed on the release branch.
 - Create the git tag
 - Push the git tag to origin
 - Create a PR to merge this branch to `main`

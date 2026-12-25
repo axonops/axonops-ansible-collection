@@ -1,0 +1,267 @@
+---
+# Connects an existing Cassandra cluster to AxonOps. It installs the AxonOps agent and the
+# Java agent, with only the changes listed in docs/existing-clusters.md. It does not restart
+# Cassandra: run rolling_restart for that.
+#
+#   ansible-playbook axonops.axonops.connect_existing_cluster -i inventory --limit <one server>
+#
+# inspect_cluster prints the settings that this playbook needs.
+- name: Connect an existing Cassandra cluster to AxonOps
+  hosts: "{{ cassandra_hosts | default('cassandra') }}"
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  environment:
+    NEEDRESTART_MODE: l   # Debian and Ubuntu: do not restart services while installing packages
+  vars_files:
+    - vars/java_agents.yml
+  vars:
+    _user: "{{ cassandra_user | default('cassandra', true) }}"
+    _group: "{{ cassandra_group | default('cassandra', true) }}"
+    _service: "{{ cassandra_service | default('cassandra', true) }}"
+    # These two override the inventory. The line loads the Java agent from cassandra-env.sh.
+    # The agent for Cassandra 3.0 has no axonops-jvm.options, so it gets the -javaagent line.
+    _jvm_options: /usr/share/axonops/axonops-jvm.options
+    axon_agent_cassandra_config: >-
+      {{ ('JVM_OPTS="$JVM_OPTS -javaagent:/usr/share/axonops/' ~ axon_java_agent ~ '.jar=/etc/axonops/axon-agent.yml"')
+         if _cassandra.release | default('') == '3.0' else ('. ' ~ _jvm_options) }}
+    # The file that line loads.
+    _agent_file: >-
+      {{ ('/usr/share/axonops/' ~ axon_java_agent ~ '.jar') if _cassandra.release | default('') == '3.0' else _jvm_options }}
+    # Lets AxonOps start, stop and restart Cassandra, as the agent role does by default.
+    axon_agent_sudoers: |
+      # Ansible Managed
+      axonops ALL=NOPASSWD: {{ ['start', 'restart', 'stop', 'status'] | map('regex_replace', '^(.*)$', '/bin/systemctl \1 ' ~ _service) | join(',') }}
+  pre_tasks:
+    - name: Check the settings
+      ansible.builtin.assert:
+        that:
+          - axon_agent_customer_name | default('', true) | length > 0
+          - axon_agent_cassandra_config_directory | default('', true) | length > 0
+          - axon_agent_server_host | default('agents.axonops.cloud') != 'agents.axonops.cloud' or axon_agent_key | default('', true) | length > 0
+        fail_msg: >-
+          Set axon_agent_customer_name, axon_java_agent and axon_agent_cassandra_config_directory.
+          AxonOps Cloud also needs axon_agent_key. The playbook inspect_cluster prints the values
+          for this server.
+        quiet: true
+
+    # Names go into the sudo rule and into commands, so only plain names are accepted.
+    - name: Check the Cassandra service, user and group names
+      ansible.builtin.assert:
+        that:
+          - cassandra_service | default('cassandra') is string
+          - cassandra_service | default('cassandra') is match('^[A-Za-z0-9_][A-Za-z0-9_.@-]*$')
+          - _user is match('^[A-Za-z0-9_][A-Za-z0-9_.-]*$')
+          - _group is match('^[A-Za-z0-9_][A-Za-z0-9_.-]*$')
+        fail_msg: >-
+          cassandra_service, cassandra_user and cassandra_group must be plain names, such as
+          cassandra. cassandra_service is "{{ cassandra_service | default('cassandra') }}".
+        quiet: true
+
+    # The axonops user is added to the Cassandra group in /etc/group, which is not possible for
+    # a group from LDAP or SSSD.
+    - name: Look for the Cassandra group in /etc/group
+      ansible.builtin.command:
+        argv: [getent, -s, files, group, "{{ _group }}"]
+      register: _local_group
+      changed_when: false
+      check_mode: false
+      failed_when: _local_group.rc not in [0, 2]   # 2: not found
+
+    - name: Check that the Cassandra group is a local group
+      ansible.builtin.assert:
+        that: _local_group.rc == 0
+        fail_msg: >-
+          The group {{ _group }} is not in /etc/group on {{ inventory_hostname }}. It may come from
+          LDAP or SSSD, and the axonops user cannot be added to it there. Contact AxonOps support.
+        quiet: true
+
+    - name: Look for visudo
+      ansible.builtin.stat:
+        path: /usr/sbin/visudo
+      register: _visudo
+
+    # visudo reads the rule from stdin, so nothing is written before it passes.
+    - name: Check the syntax of the sudo rule before it is written
+      ansible.builtin.command:
+        argv: [/usr/sbin/visudo, -c, -f, "-"]
+        stdin: "{{ axon_agent_sudoers }}"
+      changed_when: false
+      check_mode: false
+      when: _visudo.stat.exists
+
+    - name: Read the running Cassandra process
+      ansible.builtin.include_tasks: tasks/read_cassandra.yml
+
+    - name: Check that the Java agent matches the running Cassandra
+      ansible.builtin.assert:
+        that:
+          - _cassandra.running
+          - _cassandra.package | length > 0
+          - axon_java_agent == _cassandra.package
+        fail_msg: >-
+          {{ ('No running Cassandra was found on ' ~ inventory_hostname ~ '. Start Cassandra and run the playbook again.')
+             if not _cassandra.running else
+             ('axon_java_agent is "' ~ axon_java_agent ~ '", which does not match Cassandra ' ~ _cassandra.version | default('')
+              ~ ' on Java ' ~ _cassandra.java_major ~ '. '
+              ~ (('Set axon_java_agent to ' ~ _cassandra.package ~ '.') if _cassandra.package else 'There is no AxonOps agent for this combination. Contact AxonOps support.')) }}
+        quiet: true
+
+    - name: Check the Cassandra user
+      ansible.builtin.command:
+        argv: [id, "{{ _user }}"]
+      changed_when: false
+      check_mode: false
+
+    - name: Look for the Cassandra startup file
+      ansible.builtin.stat:
+        path: "{{ axon_agent_cassandra_config_directory }}/cassandra-env.sh"
+      register: _startup_file
+      failed_when: not _startup_file.stat.exists
+
+    - name: Find the real folder of the configured cassandra-env.sh
+      ansible.builtin.command:
+        argv: [readlink, -f, "{{ axon_agent_cassandra_config_directory }}"]
+      register: _config_real
+      changed_when: false
+      check_mode: false
+
+    - name: Check that systemd runs Cassandra
+      ansible.builtin.assert:
+        that: _cassandra.service | default('') | length > 0
+        fail_msg: >-
+          Cassandra on {{ inventory_hostname }} (process {{ _cassandra.pid }}) was not started by
+          systemd. The AxonOps agent restarts Cassandra with systemctl, so stop Cassandra, start
+          it with systemctl, and run the playbook again.
+        quiet: true
+
+    # The group memberships and the Java agent line only work if they match what the running
+    # Cassandra really uses, so the settings are checked against the process.
+    - name: Check the settings against the running Cassandra
+      ansible.builtin.assert:
+        that:
+          - _user == _cassandra.user
+          - _group == _cassandra.group
+          - _service == _cassandra.service
+          - _cassandra.config_real | default('') | length > 0
+          - _config_real.stdout == _cassandra.config_real | default('')
+        fail_msg: >-
+          The settings do not match the running Cassandra on {{ inventory_hostname }}
+          (process {{ _cassandra.pid }}). It runs as user {{ _cassandra.user }}, group
+          {{ _cassandra.group }}, systemd service "{{ _cassandra.service }}", and reads
+          cassandra-env.sh from {{ _cassandra.config_dir | default('an unknown folder') }}. The
+          settings say cassandra_user {{ _user }}, cassandra_group {{ _group }}, cassandra_service
+          {{ _service }}, axon_agent_cassandra_config_directory {{ axon_agent_cassandra_config_directory }}.
+          Run inspect_cluster and use the values it prints.
+        quiet: true
+
+    - name: Check that this server can reach the AxonOps server
+      ansible.builtin.wait_for:
+        host: "{{ _host }}"
+        port: "{{ axon_agent_server_port | default(443 if _host == 'agents.axonops.cloud' else 1888) | int }}"
+        timeout: 10
+      vars:
+        _host: "{{ axon_agent_server_host | default('agents.axonops.cloud') }}"
+      when: axon_agent_check_connection | default(true) | bool
+
+  roles:
+    - role: axonops.axonops.agent
+
+  post_tasks:
+    - name: Let the agent read the Cassandra files
+      ansible.builtin.user:
+        name: axonops
+        groups: "{{ _group }}"
+        append: true
+      notify: Restart axon-agent
+
+    - name: Let Cassandra read the agent files
+      ansible.builtin.include_tasks: tasks/join_axonops_group.yml
+
+    # Cassandra does not start if cassandra-env.sh loads a file that does not exist: the
+    # options file, or on Cassandra 3.0 the agent jar.
+    - name: Look for the file that cassandra-env.sh loads
+      ansible.builtin.stat:
+        path: "{{ _agent_file }}"
+      register: _agent_file_stat
+
+    - name: Check that the file that cassandra-env.sh loads exists
+      ansible.builtin.assert:
+        that: _agent_file_stat.stat.exists
+        fail_msg: >-
+          {{ _agent_file }} is missing on {{ inventory_hostname }}, but cassandra-env.sh now loads it,
+          so Cassandra would not start. Do not restart Cassandra. Run disconnect_existing_cluster to
+          take the line out, and contact AxonOps support.
+        quiet: true
+      when: not ansible_check_mode
+
+    - name: Restart axon-agent now if its groups changed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check the result
+      when: not ansible_check_mode
+      block:
+        - name: Read the group memberships
+          ansible.builtin.command:
+            argv: [id, -nG, "{{ item }}"]
+          loop: [axonops, "{{ _user }}"]
+          register: _memberships
+          changed_when: false
+
+        # Lines at the start of a line load the agent on their own; indented lines sit inside
+        # a block, such as the if/else that the cassandra role writes.
+        - name: Count the lines that load the Java agent in the cassandra-env.sh that Cassandra uses
+          ansible.builtin.command:
+            argv: "{{ ['grep'] + item + [_cassandra.config_real ~ '/cassandra-env.sh'] }}"
+          loop:
+            - [-cxF, --, "{{ axon_agent_cassandra_config }}"]
+            - [-cE, '^(JVM_OPTS=.*-javaagent:/usr/share/axonops/|\. /usr/share/axonops/axonops-jvm\.options)']
+          register: _agent_lines
+          changed_when: false
+          failed_when: _agent_lines.rc > 1
+
+        - name: Check the group memberships and the Java agent line
+          ansible.builtin.assert:
+            that:
+              - _group in _memberships.results[0].stdout.split()
+              - "'axonops' in _memberships.results[1].stdout.split()"
+              - _agent_lines.results[0].stdout | int == 1
+              - _agent_lines.results[1].stdout | int == 1
+            fail_msg: >-
+              On {{ inventory_hostname }}: axonops is in the groups {{ _memberships.results[0].stdout }}
+              (needs {{ _group }}), {{ _user }} is in the groups {{ _memberships.results[1].stdout }}
+              (needs axonops), and {{ _cassandra.config_real }}/cassandra-env.sh has the line
+              "{{ axon_agent_cassandra_config }}" {{ _agent_lines.results[0].stdout }} time(s) and
+              {{ _agent_lines.results[1].stdout }} line(s) that load the AxonOps Java agent (needs 1
+              of each).
+            quiet: true
+
+        - name: Read the group ids
+          ansible.builtin.getent:
+            database: group
+
+        - name: Read the groups of the running axon-agent
+          ansible.builtin.include_tasks: tasks/read_agent_groups.yml
+
+        # Group changes only reach a process when it starts.
+        - name: Restart axon-agent if it runs without the Cassandra group
+          ansible.builtin.systemd_service:
+            name: axon-agent
+            state: restarted
+          when: ansible_facts.getent_group[_group][1] not in _agent_groups
+          register: _agent_restart
+
+        - name: Read the groups of the restarted axon-agent
+          ansible.builtin.include_tasks: tasks/read_agent_groups.yml
+          when: _agent_restart is changed
+
+        - name: Check that axon-agent runs with the Cassandra group
+          ansible.builtin.assert:
+            that:
+              - _agent_running | bool
+              - ansible_facts.getent_group[_group][1] in _agent_groups
+            fail_msg: >-
+              axon-agent on {{ inventory_hostname }} {{ 'runs with the group ids ' ~ (_agent_groups | join(' '))
+              if _agent_running | bool else 'does not run' }}, so it cannot read the Cassandra files of
+              the group {{ _group }}. Check it with systemctl status axon-agent.
+            quiet: true

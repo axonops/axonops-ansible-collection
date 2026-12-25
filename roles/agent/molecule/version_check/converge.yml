@@ -1,0 +1,215 @@
+---
+# Cases (a) to (f) of the latest version check, in an order that only moves
+# axon-agent forward: 2.0.30, then 2.0.36. The stub says 2.0.36 is the latest.
+- name: Version check (a) a pinned version older than the latest release
+  hosts: all
+  vars:
+    axon_agent_customer_name: molecule
+    axon_java_agent: ""
+    axonops_version_check_url: http://127.0.0.1:38181/api/public/versions
+  roles:
+    - role: agent
+      vars:
+        axon_agent_version: "2.0.30"
+  post_tasks:
+    - name: Assert the old pin is reported
+      ansible.builtin.assert:
+        that:
+          - axonops_latest_versions.checked
+          - axonops_latest_versions.versions['axon-agent'] == '2.0.36'
+          - _agent.package == 'axon-agent'
+          - _agent.key == 'axon-agent'
+          - _agent.variable == 'axon_agent_version'
+          - _agent.pinned == '2.0.30'
+          - _agent.installed == '2.0.30'
+          - _agent.latest == '2.0.36'
+          - _agent.upgrade_available
+          - _agent.status == 'upgrade_available'
+          # An empty axon_java_agent gets no entry.
+          - axonops_version_check_results.keys() | list == ['axon-agent']
+      vars:
+        _agent: "{{ axonops_version_check_results['axon-agent'] }}"
+
+- name: Version check (d) fail on an old pin before any package change
+  hosts: all
+  vars:
+    axon_agent_customer_name: molecule
+    axon_java_agent: ""
+  tasks:
+    - name: Gather installed packages before the run
+      ansible.builtin.package_facts:
+
+    - name: Remember the installed axon-agent
+      ansible.builtin.set_fact:
+        _agent_before: "{{ ansible_facts.packages['axon-agent'] }}"
+
+    - name: Run the role with a pin older than the latest release
+      block:
+        - name: Include the agent role
+          ansible.builtin.include_role:
+            name: agent
+          vars:
+            axon_agent_version: "2.0.33"
+            axonops_version_check_fail_on_outdated: true
+            axonops_version_check_url: http://127.0.0.1:38182/api/public/versions
+
+        - name: Fail if the role went on
+          ansible.builtin.fail:
+            msg: The role installed an old pin with axonops_version_check_fail_on_outdated set
+      rescue:
+        - name: Record the failure message
+          ansible.builtin.set_fact:
+            _fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Gather installed packages after the run
+      ansible.builtin.package_facts:
+
+    - name: Assert the role failed with the message and changed no package
+      ansible.builtin.assert:
+        that:
+          - _fail_msg == _expected
+          - ansible_facts.packages['axon-agent'] == _agent_before
+          - ansible_facts.packages['axon-agent'][0].version == '2.0.30'
+          - axonops_version_check_results['axon-agent'].pinned == '2.0.33'
+          - axonops_version_check_results['axon-agent'].upgrade_available
+      vars:
+        _expected: >-
+          WARNING: axon-agent 2.0.33 is pinned (axon_agent_version), but the latest release is 2.0.36.
+          Set axonops_version_check_fail_on_outdated: false to allow it.
+
+- name: Version check (e) a stopped version service
+  hosts: all
+  vars:
+    axon_agent_customer_name: molecule
+    axon_java_agent: ""
+    # Nothing listens on this port.
+    axonops_version_check_url: http://127.0.0.1:38183/api/public/versions
+    axonops_version_check_fail_on_outdated: true
+  roles:
+    - role: agent
+      vars:
+        axon_agent_version: "2.0.30"
+  post_tasks:
+    - name: Assert the play went on without a result
+      ansible.builtin.assert:
+        that:
+          - not axonops_latest_versions.checked
+          - axonops_latest_versions.reason | length > 0
+          - axonops_latest_versions.versions == {}
+          - axonops_version_check_results['axon-agent'].latest == ''
+          - not axonops_version_check_results['axon-agent'].upgrade_available
+          - axonops_version_check_results['axon-agent'].status == 'unknown'
+
+- name: Version check (b) a pinned version equal to the latest release
+  hosts: all
+  vars:
+    axon_agent_customer_name: molecule
+    axon_java_agent: ""
+    axonops_version_check_url: http://127.0.0.1:38184/api/public/versions
+  roles:
+    - role: agent
+      vars:
+        axon_agent_version: "2.0.36"
+  post_tasks:
+    - name: Assert the pin is up to date
+      ansible.builtin.assert:
+        that:
+          - axonops_latest_versions.checked
+          - axonops_version_check_results['axon-agent'].pinned == '2.0.36'
+          - axonops_version_check_results['axon-agent'].installed == '2.0.36'
+          - not axonops_version_check_results['axon-agent'].upgrade_available
+          - axonops_version_check_results['axon-agent'].status == 'up_to_date'
+
+- name: Version check (c) no pin
+  hosts: all
+  vars:
+    axon_agent_customer_name: molecule
+    axon_java_agent: ""
+    axonops_version_check_url: http://127.0.0.1:38185/api/public/versions
+  roles:
+    - role: agent
+      vars:
+        axon_agent_version: ""
+  post_tasks:
+    - name: Assert only the installed version is reported
+      ansible.builtin.assert:
+        that:
+          - axonops_version_check_results['axon-agent'].pinned == ''
+          - axonops_version_check_results['axon-agent'].installed == '2.0.36'
+          - axonops_version_check_results['axon-agent'].latest == '2.0.36'
+          - axonops_version_check_results['axon-agent'].status == 'up_to_date'
+
+- name: Version check (f) turned off
+  hosts: all
+  vars:
+    axon_agent_customer_name: molecule
+    axon_java_agent: ""
+    # The stub listens here, and verify.yml checks it got no request.
+    axonops_version_check_url: http://127.0.0.1:38186/api/public/versions
+    axonops_version_check_enabled: false
+  pre_tasks:
+    - name: Remember the results so far
+      ansible.builtin.set_fact:
+        _results_before: "{{ axonops_version_check_results }}"
+  roles:
+    - role: agent
+      vars:
+        axon_agent_version: ""
+  post_tasks:
+    - name: Assert nothing was checked
+      ansible.builtin.assert:
+        that:
+          - not axonops_latest_versions.checked
+          - axonops_latest_versions.reason == 'the check is turned off'
+          - axonops_version_check_results == _results_before
+
+- name: Report with only axon-agent installed
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Start from empty results
+      ansible.builtin.set_fact:
+        axonops_version_check_results: {}
+
+- name: Run the report playbook
+  ansible.builtin.import_playbook: axonops.axonops.check_versions
+  vars:
+    axonops_version_check_url: http://127.0.0.1:38187/api/public/versions
+
+- name: Check the report with only axon-agent installed
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert only axon-agent is reported
+      ansible.builtin.assert:
+        that:
+          - axonops_version_check_results.keys() | list == ['axon-agent']
+          - axonops_version_check_results['axon-agent'].installed == '2.0.36'
+          - axonops_version_check_results['axon-agent'].status == 'up_to_date'
+
+    - name: Install a DSE Java agent
+      ansible.builtin.package:
+        name: axon-dse6.7-agent
+        state: present
+
+    - name: Start from empty results
+      ansible.builtin.set_fact:
+        axonops_version_check_results: {}
+
+- name: Run the report playbook with a DSE Java agent installed
+  ansible.builtin.import_playbook: axonops.axonops.check_versions
+  vars:
+    axonops_version_check_url: http://127.0.0.1:38188/api/public/versions
+
+- name: Check the report with a DSE Java agent installed
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert the DSE Java agent gets no hint
+      ansible.builtin.assert:
+        that:
+          - axonops_version_check_results.keys() | sort == ['axon-agent', 'axon-dse6.7-agent']
+          - axonops_version_check_results['axon-dse6.7-agent'].key == ''
+          - axonops_version_check_results['axon-dse6.7-agent'].latest == ''
+          - not axonops_version_check_results['axon-dse6.7-agent'].upgrade_available
+          - axonops_version_check_results['axon-dse6.7-agent'].status == 'unknown'

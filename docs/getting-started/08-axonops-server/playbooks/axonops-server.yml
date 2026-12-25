@@ -1,0 +1,11 @@
+---
+- name: Install the AxonOps server
+  hosts: axonops_server
+  become: true
+  roles:
+    - role: axonops.axonops.chrony
+    - role: axonops.axonops.java
+    - role: axonops.axonops.cassandra
+    - role: axonops.axonops.opensearch
+    - role: axonops.axonops.server
+    - role: axonops.axonops.dash

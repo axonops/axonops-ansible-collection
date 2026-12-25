@@ -156,8 +156,28 @@
   when: ansible_os_family == "RedHat"
   tags: always
 
+# After the validation above, so a bad configuration fails without a request,
+# and before any download or package change.
+- name: Check cassandra_version against the latest Apache release
+  ansible.builtin.include_role:
+    name: axonops.axonops.version_check
+    tasks_from: apache
+    apply:
+      tags: [always]
+  vars:
+    version_check_component: cassandra
+    version_check_pinned: "{{ cassandra_version }}"
+  tags: [version_check]
+
 - name: Data directory migration safety check
   ansible.builtin.import_tasks: check-data-dir.yml
+
+# Runs before the install tasks: it reads the jemalloc library that Cassandra
+# used before this run.
+- name: Check which jemalloc library Cassandra uses
+  when: cassandra_jemalloc_enabled | bool
+  tags: jemalloc
+  ansible.builtin.import_tasks: jemalloc-source.yml
 
 - name: Install from pkg
   when: cassandra_install_format == "pkg"
@@ -235,48 +255,13 @@
         mode: '0640'
       loop: "{{ cassandra_ssl_files }}"
       when: item is defined
+      # The files can be PEM private keys: keep their content out of --diff output.
+      diff: false
 
 - name: Install jemalloc
   when: cassandra_jemalloc_enabled | bool
   tags: jemalloc
-  block:
-    - name: Install jemalloc package (Debian)
-      when: ansible_os_family == "Debian"
-      ansible.builtin.package:
-        name: libjemalloc2
-        state: present
-
-    - name: Install epel-release for jemalloc on RedHat
-      when:
-        - ansible_os_family == "RedHat"
-        - ansible_distribution != "Amazon"
-      ansible.builtin.yum:
-        name: epel-release
-        state: present
-
-    - name: Install jemalloc package (RedHat)
-      when: ansible_os_family == "RedHat"
-      ansible.builtin.package:
-        name: jemalloc
-        state: present
-
-    - name: Find jemalloc library path
-      when: cassandra_libjemalloc_path is not defined
-      ansible.builtin.find:
-        paths:
-          - /usr/lib
-          - /usr/lib64
-        patterns: "libjemalloc.so*"
-        recurse: true
-        file_type: file
-      register: _jemalloc_lib_find
-
-    - name: Set jemalloc library path
-      when:
-        - cassandra_libjemalloc_path is not defined
-        - _jemalloc_lib_find.files | length > 0
-      ansible.builtin.set_fact:
-        cassandra_libjemalloc_path: "{{ (_jemalloc_lib_find.files | sort(attribute='path') | first).path }}"
+  ansible.builtin.import_tasks: jemalloc.yml
 
 - name: Write TLS keystore/truststore password files (cassandra_use_password_files)
   ansible.builtin.import_tasks: password-files.yml
@@ -302,6 +287,18 @@
         tmpl_dir: 3.11.x
       when: cassandra_version.startswith('3.11')
 
+    - name: Ensure cassandra.yaml configured
+      ansible.builtin.template:
+        src: "{{ tmpl_dir }}/cassandra.yaml.j2"
+        dest: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/cassandra.yaml"
+        mode: "0640"
+        owner: cassandra
+        group: cassandra
+      # cassandra.yaml holds keystore, truststore and PEM key passwords: keep them
+      # out of --diff output. The other config files keep their diffs.
+      diff: false
+      notify: Restart Cassandra
+
     - name: Ensure Cassandra node configured (3.11 only — legacy schema, single jvm.options)
       when: cassandra_version.startswith('3.11')
       ansible.builtin.template:
@@ -313,7 +310,6 @@
       loop:
         - cassandra-env.sh
         - cassandra-rackdc.properties
-        - cassandra.yaml
         - logback.xml
         - jvm.options
       notify: Restart Cassandra
@@ -329,7 +325,6 @@
       loop:
         - cassandra-env.sh
         - cassandra-rackdc.properties
-        - cassandra.yaml
         - logback.xml
         - jvm-server.options
         - jvm11-server.options

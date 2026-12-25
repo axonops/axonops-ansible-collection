@@ -44,6 +44,8 @@ axon_reporting_start_at_boot: true
 # axon_reporting_download_path: ""                 # offline install: path to the .rpm on the control node
 ```
 
+`present` and `latest` start the service and enable it at boot when `axon_reporting_start_at_boot` is true.
+
 Set `axon_dash_reporting_enabled: false` to skip installing the reporting service (for example
 when it runs in a separate container, as in AxonOps SaaS). Note that `axon_dash_reporting_url` is
 **independent** of `axon_dash_reporting_enabled`: disabling the local install does not blank the
@@ -85,6 +87,19 @@ Optional keys set the TLS versions, ciphers and curves, a redirect from HTTP, an
 
 Set `axon_dash_logrotate_enabled` to `true` to rotate the dashboard log with `logrotate`. See
 [Log Rotation](../../docs/roles/dash.md#log-rotation) for the variables.
+
+### Latest version check
+
+Before the package install the role compares pinned and installed versions with the latest AxonOps releases.
+A pinned version older than the latest release prints a `WARNING:` line. See
+[Latest version check](../../docs/roles/dash.md#latest-version-check).
+
+```yaml
+axonops_version_check_enabled: true            # false: no request, no hints
+axonops_version_check_url: https://version.axonops.cloud/api/public/versions  # or an internal mirror
+axonops_version_check_host: localhost          # host the request runs from
+axonops_version_check_fail_on_outdated: false  # true: fail on an old pin before any package changes
+```
 
 ## Running
 

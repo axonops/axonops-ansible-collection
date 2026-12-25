@@ -16,6 +16,13 @@ platforms:
     pre_build_image: true
 provisioner:
   name: ansible
+  inventory:
+    group_vars:
+      all:
+        # Tests never call the real Apache release list.
+        apache_version_check_enabled: false
+        # Tests never call the real version service.
+        axonops_version_check_enabled: false
   connection_options:
     ansible_user: root
     ansible_become_method: su

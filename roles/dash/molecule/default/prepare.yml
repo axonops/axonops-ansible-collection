@@ -1,0 +1,11 @@
+---
+- name: Start a stub version service in the instance
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Start a stub version service
+      ansible.builtin.include_tasks: ../../../version_check/molecule/shared/tasks/start_stub.yml
+      vars:
+        version_stub_ports: [38381]
+        version_stub_log: /tmp/version-stub.log
+        version_stub_body: {axon-server: "2.1.0", axon-dash: "2.1.0"}

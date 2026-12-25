@@ -1,0 +1,42 @@
+---
+# All checks run before any change, so a wrong value stops the role on a
+# clean host.
+- name: Read the users of the host
+  ansible.builtin.getent:
+    database: passwd
+
+- name: Fail when a user in nodetool_users does not exist
+  ansible.builtin.fail:
+    msg: >-
+      These users in nodetool_users do not exist on {{ inventory_hostname }}:
+      {{ _nodetool_missing | join(', ') }}. Create them first, or remove them from nodetool_users.
+  vars:
+    _nodetool_missing: "{{ nodetool_users | difference(ansible_facts.getent_passwd.keys() | list) }}"
+  when: _nodetool_missing | length > 0
+
+# Only tar installs are supported: nodetool and conf/ under one home folder.
+- name: Read the nodetool of Cassandra
+  ansible.builtin.stat:
+    path: "{{ nodetool_cassandra_home }}/bin/nodetool"
+  register: _nodetool_binary
+
+- name: Fail when nodetool is missing
+  ansible.builtin.fail:
+    msg: >-
+      {{ nodetool_cassandra_home }}/bin/nodetool does not exist. Set
+      nodetool_cassandra_home to the home folder of a Cassandra tar install.
+  when: not _nodetool_binary.stat.exists
+
+# The credentials file holds "<user> <password>", so neither may hold a space.
+- name: Fail when nodetool_jmx_user contains whitespace
+  ansible.builtin.assert:
+    that: nodetool_jmx_user is not search('\s')
+    fail_msg: nodetool_jmx_user must not contain whitespace.
+    quiet: true
+
+- name: Fail when nodetool_jmx_password contains whitespace
+  ansible.builtin.assert:
+    that: nodetool_jmx_password is not search('\s')
+    fail_msg: nodetool_jmx_password must not contain whitespace.
+    quiet: true
+  no_log: true

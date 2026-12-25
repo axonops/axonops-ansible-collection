@@ -13,6 +13,25 @@ axon_server_hum: false       # enable human-readable metrics
 axon_server_org_name: mycompany  # required
 ```
 
+### Configuration file permissions
+
+`/etc/axonops/axon-server.yml` holds passwords and the license key. The role writes it with mode `0640`, owner and
+group `axonops`, so only root and members of the `axonops` group can read it. The role does not show a diff for this
+file.
+
+## Latest version check
+
+Before the package install the role compares pinned and installed versions with the latest AxonOps releases.
+A pinned version older than the latest release prints a `WARNING:` line. See
+[Latest version check](../../docs/roles/server.md#latest-version-check).
+
+```yaml
+axonops_version_check_enabled: true            # false: no request, no hints
+axonops_version_check_url: https://version.axonops.cloud/api/public/versions  # or an internal mirror
+axonops_version_check_host: localhost          # host the request runs from
+axonops_version_check_fail_on_outdated: false  # true: fail on an old pin before any package changes
+```
+
 ## Example Playbook
 
 ```yaml
@@ -76,3 +95,7 @@ axon_server_ldap_setting:
 
 > **Common mistake**: Using `bind_dn` or `bind_password` (snake_case) will produce invalid
 > configuration. The AxonOps server requires `bindDN` and `bindPassword` exactly.
+
+## SAML Authentication
+
+Set `axon_server_saml_enabled: true` and supply `axon_server_saml_setting`. The role can also copy the certificate, key and identity provider metadata from the control node. LDAP and SAML cannot be enabled together. See [SAML Configuration](../../docs/roles/server.md#saml-configuration) for the variables and an example.

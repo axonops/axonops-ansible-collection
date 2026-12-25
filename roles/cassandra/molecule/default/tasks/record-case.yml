@@ -1,0 +1,35 @@
+---
+# One case of the package record left by an interrupted build: write the
+# record, run the jemalloc tasks and check that no package is removed, a
+# warning is printed and the record is gone.
+- name: "GIVEN — the package record for {{ verify_record_case.name }}"
+  ansible.builtin.copy:
+    dest: /opt/jemalloc/.build-packages
+    content: "{{ verify_record_case.content }}"
+    owner: root
+    group: root
+    mode: "{{ verify_record_case.mode }}"
+
+- name: "WHEN — the jemalloc tasks run for {{ verify_record_case.name }}"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../tasks/jemalloc.yml"
+  vars:
+    cassandra_jemalloc_source: github
+
+- name: "THEN — gather the installed packages for {{ verify_record_case.name }}"
+  ansible.builtin.package_facts:
+
+- name: "THEN — check the package record for {{ verify_record_case.name }}"
+  ansible.builtin.stat:
+    path: /opt/jemalloc/.build-packages
+  register: verify_record
+
+- name: "THEN — the packages are kept, a warning is printed and the record is gone for {{ verify_record_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - "'bc' in ansible_facts.packages"
+      - not verify_record.stat.exists
+      - verify_record_case.warning in (_cassandra_jemalloc_leftover_msg.msg | default(''))
+    fail_msg: >-
+      {{ verify_record_case.name }}: bc installed={{ 'bc' in ansible_facts.packages }},
+      record left={{ verify_record.stat.exists }},
+      message='{{ _cassandra_jemalloc_leftover_msg.msg | default('none') }}'

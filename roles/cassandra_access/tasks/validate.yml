@@ -1,0 +1,176 @@
+---
+# Runs first and changes nothing. No assert loops over the users, so no password is printed.
+#
+# A password in plain YAML is a template: {{, {% or {# in it make Ansible fail on the first
+# task that reads it, and the error shows the line of the vars file with the password, also
+# with no_log. Passwords belong in Ansible Vault (!vault), or are marked !unsafe.
+- name: Check the settings
+  run_once: true
+  vars:
+    # \Z and not $: $ also matches before a line break at the end.
+    _name: '^[a-z][a-z0-9_]{0,47}\Z'
+    _superuser: "{{ cassandra_access_superuser_name }}"
+    # cqlsh reads the login from an INI file, which drops spaces at the ends of a value and
+    # ends a value at a line break.
+    _bad_password: '^\s|\s\Z|[\r\n]'
+    _users_present: "{{ cassandra_access_users | rejectattr('state', 'defined') | list + cassandra_access_users | selectattr('state', 'defined') | selectattr('state', 'eq', 'present') | list }}"
+    _user_names: "{{ cassandra_access_users | map(attribute='name', default='') | map('string') | list }}"
+    _role_names: "{{ cassandra_access_roles | map(attribute='name', default='') | map('string') | list }}"
+    _permissions: [ALTER, AUTHORIZE, CREATE, DESCRIBE, DROP, EXECUTE, MODIFY, SELECT, SELECT_MASKED, UNMASK]
+    _resource: >-
+      ^(keyspaces|ALL KEYSPACES|ALL ROLES|ALL FUNCTIONS|ALL MBEANS|KEYSPACE [a-z][a-z0-9_]{0,47}|ROLE [a-z][a-z0-9_]{0,47}|TABLE [a-z][a-z0-9_]{0,47}\.[a-z][a-z0-9_]{0,47}|ALL FUNCTIONS IN KEYSPACE [a-z][a-z0-9_]{0,47})\Z
+    _grants: "{{ cassandra_access_roles | map(attribute='permissions', default=[]) | flatten }}"
+    # Grants that would let a role change the superusers or read the password hashes.
+    _reserved: >-
+      ^(ROLE cassandra|ROLE {{ _superuser }}|KEYSPACE system_auth|TABLE system_auth\..*|ALL FUNCTIONS IN KEYSPACE system_auth)\Z
+  block:
+    - name: The inventory group exists
+      ansible.builtin.assert:
+        that: groups[cassandra_access_group] | default([]) | length > 0
+        fail_msg: "cassandra_access_group: the inventory has no hosts in the group {{ cassandra_access_group }}."
+        quiet: true
+
+    - name: The new superuser has a plain name that is not cassandra
+      ansible.builtin.assert:
+        that:
+          - _superuser | length > 0
+          - _superuser != 'cassandra'
+          - _superuser is match(_name)
+        fail_msg: >-
+          cassandra_access_superuser_name must be set, must not be cassandra, and must match {{ _name }}.
+        quiet: true
+
+    - name: The new superuser has a new password
+      ansible.builtin.assert:
+        that:
+          - cassandra_access_superuser_password | length > 0
+          - cassandra_access_superuser_password != cassandra_access_default_password
+          - cassandra_access_superuser_password is not search(_bad_password)
+        fail_msg: >-
+          cassandra_access_superuser_password must be set, must differ from cassandra_access_default_password,
+          and must not start or end with a space or hold a line break.
+        quiet: true
+
+    - name: The default password is set
+      ansible.builtin.assert:
+        that:
+          - cassandra_access_default_password | length > 0
+          - cassandra_access_default_password is not search(_bad_password)
+        fail_msg: cassandra_access_default_password must be set, and must not start or end with a space or hold a line break.
+        quiet: true
+
+    - name: Users have plain names that are not taken
+      ansible.builtin.assert:
+        that: _bad | length == 0
+        fail_msg: >-
+          cassandra_access_users: each name must match {{ _name }}, must be unique, and must not be cassandra,
+          the new superuser or a name in cassandra_access_roles. Wrong: {{ _bad | join(', ') }}
+        quiet: true
+      vars:
+        _bad: >-
+          {{ (_user_names | reject('match', _name) | list)
+             + (_user_names | select('in', ['cassandra', _superuser] + _role_names) | list)
+             + ((_user_names | unique | length != _user_names | length) | ternary(['a name used twice'], [])) }}
+
+    - name: Users have a state of present or absent
+      ansible.builtin.assert:
+        that: _bad | length == 0
+        fail_msg: "cassandra_access_users: state must be present or absent. Wrong: {{ _bad | join(', ') }}"
+        quiet: true
+      vars:
+        _bad: >-
+          {{ cassandra_access_users | selectattr('state', 'defined') | rejectattr('state', 'in', ['present', 'absent'])
+             | map(attribute='name', default='') | list }}
+
+    - name: Users that are present have a password
+      ansible.builtin.assert:
+        that: _bad | length == 0
+        fail_msg: >-
+          cassandra_access_users: each user that is present needs a password that does not start or end
+          with a space or hold a line break. Wrong: {{ _bad | join(', ') }}
+        quiet: true
+      vars:
+        _bad: >-
+          {{ (_users_present | rejectattr('password', 'defined') | map(attribute='name', default='') | list)
+             + (_users_present | selectattr('password', 'defined') | rejectattr('password', 'truthy')
+                | map(attribute='name', default='') | list)
+             + (_users_present | selectattr('password', 'defined') | selectattr('password', 'search', _bad_password)
+                | map(attribute='name', default='') | list) }}
+
+    - name: Users get roles with plain names
+      ansible.builtin.assert:
+        that: _bad | length == 0
+        fail_msg: >-
+          cassandra_access_users: each role in roles must match {{ _name }} and must not be cassandra or the new
+          superuser. Wrong: {{ _bad | join(', ') }}
+        quiet: true
+      vars:
+        _granted: "{{ cassandra_access_users | map(attribute='roles', default=[]) | flatten | map('string') | list }}"
+        _bad: "{{ _granted | reject('match', _name) | list + _granted | select('in', ['cassandra', _superuser]) | list }}"
+
+    - name: Roles have plain names that are not taken
+      ansible.builtin.assert:
+        that: _bad | length == 0
+        fail_msg: >-
+          cassandra_access_roles: each name must match {{ _name }}, must be unique, and must not be cassandra or
+          the new superuser. Wrong: {{ _bad | join(', ') }}
+        quiet: true
+      vars:
+        _bad: >-
+          {{ (_role_names | reject('match', _name) | list)
+             + (_role_names | select('in', ['cassandra', _superuser]) | list)
+             + ((_role_names | unique | length != _role_names | length) | ternary(['a name used twice'], [])) }}
+
+    - name: Roles are members of roles with plain names
+      ansible.builtin.assert:
+        that: _bad | length == 0
+        fail_msg: >-
+          cassandra_access_roles: each role in member_of must match {{ _name }} and must not be cassandra or the
+          new superuser. Wrong: {{ _bad | join(', ') }}
+        quiet: true
+      vars:
+        _granted: "{{ cassandra_access_roles | map(attribute='member_of', default=[]) | flatten | map('string') | list }}"
+        _bad: "{{ _granted | reject('match', _name) | list + _granted | select('in', ['cassandra', _superuser]) | list }}"
+
+    - name: Roles have a state of present or absent
+      ansible.builtin.assert:
+        that: _bad | length == 0
+        fail_msg: "cassandra_access_roles: state must be present or absent. Wrong: {{ _bad | join(', ') }}"
+        quiet: true
+      vars:
+        _bad: >-
+          {{ cassandra_access_roles | selectattr('state', 'defined') | rejectattr('state', 'in', ['present', 'absent'])
+             | map(attribute='name', default='') | list }}
+
+    - name: Roles get known permissions on known resources
+      ansible.builtin.assert:
+        that: _bad | length == 0
+        fail_msg: >-
+          cassandra_access_roles: permission must be one of {{ _permissions | join(', ') }}. resource must be
+          keyspaces, ALL KEYSPACES, KEYSPACE <name>, TABLE <keyspace>.<table>, ALL ROLES, ROLE <name>,
+          ALL FUNCTIONS, ALL FUNCTIONS IN KEYSPACE <name> or ALL MBEANS, and must not be ROLE cassandra,
+          ROLE {{ _superuser }} or in system_auth. Wrong: {{ _bad | join(', ') }}
+        quiet: true
+      vars:
+        _resources: "{{ _grants | map(attribute='resource', default='') | map('string') | list }}"
+        _bad: >-
+          {{ (_grants | map(attribute='permission', default='') | map('string') | reject('in', _permissions) | list)
+             + (_resources | reject('match', _resource) | list)
+             + (_resources | select('match', _reserved) | list) }}
+
+    - name: The keyspaces are application keyspaces with plain names
+      ansible.builtin.assert:
+        that: _bad | length == 0
+        fail_msg: >-
+          cassandra_access_keyspaces: each name must match {{ _name }} and must not start with system.
+          Wrong: {{ _bad | join(', ') }}
+        quiet: true
+      vars:
+        _names: "{{ cassandra_access_keyspaces | map('string') | list }}"
+        _bad: "{{ _names | reject('match', _name) | list + _names | select('match', '^system') | list }}"
+
+    - name: TLS has a CA file
+      ansible.builtin.assert:
+        that: not (cassandra_access_ssl | bool) or cassandra_access_ssl_ca_file | length > 0
+        fail_msg: cassandra_access_ssl_ca_file must be set when cassandra_access_ssl is true.
+        quiet: true

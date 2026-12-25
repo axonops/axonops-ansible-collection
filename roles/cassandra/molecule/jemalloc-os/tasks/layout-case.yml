@@ -1,0 +1,47 @@
+---
+# One case of "Verify reading the jemalloc library on other install layouts":
+# write cassandra-env.sh where the layout keeps it, read the library and
+# compare the result. A case may set conf_dir (passed as cassandra_conf_dir).
+- name: "GIVEN — the cassandra-env.sh path for {{ verify_case.name }}"
+  ansible.builtin.set_fact:
+    verify_case_env: >-
+      {{ (verify_case.conf_dir ~ '/cassandra-env.sh') if verify_case.conf_dir is defined
+         else verify_pkg_env if verify_case.format == 'pkg'
+         else verify_case.root ~ '/cassandra/conf/cassandra-env.sh' }}
+
+- name: "GIVEN — the conf folder for {{ verify_case.name }}"
+  ansible.builtin.file:
+    path: "{{ verify_case_env | dirname }}"
+    state: directory
+    mode: "0755"
+
+- name: "GIVEN — cassandra-env.sh for {{ verify_case.name }}"
+  ansible.builtin.copy:
+    dest: "{{ verify_case_env }}"
+    content: "{{ verify_case.env }}\n"
+    mode: "0644"
+
+- name: "WHEN — the library is read with the default conf folder for {{ verify_case.name }}"
+  when: verify_case.conf_dir is not defined
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../tasks/jemalloc-source.yml"
+  vars:
+    cassandra_install_format: "{{ verify_case.format }}"
+    cassandra_install_root: "{{ verify_case.root }}"
+
+- name: "WHEN — the library is read with cassandra_conf_dir for {{ verify_case.name }}"
+  when: verify_case.conf_dir is defined
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../tasks/jemalloc-source.yml"
+  vars:
+    cassandra_install_format: "{{ verify_case.format }}"
+    cassandra_install_root: "{{ verify_case.root }}"
+    cassandra_conf_dir: "{{ verify_case.conf_dir }}"
+
+- name: "THEN — the expected library is read for {{ verify_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - _cassandra_jemalloc_current == verify_case.current
+      - _cassandra_jemalloc_os_path == verify_case.os_path
+    fail_msg: >-
+      {{ verify_case.name }}: read '{{ _cassandra_jemalloc_current | default('unset') }}'
+      and os path '{{ _cassandra_jemalloc_os_path | default('unset') }}',
+      expected '{{ verify_case.current }}' and '{{ verify_case.os_path }}'

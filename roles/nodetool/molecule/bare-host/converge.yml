@@ -1,0 +1,7 @@
+---
+- name: Converge on a bare host
+  hosts: all
+  roles:
+    - role: axonops.axonops.nodetool
+      vars:
+        nodetool_cassandra_home: /opt/molecule-fake-cassandra

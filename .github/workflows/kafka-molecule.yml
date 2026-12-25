@@ -7,10 +7,22 @@ on:
       - main
     paths:
       - 'roles/kafka/**'
+      - 'plugins/modules/latest_versions.py'
+      - 'plugins/modules/apache_releases.py'
+      - 'playbooks/check_apache_versions.yml'
+      - 'plugins/module_utils/versions.py'
+      - 'plugins/filter/versions.py'
+      - 'roles/version_check/**'
       - '.github/workflows/kafka-molecule.yml'
   pull_request:
     paths:
       - 'roles/kafka/**'
+      - 'plugins/modules/latest_versions.py'
+      - 'plugins/modules/apache_releases.py'
+      - 'playbooks/check_apache_versions.yml'
+      - 'plugins/module_utils/versions.py'
+      - 'plugins/filter/versions.py'
+      - 'roles/version_check/**'
       - '.github/workflows/kafka-molecule.yml'
 
 defaults:
@@ -39,6 +51,7 @@ jobs:
           - secured
           - argspec
           - with-agent
+          - version_check
 
     steps:
       - name: Check out the codebase.
@@ -54,6 +67,9 @@ jobs:
 
       - name: Install Ansible collections (community.crypto)
         run: ansible-galaxy collection install community.crypto
+
+      - name: Install collection locally.
+        run: ansible-galaxy collection install $GITHUB_WORKSPACE --force
 
       - name: Run Molecule destroy (ignore failures)
         run: molecule -v destroy -s ${{ matrix.scenario }}
@@ -88,7 +104,7 @@ jobs:
           MOLECULE_INSTANCE_NAME: kafka-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule verify
-        if: matrix.scenario == 'secured' || matrix.scenario == 'with-agent'
+        if: matrix.scenario == 'secured' || matrix.scenario == 'with-agent' || matrix.scenario == 'version_check'
         run: molecule -v verify -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'

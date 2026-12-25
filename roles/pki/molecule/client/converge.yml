@@ -1,0 +1,5 @@
+---
+- name: Create the files for the application orders
+  ansible.builtin.import_playbook: axonops.axonops.issue_client_certificate
+  vars:
+    pki_client_name: orders

@@ -1,0 +1,7 @@
+---
+- name: Converge
+  hosts: all
+  vars:
+    axon_reporting_state: latest
+  roles:
+    - role: dash

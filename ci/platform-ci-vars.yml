@@ -41,3 +41,11 @@ cassandra_start_on_install: true
 
 # --- AxonOps agent ----------------------------------------------------------
 axon_agent_customer_name: "ci-test"
+
+# --- AxonOps latest version check -------------------------------------------
+# CI never calls the real version service.
+axonops_version_check_enabled: false
+
+# --- Apache latest release check --------------------------------------------
+# CI never calls the real Apache release list.
+apache_version_check_enabled: false

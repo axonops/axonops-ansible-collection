@@ -1,0 +1,81 @@
+---
+# One request per run for each URL and check host. The result is kept in the
+# facts of the check host, so later batches (serial) and later plays reuse it.
+- name: Fetch the latest AxonOps versions once per run
+  block:
+    # The fetch runs on one of the hosts that reached this file: the first
+    # host of the batch may have skipped the include, or failed earlier.
+    # run_once is not used: an ignored unreachable delegate under run_once ends
+    # the play, and with strategy free run_once runs on every host.
+    - name: Mark the hosts that reached the version check
+      ansible.builtin.set_fact:
+        _version_check_here: true
+
+    # A host that is already fetching wins, so with strategy free a host that
+    # arrives late does not fetch again. The chosen host marks itself as
+    # fetching in the same task.
+    - name: Choose the host that runs the fetch
+      ansible.builtin.set_fact:
+        _version_check_fetcher: "{{ _version_check_choice }}"
+        _version_check_fetching: >-
+          {{ _version_check_choice == inventory_hostname
+             and _version_check_host_known | bool
+             and _version_check_cache[_version_check_url_text] is not defined }}
+
+    - name: Fetch the latest AxonOps versions
+      axonops.axonops.latest_versions:
+        url: "{{ axonops_version_check_url }}"
+      delegate_to: "{{ axonops_version_check_host }}"
+      become: false
+      register: _version_check_axonops_fetch
+      # The check must never stop a play: a check host that cannot run the
+      # request counts as "could not check".
+      failed_when: false
+      ignore_unreachable: true
+      when:
+        - inventory_hostname == _version_check_fetcher
+        - _version_check_fetching | bool
+
+    - name: Keep the result for the rest of the run
+      ansible.builtin.set_fact:
+        _version_check_axonops_cache: >-
+          {{ _version_check_cache | combine({_version_check_url_text: {
+               'checked': _version_check_axonops_fetch.checked | default(false) | bool,
+               'reason': _version_check_axonops_fetch.reason
+                         | default('the request did not run on ' ~ axonops_version_check_host ~ ': '
+                                   ~ (_version_check_axonops_fetch.msg | default('no result') | string).splitlines()[:1] | join
+                                   | truncate(200, true)),
+               'versions': _version_check_axonops_fetch.versions | default({}),
+               'elapsed': _version_check_axonops_fetch.elapsed | default(0)}}) }}
+      delegate_to: "{{ axonops_version_check_host }}"
+      delegate_facts: true
+      when:
+        - inventory_hostname == _version_check_fetcher
+        - _version_check_axonops_fetch is not skipped
+
+    - name: Say that the latest versions could not be checked
+      ansible.builtin.debug:
+        msg: >-
+          Could not check the latest AxonOps versions at {{ _version_check_url_text }}:
+          {{ _version_check_axonops_result.reason }}. No version hints are shown.
+      when:
+        - inventory_hostname == _version_check_fetcher
+        - (_version_check_axonops_fetch is not skipped) or not (_version_check_host_known | bool)
+        - not _version_check_axonops_result.checked
+
+    # With strategy free the other hosts do not wait for the fetch on their own.
+    # Under linear the result is already there and nothing waits.
+    - name: Wait for the result of the host that fetches
+      ansible.builtin.include_tasks: wait_axonops.yml
+      when:
+        - inventory_hostname != _version_check_fetcher
+        - _version_check_host_known | bool
+        - _version_check_cache[_version_check_url_text] is not defined
+
+  # Also after a failure that a caller rescues, so no host keeps a mark.
+  always:
+    - name: Clear the marks for the next include
+      ansible.builtin.set_fact:
+        _version_check_here: false
+        _version_check_fetching: false
+        _version_check_waited: 0

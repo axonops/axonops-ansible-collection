@@ -113,6 +113,57 @@ LDAP needs a license key in `axon_server_license_key`. Without one, AxonOps Serv
 
 No directory yet? The optional [openldap](openldap.md) role installs one.
 
+### SAML Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `axon_server_saml_enabled` | `false` | Enable SAML single sign-on. Cannot be combined with LDAP |
+| `axon_server_saml_setting` | not set | SAML settings, written to `auth.settings` with the same keys and values |
+| `axon_server_saml_certificate_src` | not set | Service certificate on the control node, copied to the path in `serviceCertificate` |
+| `axon_server_saml_key_src` | not set | Private key on the control node, copied to the path in `serviceKey` |
+| `axon_server_saml_idp_metadata_src` | not set | Identity provider metadata on the control node, copied to the path in `idpMetadataFile` |
+
+SAML needs an AxonOps Enterprise license. Without one, AxonOps Server runs without authentication. The keys of `axon_server_saml_setting` and the steps at the identity provider are in [SAML single sign-on for self-hosted AxonOps](https://axonops.com/docs/authentication/saml-self-hosted/).
+
+```yaml
+axon_server_saml_enabled: true
+axon_server_saml_setting:
+  idpMetadataFile: saml_idp_metadata.xml
+  entityId: http://axonops/
+  serviceCertificate: axonops-saml.crt
+  serviceKey: axonops-saml.key
+  dashboardUrl: https://axonops.example.com/
+  groupsAttribute: Role
+  nameAttribute: name
+  emailAttribute: email
+  rolesMapping:
+    _global_:
+      superUserRole: axonops-superusers
+      adminRole: axonops-admins
+      backupAdminRole: axonops-backupadmins
+      readOnlyRole: axonops-readonly
+
+axon_server_saml_certificate_src: files/axonops-saml.crt
+axon_server_saml_key_src: files/axonops-saml.key
+axon_server_saml_idp_metadata_src: files/saml_idp_metadata.xml
+```
+
+The service key must be an RSA key, because AxonOps Server does not support EC keys for SAML. Create the key and certificate, then encrypt the key with Ansible Vault before it goes into version control. The role decrypts it when it copies the file:
+
+```bash
+openssl req -new -newkey rsa:3072 -sha256 -days 3650 -nodes -x509 \
+  -subj "/CN=axonops-saml" -keyout files/axonops-saml.key -out files/axonops-saml.crt
+ansible-vault encrypt files/axonops-saml.key
+```
+
+A relative path in the settings is relative to `/etc/axonops`. Any other folder must exist. Files that are already on the server only need their path in `axon_server_saml_setting`, and the `axonops` user must be able to read them. The role restarts AxonOps Server when one of the copied files changes.
+
+`serviceCertificate`, `serviceKey` and `idpMetadataFile` also accept the content itself. File paths are the better choice for the key: an inline key is stored in `axon-server.yml`, and an unencrypted key in a variables file can appear in Ansible error messages.
+
+The role stops before it changes anything when a required setting is missing, a source file is not found, `dashboardUrl` does not end with a slash, the `_global_` scope is missing, or a scope does not have all four roles. Use `""` for a role without a group.
+
+After the first run every user signs in through the identity provider, so test with one user from each group. Users in no mapped group can sign in but have no access to any cluster.
+
 ### Retention Configuration
 
 | Variable | Default | Description |
@@ -153,6 +204,37 @@ where to reach the reporting service (`axon-reporting`, installed by the `dash` 
 | `axonops_debian_repository` | `deb https://packages.axonops.com/apt axonops-apt main` | Debian repository as `deb URI SUITE COMPONENT`, without options (e.g. an internal mirror) |
 | `axonops_debian_repository_key_url` | `https://packages.axonops.com/apt/repo-signing-key.gpg` | URL of the Debian repository signing key. Hosts that already have the key keep it: if the mirror signs with another key, delete `/tmp/axonops-repo-signing-key.gpg` and `/usr/share/keyrings/axonops-archive-keyring.gpg` on them |
 | `axonops_redhat_repository` | `https://packages.axonops.com/yum` | RedHat repository URL |
+
+## Latest version check
+
+Before the package install, the role compares `axon-server` with the latest release from the public AxonOps version service, through the [version_check](version_check.md) role. The request runs from the control node by default, at most once per run. The request itself gives up after 5 seconds, and the check never stops the install on its own.
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object |
+| `axonops_version_check_host` | str | `localhost` | The host the request runs from. A managed host needs Python 3.6 or later |
+| `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before any package changes |
+
+`axon_server_version` is a pin unless it is `latest`. A pinned version older than the latest release prints:
+
+```text
+WARNING: axon-server 2.1.0 is pinned (axon_server_version), but the latest release is 2.1.1.
+```
+
+With `axonops_version_check_fail_on_outdated: true` the play fails with the same line, followed by `Set axonops_version_check_fail_on_outdated: false to allow it.` It never fails when the service could not be checked.
+
+A version that is not pinned gives no warning. After the install the role prints:
+
+```text
+axon-server 2.1.1 installed (latest release: 2.1.1).
+```
+
+When the service cannot be checked, the play prints `Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.` once and goes on.
+
+`axon_server_version` defaults to the pinned `2.1.0`. Once a newer server release exists, the role prints the warning on every run until `axon_server_version` is raised or set to `latest`.
+
+To turn the check off, set `axonops_version_check_enabled: false`, or skip it for one run with `--skip-tags version_check`. The results are kept in the `axonops_version_check_results` fact. `ansible-playbook axonops.axonops.check_versions` reports the installed versions and installs nothing.
 
 ## Dependencies
 
@@ -470,6 +552,8 @@ The role automatically detects the server version and applies the appropriate co
 - **Version >= 2.0.4** (or `latest`): Uses the `search_db.hosts` array format. Supports both OpenSearch and Elasticsearch. Set `axon_server_searchdb_hosts` to a list of host URLs
 - **Version < 2.0.4**: Uses the legacy `elastic_host` and `elastic_port` format. Only Elasticsearch is supported with these older server versions
 
+To upgrade an installed server, use the `upgrade_server` playbook described in [Upgrading Existing Deployments](../upgrading.md#axonops-server).
+
 ## Tags
 
 | Tag | Tasks |
@@ -477,6 +561,7 @@ The role automatically detects the server version and applies the appropriate co
 | `axon_server_repo` | Package repository setup |
 | `axon_server_install` | Package installation |
 | `axon_server_configure` | `axon-server.yml` configuration |
+| `version_check` | Latest version check (also runs with `axon_server_install`) |
 
 The role has no `server` tag. Use `tags: server` on the role entry in your play to select it as a whole.
 
@@ -488,6 +573,7 @@ The role has no `server` tag. Use `tags: server` on the role entry in your play 
 - **Backup**: Regularly backup the Cassandra cluster storing AxonOps data
 - **Monitoring**: Monitor the AxonOps Server itself for health and performance
 - **Security**: Configure TLS and authentication for production deployments
+- **Configuration file permissions**: `/etc/axonops/axon-server.yml` holds the search database, CQL and LDAP passwords and the license key. It has mode `0640` and belongs to `axonops:axonops`, so only root and members of the `axonops` group can read it. The role does not show a diff for this file
 - **High Availability**: For HA deployments, consider running multiple AxonOps Server instances behind a load balancer
 
 ## Firewall Configuration

@@ -1,0 +1,48 @@
+---
+- name: Install Cassandra
+  hosts: cassandra
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  pre_tasks:
+    # The pki role needs the cassandra user. The cassandra role creates it with the
+    # same arguments, so it reports no change later.
+    - name: Create the cassandra user
+      ansible.builtin.user:
+        name: cassandra
+        home: /var/lib/cassandra
+        shell: /bin/bash
+        comment: "Created by Ansible"
+
+    # Creates or renews the certificates of this node. It never creates a CA.
+    - name: Create or renew the certificates of this node
+      ansible.builtin.import_role:
+        name: axonops.axonops.pki
+        tasks_from: server
+      vars:
+        pki_internode_ca_passphrase: "{{ vault_pki_internode_ca_passphrase }}"
+        pki_client_ca_passphrase: "{{ vault_pki_client_ca_passphrase }}"
+  roles:
+    - role: axonops.axonops.java
+    - role: axonops.axonops.cassandra
+    - role: axonops.axonops.nodetool
+  post_tasks:
+    - name: Apply any pending restart now
+      ansible.builtin.meta: flush_handlers
+
+    # The wrapper of the nodetool role adds the JMX login.
+    - name: Wait until this node has joined the cluster
+      when: not ansible_check_mode
+      ansible.builtin.command: /usr/local/bin/nodetool status
+      register: ring
+      changed_when: false
+      until: ring.stdout is search('UN\s+' ~ (node_ip | regex_escape) ~ '\s')
+      retries: 60
+      delay: 10
+
+    - name: Wait until this node accepts client connections
+      when: not ansible_check_mode
+      ansible.builtin.wait_for:
+        host: "{{ node_ip }}"
+        port: 9042
+        timeout: 600

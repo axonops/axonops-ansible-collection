@@ -2,6 +2,8 @@
 
 This directory contains detailed documentation for each role in the AxonOps Ansible Collection.
 
+New to Ansible? Start with the [getting started course](../getting-started/README.md).
+
 Upgrading a running cluster: see [Upgrading Existing Deployments](../upgrading.md).
 
 ## Available Roles
@@ -92,7 +94,24 @@ Optional. Installs an OpenLDAP directory with users and groups, for people who h
 
 **Use when**: AxonOps users need to log in, and there is no LDAP server or Active Directory to connect to. With an existing directory, only the [server](server.md#ldap-configuration) role is needed.
 
+#### [nodetool](nodetool.md)
+Installs a `nodetool` wrapper that adds the JMX login from a password file and writes a log record for each call. Only members of the `nodetool` group can run it.
+
+**Use when**: Cassandra runs with `cassandra_jmx_password`, and people or services need `nodetool` without the password on the command line and without the `cassandra` group.
+
+#### [cassandra_access](cassandra_access.md)
+Replaces the default Cassandra superuser, sets the replication of `system_auth`, and creates database roles and users. Runs once, on the first Cassandra node.
+
+**Use when**: A Cassandra cluster with `PasswordAuthenticator` still has the default login `cassandra`, or needs roles and users managed from the inventory.
+
 ### Security Roles (continued)
+
+#### [pki](pki.md)
+Private CA and Cassandra node certificates, created and renewed by Ansible.
+
+**Use when**: Cassandra nodes need TLS certificates and there is no company CA or OpenBao. The CA keys stay on the CA host, the node keys stay on the nodes.
+
+The playbook `axonops.axonops.issue_client_certificate` creates the CA files and truststores for an application. See [Files for an application](pki.md#files-for-an-application).
 
 #### [pki_agent](pki_agent.md)
 Automated PKI certificate management using OpenBao Agent.
@@ -105,6 +124,11 @@ Automated PKI certificate management using OpenBao Agent.
 Performs pre-installation checks to ensure systems meet requirements.
 
 **Use when**: Before deploying Cassandra or AxonOps components to validate system readiness.
+
+#### [version_check](version_check.md)
+Compares installed and pinned AxonOps versions with the latest releases from the public AxonOps version service. The `agent`, `server` and `dash` roles run it before their install; `axonops.axonops.check_versions` runs it as a read-only report.
+
+**Use when**: Checking whether AxonOps components are behind the latest release. Turn it off with `axonops_version_check_enabled: false`.
 
 #### [docker](../../roles/docker/README.md)
 Installs Docker CE and the Compose plugin on Linux.
@@ -137,8 +161,12 @@ Deploys an AxonOps stack (OpenSearch, axon-server, axon-dash, one to three Cassa
 | **elastic** | Elasticsearch installation (legacy / existing deployments) | Server |
 | **java** | Java installation | Cassandra, Elastic |
 | **openldap** | LDAP directory for people who have none (optional) | Server |
+| **nodetool** | nodetool wrapper, JMX login and records | Cassandra nodes |
+| **pki** | Private CA and node certificates | Cassandra nodes |
 | **pki_agent** | OpenBao-managed certificates | Cassandra, OpenSearch nodes |
+| **cassandra_access** | Superuser, database roles and users | Cassandra nodes (runs once) |
 | **preflight** | System validation | Before any installation |
+| **version_check** | Installed and pinned AxonOps versions against the latest releases | Agent, server, dash |
 | **docker** | Docker CE and Compose plugin | Devcluster |
 | **devcluster** | Docker Compose dev/demo stack (not for production) | Docker |
 

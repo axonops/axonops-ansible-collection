@@ -47,7 +47,7 @@ packages manually once Reports v2 is confirmed working.
 |----------|---------|-------------|
 | `axon_dash_reporting_enabled` | `true` | Install and run the `axon-reporting` service alongside `axon-dash` |
 | `axon_dash_reporting_url` | `http://127.0.0.1:8081` | `AXON_REPORTING_URL`; where `axon-dash` reaches the reporting service. Required for reporting; written as `axon-dash.reporting_url` |
-| `axon_reporting_state` | `present` | State of the reporting package: `present` or `absent` |
+| `axon_reporting_state` | `present` | State of the reporting package: `present`, `latest` or `absent`. `present` and `latest` start the service and enable it at boot when `axon_reporting_start_at_boot` is true. |
 | `axon_reporting_version` | `""` (latest) | Specific `axon-reporting` version to install, or empty for latest |
 | `axon_reporting_start_at_boot` | `true` | Enable the reporting service to start at boot |
 | `axon_reporting_download_path` | _unset_ | Offline install: path on the control node to the `axon-reporting` `.rpm` |
@@ -115,6 +115,35 @@ Set `axon_dash_logrotate_enabled` back to `false` to remove the file. The logs a
 | `axonops_debian_repository` | `deb https://packages.axonops.com/apt axonops-apt main` | Debian repository as `deb URI SUITE COMPONENT`, without options (e.g. an internal mirror) |
 | `axonops_debian_repository_key_url` | `https://packages.axonops.com/apt/repo-signing-key.gpg` | URL of the Debian repository signing key. Hosts that already have the key keep it: if the mirror signs with another key, delete `/tmp/axonops-repo-signing-key.gpg` and `/usr/share/keyrings/axonops-archive-keyring.gpg` on them |
 | `has_internet_access` | `true` | Whether the system has internet access |
+
+## Latest version check
+
+Before the package install, the role compares `axon-dash` with the latest release from the public AxonOps version service, through the [version_check](version_check.md) role. The request runs from the control node by default, at most once per run. The request itself gives up after 5 seconds, and the check never stops the install on its own.
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `axonops_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `axonops_version_check_url` | str | `https://version.axonops.cloud/api/public/versions` | The version service, or an internal mirror that serves the same JSON object |
+| `axonops_version_check_host` | str | `localhost` | The host the request runs from. A managed host needs Python 3.6 or later |
+| `axonops_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pinned version older than the latest release, before any package changes |
+
+`axon_dash_version` is a pin when it is not empty. A pinned version older than the latest release prints:
+
+```text
+WARNING: axon-dash 2.1.0 is pinned (axon_dash_version), but the latest release is 2.1.1.
+```
+
+With `axonops_version_check_fail_on_outdated: true` the play fails with the same line, followed by `Set axonops_version_check_fail_on_outdated: false to allow it.` It never fails when the service could not be checked.
+
+A version that is not pinned gives no warning. After the install the role prints:
+
+```text
+axon-dash 2.1.1 installed (latest release: 2.1.1).
+```
+
+When the service cannot be checked, the play prints `Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.` once and goes on.
+
+To turn the check off, set `axonops_version_check_enabled: false`, or skip it for one run with `--skip-tags version_check`. The results are kept in the `axonops_version_check_results` fact. `ansible-playbook axonops.axonops.check_versions` reports the installed versions and installs nothing.
 
 ## Dependencies
 
@@ -230,6 +259,8 @@ Set `axon_dash_logrotate_enabled` back to `false` to remove the file. The logs a
     - role: axonops.axonops.dash
 ```
 
+To upgrade an installed dashboard, use the `upgrade_dash` playbook described in [Upgrading Existing Deployments](../upgrading.md#axonops-dashboard).
+
 ## Recommended Configuration
 
 ### Production Setup with Nginx
@@ -294,7 +325,7 @@ Default credentials are configured during the AxonOps Server setup.
 
 ## Tags
 
-The role defines no `dash` tag. Add a tag to the role in your playbook (for example `tags: axonops-dashboard`) to run it selectively. The repository tasks carry the `axon_dash_repo` tag.
+The role defines no `dash` tag. Add a tag to the role in the playbook (for example `tags: axonops-dashboard`) to run it selectively. The repository tasks carry the `axon_dash_repo` tag. The latest version check carries the `version_check` tag.
 
 ## Notes
 

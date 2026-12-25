@@ -67,6 +67,25 @@
               - "'axon_server_tls_cafile' in ansible_failed_result.msg"
               - "'when axon_server_tls_mode is mTLS' in ansible_failed_result.msg"
 
+- name: Reject wrong SAML settings
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/saml.yml
+  tasks:
+    - name: Reject incomplete SAML settings, and LDAP and SAML together
+      ansible.builtin.include_tasks: tasks/saml_rejected.yml
+      loop: "{{ saml_cases }}"
+      loop_control:
+        loop_var: saml_case
+        label: "{{ saml_case.name }}"
+
+    - name: Reject SAML settings that cannot be read
+      ansible.builtin.include_tasks: tasks/saml_unreadable.yml
+      loop: [saml_broken_lookup, saml_broken_variable]
+      loop_control:
+        loop_var: saml_unreadable
+
 - name: Converge
   hosts: all
   vars:
@@ -92,6 +111,22 @@
       userFilter: "(uid=%s)"
       rolesAttribute: memberOf
       callAttempts: 3
+    # The latest version check against a stub in the instance.
+    axonops_version_check_enabled: true
+    axonops_version_check_host: "{{ inventory_hostname }}"
+    axonops_version_check_url: http://127.0.0.1:38281/api/public/versions
+  # prepare.yml starts the stub, so a second converge (idempotence) changes nothing.
 
   roles:
     - role: server
+
+  post_tasks:
+    - name: Assert the pinned axon-server is behind the stub's latest release
+      ansible.builtin.assert:
+        that:
+          - axonops_latest_versions.checked
+          - axonops_version_check_results['axon-server'].pinned == '2.1.0'
+          - axonops_version_check_results['axon-server'].installed == '2.1.0'
+          - axonops_version_check_results['axon-server'].latest == '2.1.1'
+          - axonops_version_check_results['axon-server'].upgrade_available
+          - axonops_version_check_results['axon-server'].status == 'upgrade_available'

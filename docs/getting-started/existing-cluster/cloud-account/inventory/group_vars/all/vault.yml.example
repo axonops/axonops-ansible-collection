@@ -1,0 +1,6 @@
+---
+# AxonOps Cloud: the organization name is next to the logo in the console, the agent key is
+# under Agent setup, Agent keys. Replace both values, save the file as vault.yml and encrypt
+# it with ansible-vault.
+vault_axonops_org_name: "example-org"
+vault_axonops_agent_key: "the agent key"

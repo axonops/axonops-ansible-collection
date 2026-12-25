@@ -1,0 +1,136 @@
+---
+# Installs OpenSearch, and axon-server and axon-dash at their newest 2.0.x versions, so that
+# converge has versions to upgrade from. Then checks that upgrade_server refuses to install an
+# axon-server that needs a newer axon-dash.
+- name: Install OpenSearch, axon-server and axon-dash 2.0.x
+  hosts: axonops_server
+  become: true
+  tasks:
+    - name: Install OpenSearch
+      ansible.builtin.include_role:
+        name: axonops.axonops.opensearch
+      vars:
+        opensearch_start_on_install: false
+
+    # In the test container the JVM cannot read the memory limit of its cgroup. OpenSearch then
+    # sees no memory at all and stops at start. Without container support the JVM reads the
+    # memory of the host.
+    - name: Let the OpenSearch JVM read the memory of the host
+      ansible.builtin.copy:
+        dest: /usr/share/opensearch/config/jvm.options.d/memory.options
+        content: "-XX:-UseContainerSupport\n"
+        mode: "0644"
+
+    - name: Run the OpenSearch handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: Make sure that OpenSearch runs
+      ansible.builtin.systemd:
+        name: opensearch
+        state: started
+
+    - name: Wait until OpenSearch listens
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 9200
+        timeout: 300
+
+    - name: Add the AxonOps package source
+      ansible.builtin.include_role:
+        name: axonops.axonops.server
+        tasks_from: "repo/{{ ansible_facts['os_family'] }}.yml"
+
+    - name: Find the newest 2.0.x versions in the repository
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          {{ list_versions[ansible_facts['os_family']] }} | grep -E '^2[.]0[.]' | sort -uV | tail -n 1
+        executable: /bin/bash
+      vars:
+        list_versions:
+          Debian: apt-cache madison {{ item }} | awk -F'|' '{gsub(/ /, "", $2); print $2}'
+          RedHat: dnf repoquery --quiet --showduplicates --queryformat $'%{version}\n' {{ item }}
+      loop: [axon-server, axon-dash]
+      register: older
+      changed_when: false
+      failed_when: older.rc != 0 or older.stdout | trim | length == 0
+
+    - name: Remember the 2.0.x versions
+      ansible.builtin.set_fact:
+        older_versions: "{{ dict(older.results | map(attribute='item') | zip(older.results | map(attribute='stdout') | map('trim'))) }}"
+
+    - name: Write down the 2.0.x versions
+      ansible.builtin.copy:
+        dest: /root/upgrade-versions.json
+        mode: "0644"
+        content: "{{ older_versions | to_json }}\n"
+
+    - name: Install axon-server 2.0.x with the server role
+      ansible.builtin.include_role:
+        name: axonops.axonops.server
+      vars:
+        axon_server_version: "{{ older_versions['axon-server'] }}"
+
+    - name: Install axon-dash 2.0.x with the dash role
+      ansible.builtin.include_role:
+        name: axonops.axonops.dash
+      vars:
+        axon_dash_version: "{{ older_versions['axon-dash'] }}"
+
+    - name: Restart the services that changed
+      ansible.builtin.meta: flush_handlers
+
+    # So that a server that does not start shows here, and not as a failed upgrade.
+    - name: Wait until axon-server listens on its ports
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 300
+      loop: [8080, 1888]
+
+    - name: Read axon-server.yml
+      ansible.builtin.stat:
+        path: /etc/axonops/axon-server.yml
+        get_checksum: true
+      register: server_config
+
+    - name: Write down the checksum of axon-server.yml
+      ansible.builtin.copy:
+        dest: /root/upgrade-server-config.sha1
+        mode: "0644"
+        content: "{{ server_config.stat.checksum }}\n"
+
+    - name: Read the process of axon-server
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=MainPID, --value, axon-server]
+      register: pid_before
+      changed_when: false
+
+    # Case "server before dash refused": the server role's own check stops the upgrade, because
+    # axon-dash is still 2.0.x.
+    - name: Run upgrade_server before upgrade_dash
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          inventory: {axon_server_version: latest}
+          messages:
+            - "requires axon-dash 2.1.0 or later (found {{ older_versions['axon-dash'] }})"
+
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Read the process of axon-server again
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=MainPID, --value, axon-server]
+      register: pid_after
+      changed_when: false
+
+    - name: Check that axon-server is unchanged
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages['axon-server'][0].version | split('-') | first == older_versions['axon-server']
+          - pid_after.stdout == pid_before.stdout
+          - pid_after.stdout | int > 0
+        fail_msg: >-
+          axon-server changed: version {{ older_versions['axon-server'] }} ->
+          {{ ansible_facts.packages['axon-server'][0].version }}, process {{ pid_before.stdout }} -> {{ pid_after.stdout }}.

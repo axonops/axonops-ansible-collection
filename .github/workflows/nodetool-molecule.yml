@@ -1,0 +1,126 @@
+---
+name: nodetool Molecule
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'roles/nodetool/**'
+      - '.github/workflows/nodetool-molecule.yml'
+  pull_request:
+    paths:
+      - 'roles/nodetool/**'
+      - '.github/workflows/nodetool-molecule.yml'
+
+defaults:
+  run:
+    working-directory: roles/nodetool
+
+jobs:
+  molecule:
+    name: Molecule nodetool (${{ matrix.scenario }} / ${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro:
+          - rockylinux9
+          - rockylinux10
+          - ubuntu2204
+          - ubuntu2404
+          - ubuntu2604
+          - debian12
+          - debian13
+        scenario:
+          - default
+          - alias-warning
+          - rejected
+          - bare-host
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install test dependencies.
+        run: pip3 install ansible molecule molecule-plugins[docker] docker
+
+      - name: Run Molecule destroy (ignore failures)
+        run: molecule -v destroy -s ${{ matrix.scenario }}
+        continue-on-error: true
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      # converge runs prepare.yml again, so converge.log also holds its
+      # output. The checks below hold for both.
+      - name: Run Molecule create
+        run: molecule -v create -s ${{ matrix.scenario }}
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule converge
+        shell: bash
+        run: molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
+        env:
+          PY_COLORS: '1'
+          COLUMNS: '10000'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Check that converge did not print the JMX password
+        run: "test -s converge.log && ! grep -F molecule-jmx-password converge.log"
+
+      - name: Check that converge did not print a private key
+        run: "test -s converge.log && ! grep -F 'PRIVATE KEY' converge.log"
+
+      - name: Check that converge warned about the alias of the cassandra role
+        if: matrix.scenario == 'alias-warning'
+        # Molecule wraps long lines, so look for one word of the warning.
+        run: test -s converge.log && grep -F cassandra_bash_profile converge.log
+
+      - name: Run Molecule idempotence
+        if: matrix.scenario == 'default' || matrix.scenario == 'bare-host'
+        run: molecule -v idempotence -s ${{ matrix.scenario }}
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      # verify.yml runs the cassandra role and this role again with a changed
+      # password, so its output is checked too.
+      - name: Run Molecule verify
+        if: matrix.scenario != 'rejected'
+        shell: bash
+        run: molecule -v verify -s ${{ matrix.scenario }} 2>&1 | tee verify.log
+        env:
+          PY_COLORS: '1'
+          COLUMNS: '10000'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Check that verify did not print the changed JMX password
+        if: matrix.scenario != 'rejected'
+        run: "test -s verify.log && ! grep -F molecule-jmx-password-changed verify.log"
+
+      - name: Check that verify did not print the JMX password
+        if: matrix.scenario != 'rejected'
+        run: "test -s verify.log && ! grep -F molecule-jmx-password verify.log"

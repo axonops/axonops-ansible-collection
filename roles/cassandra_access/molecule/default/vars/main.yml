@@ -1,0 +1,17 @@
+---
+cassandra_access_superuser_name: molecule_admin
+cassandra_access_superuser_password: molecule-admin-password
+# The cassandra role installs nodetool here. A separate play does not know cassandra_home_dir.
+cassandra_access_nodetool: /opt/cassandra/bin/nodetool
+cassandra_access_keyspaces:
+  - molecule_app
+
+# One user for each example role, a user whose password side_effect.yml changes, and a
+# user that side_effect.yml removes.
+cassandra_access_test_users:
+  - {name: molecule_ro, password: molecule-ro-password, roles: [readonly]}
+  - {name: molecule_rw, password: molecule-rw-password, roles: [readwrite]}
+  - {name: molecule_dba, password: molecule-dba-password, roles: [dba]}
+  - {name: molecule_sec, password: molecule-sec-password, roles: [security]}
+  - {name: molecule_reader, password: molecule-reader-password, roles: [readonly]}
+  - {name: molecule_gone, password: molecule-gone-password, roles: [readonly]}

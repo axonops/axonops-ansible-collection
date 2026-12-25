@@ -1,0 +1,227 @@
+---
+argument_specs:
+  main:
+    short_description: Create a private CA and Cassandra node certificates, and renew the certificates
+    description:
+      - Creates a root CA and an internode and a client CA under O(pki_dir) on O(pki_ca_host). Creates an AxonOps CA too when O(pki_axonops_ca_enabled) is V(true).
+      - Creates a key on each node, signs a certificate for it on the CA host and writes key, certificate and chain under O(pki_server_dir).
+      - Renews a certificate when it expires within O(pki_renew_days) days or no longer matches the settings.
+      - Never replaces an existing CA.
+    author:
+      - AxonOps Limited
+    options: &pki_options
+      pki_ca_host:
+        type: str
+        default: localhost
+        description: Host that keeps the CA files and signs the certificates.
+      pki_ca_become:
+        type: bool
+        default: false
+        description: Use become for the tasks on O(pki_ca_host).
+      pki_dir:
+        type: path
+        default: "{{ playbook_dir }}/pki"
+        description: Folder of the CA tree on O(pki_ca_host). Back it up and keep it out of Git.
+      pki_key_curve:
+        type: str
+        default: secp384r1
+        description: Elliptic curve of all keys.
+      pki_digest:
+        type: str
+        default: sha384
+        description: Digest of all signatures.
+      pki_not_before:
+        type: str
+        default: "-5m"
+        description: notBefore of node certificates, relative to now.
+      pki_root_ca_days:
+        type: int
+        default: 1461
+        description: Lifetime of the root CA in days. Must be above O(pki_lower_ca_days).
+      pki_lower_ca_days:
+        type: int
+        default: 730
+        description: Lifetime of the lower CAs in days. Must be above O(pki_server_days).
+      pki_server_days:
+        type: int
+        default: 90
+        description: Lifetime of node certificates in days. Must be above O(pki_renew_days).
+      pki_renew_days:
+        type: int
+        default: 30
+        description: Renew a node certificate when it expires within this many days. At least 14.
+      pki_force_renew:
+        type: bool
+        default: false
+        description: Renew all node certificates in this run.
+      pki_allow_new_ca:
+        type: bool
+        default: false
+        description:
+          - Create a root, internode or client CA that is missing in O(pki_dir) although a node already holds C(internode-ca.pem) under O(pki_server_dir).
+          - The AxonOps CA is not trusted by the nodes and needs no flag.
+          - When V(false), the role stops in that case before it changes a file.
+      pki_root_ca_common_name:
+        type: str
+        default: Cassandra root CA
+        description: Common name of the root CA.
+      pki_internode_ca_common_name:
+        type: str
+        default: Cassandra internode CA
+        description: Common name of the internode CA.
+      pki_client_ca_common_name:
+        type: str
+        default: Cassandra client CA
+        description: Common name of the client CA.
+      pki_axonops_ca_enabled:
+        type: bool
+        default: false
+        description: Create a fourth CA, signed by the root, for AxonOps components. The role issues no certificate from it.
+      pki_axonops_ca_common_name:
+        type: str
+        default: AxonOps CA
+        description: Common name of the AxonOps CA.
+      pki_root_ca_passphrase:
+        type: str
+        default: ""
+        no_log: true
+        description: Passphrase of the root CA key. Needed only when a CA has to be created.
+      pki_internode_ca_passphrase:
+        type: str
+        default: ""
+        no_log: true
+        description: Passphrase of the internode CA key. Needed when the CA is created or signs a certificate.
+      pki_client_ca_passphrase:
+        type: str
+        default: ""
+        no_log: true
+        description: Passphrase of the client CA key. Needed when the CA is created or signs a certificate.
+      pki_axonops_ca_passphrase:
+        type: str
+        default: ""
+        no_log: true
+        description: Passphrase of the AxonOps CA key. Needed when the CA is created.
+      pki_server_certificates:
+        type: list
+        elements: dict
+        default:
+          - name: internode
+            ca: internode
+            extended_key_usage: [serverAuth, clientAuth]
+          - name: client
+            ca: client
+            extended_key_usage: [serverAuth]
+        description: Certificates on each node.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the files, C(<name>.pem) and C(<name>.d/).
+          ca:
+            type: str
+            required: true
+            choices: [internode, client]
+            description: CA that signs the certificate.
+          extended_key_usage:
+            type: list
+            elements: str
+            required: true
+            description: Extended key usages, for example V(serverAuth) and V(clientAuth).
+      pki_server_dir:
+        type: path
+        default: /etc/cassandra/tls
+        description: Folder of the node files.
+      pki_server_owner:
+        type: str
+        default: cassandra
+        description: Owner of the node keys and certificates. Must exist before the role runs.
+      pki_server_group:
+        type: str
+        default: cassandra
+        description: Group of the node files. Must exist before the role runs.
+      pki_server_key_mode:
+        type: str
+        default: "0600"
+        description: Mode of the node keys and of the C(<name>.pem) files.
+      pki_server_cert_mode:
+        type: str
+        default: "0644"
+        description: Mode of the node certificates and of the trust files.
+      pki_server_san:
+        type: list
+        elements: str
+        description:
+          - Subject alternative names of each node certificate.
+          - Default is C(DNS:<inventory_hostname>) (C(IP:) when the inventory name is an address), C(IP:<default IPv4 address>), then O(pki_server_extra_san).
+      pki_server_extra_san:
+        type: list
+        elements: str
+        default: []
+        description: More subject alternative names, for example V(DNS:node1.example.com).
+      pki_internode_extra_trusted_cas:
+        type: list
+        elements: path
+        default: []
+        description: CA files on O(pki_ca_host) to add to C(internode-ca.pem).
+      pki_client_extra_trusted_cas:
+        type: list
+        elements: path
+        default: []
+        description: CA files on O(pki_ca_host) to add to C(client-ca.pem) and C(client-ca-chain.pem).
+      pki_install_dependencies:
+        type: bool
+        default: true
+        description: Install C(python3-cryptography) on the nodes.
+  server:
+    short_description: Create, renew and install the node certificates when the CAs exist
+    description:
+      - Runs only the node part of the role. The CAs under O(pki_dir) must exist.
+      - Needs only the passphrases of the CAs that sign in this run.
+    author:
+      - AxonOps Limited
+    options: *pki_options
+  client:
+    short_description: Create the CA files and truststores for one application, and an optional client certificate
+    description:
+      - Writes C(ca.pem), C(truststore.p12) and C(truststore.sources) to C(<pki_dir>/clients/<pki_client_name>/) on O(pki_ca_host).
+      - Runs C(keytool) on O(pki_keytool_host) in a temporary folder, and removes the folder at the end. Changes no other file on that host.
+      - Makes the truststores again only when the CA set changes or a truststore is missing.
+      - With O(pki_client_certificate), also creates C(client.key), C(client.crt) and C(client-chain.pem). Renews them by the rules of the node certificates.
+      - The CAs under O(pki_dir) must exist.
+    author:
+      - AxonOps Limited
+    options:
+      <<: *pki_options
+      pki_client_name:
+        type: str
+        required: true
+        description:
+          - Name of the application and of its folder under C(<pki_dir>/clients/).
+          - Must match C(^[a-z0-9][a-z0-9_.-]{0,62}$).
+      pki_client_certificate:
+        type: bool
+        default: false
+        description: Create a client key and certificate (extended key usage C(clientAuth)) as well.
+      pki_client_jks:
+        type: bool
+        default: false
+        description: Create C(truststore.jks) as well as C(truststore.p12).
+      pki_client_truststore_password:
+        type: str
+        default: ""
+        no_log: true
+        description: Password of the truststores. At least 6 characters. C(keytool) reads it from a file of mode C(0600) in its temporary folder, never from a command line or the environment.
+      pki_keytool_host:
+        type: str
+        default: "{{ (groups[pki_cassandra_group] | default([]) + ['']) | first }}"
+        description:
+          - Host that runs C(keytool). It needs Java only. The first host of O(pki_cassandra_group) by default.
+          - Empty when that group has no host. The role then stops with a message that names this variable.
+      pki_keytool_path:
+        type: str
+        default: keytool
+        description: Path or name of C(keytool) on O(pki_keytool_host). When a name without C(/) is not on the PATH, the role uses the C(keytool) next to C(java). A path with C(/) is used as it is.
+      pki_cassandra_group:
+        type: str
+        default: cassandra
+        description: Inventory group of the Cassandra nodes, for the default of O(pki_keytool_host).

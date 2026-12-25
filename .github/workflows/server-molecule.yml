@@ -7,10 +7,18 @@ on:
       - main
     paths:
       - 'roles/server/**'
+      - 'plugins/modules/latest_versions.py'
+      - 'plugins/module_utils/versions.py'
+      - 'plugins/filter/versions.py'
+      - 'roles/version_check/**'
       - '.github/workflows/server-molecule.yml'
   pull_request:
     paths:
       - 'roles/server/**'
+      - 'plugins/modules/latest_versions.py'
+      - 'plugins/module_utils/versions.py'
+      - 'plugins/filter/versions.py'
+      - 'roles/version_check/**'
       - '.github/workflows/server-molecule.yml'
 
 defaults:
@@ -31,6 +39,9 @@ jobs:
           - ubuntu2604
           - debian12
           - debian13
+        scenario:
+          - default
+          - saml
 
     steps:
       - name: Check out the codebase.
@@ -44,39 +55,42 @@ jobs:
       - name: Install test dependencies.
         run: pip3 install ansible molecule molecule-plugins[docker] docker
 
+      - name: Install collection locally.
+        run: ansible-galaxy collection install $GITHUB_WORKSPACE --force
+
       - name: Run Molecule destroy (ignore failures)
-        run: molecule -v destroy
+        run: molecule -v destroy -s ${{ matrix.scenario }}
         continue-on-error: true
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
-          MOLECULE_INSTANCE_NAME: server-${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: server-${{ matrix.distro }}-${{ matrix.scenario }}
 
       - name: Run Molecule converge
-        run: molecule -v converge
+        run: molecule -v converge -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
-          MOLECULE_INSTANCE_NAME: server-${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: server-${{ matrix.distro }}-${{ matrix.scenario }}
 
       - name: Run Molecule idempotence
-        run: molecule -v idempotence
+        run: molecule -v idempotence -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
-          MOLECULE_INSTANCE_NAME: server-${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: server-${{ matrix.distro }}-${{ matrix.scenario }}
 
       - name: Run Molecule verify
-        run: molecule -v verify
+        run: molecule -v verify -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
-          MOLECULE_INSTANCE_NAME: server-${{ matrix.distro }}
+          MOLECULE_INSTANCE_NAME: server-${{ matrix.distro }}-${{ matrix.scenario }}

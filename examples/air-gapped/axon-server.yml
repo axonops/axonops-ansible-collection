@@ -22,7 +22,7 @@
     axon_server_version: "2.1.0"
     axon_agent_version: "2.0.36"
     axon_java_agent: "axon-cassandra5.0-agent-jdk17"
-    axon_java_agent_version: "1.1.2"
+    axon_java_agent_version: "1.1.3"
     offline_dash_version: "2.1.0"
     axon_reporting_version: "1.0.6"
     cassandra_version: 5.0.9
@@ -54,6 +54,21 @@
     # The agent queries pool.ntp.org by default.
     # axon_agent_ntp_server: ntp.example.internal
 
+    # --- Latest version check ---
+    # The agent, server and dash roles look up the latest AxonOps releases
+    # from the control node. Without internet access that request gives up
+    # after at most 5 seconds and the play prints that it could not check.
+    # It is turned off here. To use an internal mirror of the version service
+    # instead, set axonops_version_check_enabled to true and set the URL.
+    axonops_version_check_enabled: false
+    # axonops_version_check_url: https://mirror.example.internal/axonops/versions.json
+
+    # The cassandra role looks up the latest Apache releases the same way.
+    # It is turned off here too. To use an internal copy of releases.json,
+    # set apache_version_check_enabled to true and set the URL.
+    apache_version_check_enabled: false
+    # apache_version_check_url: https://mirror.example.internal/apache/releases.json
+
     # --- Cassandra ---
     cassandra_cluster_name: axonops
     cassandra_dc: default
@@ -64,6 +79,9 @@
     cassandra_archive_url: "{{ cassandra_download_url }}"
     # The cqlsh virtualenv is built with pip from PyPI.
     cassandra_cqlsh_venv_enabled: false
+    # jemalloc comes from the OS repository mirror. This is the default; it is
+    # set here so the play never builds from github.com.
+    cassandra_jemalloc_source: os
     # The role installs cqlai from a GitHub release URL; cassandra_cqlai_binary
     # points at the copy in the bundle (see vars/).
     cassandra_start_on_install: true
@@ -339,7 +357,8 @@
             mode: "0644"
 
         # The Azul signing key is not on the host; fetch-bundle.sh verifies
-        # the package against the checksum Azul publishes instead.
+        # the package against the checksum and the signature Azul publishes
+        # instead.
         - name: Install the Zulu RPM
           ansible.builtin.dnf:
             name: "{{ offline_target_dir }}/{{ offline_zulu_pkg | basename }}"

@@ -1,0 +1,40 @@
+---
+# Tests the playbooks for existing clusters on a Cassandra that this collection did not
+# install: the Apache package on Debian and Ubuntu, the Apache RPM on Rocky Linux, and a
+# tar file with its own user, service name, folder and JMX password on Ubuntu 22.04.
+dependency:
+  name: galaxy
+  options:
+    ignore-errors: true
+driver:
+  name: docker
+platforms:
+  - name: ${MOLECULE_INSTANCE_NAME:-existing-cluster}
+    image: "geerlingguy/docker-${MOLECULE_DISTRO:-debian12}-ansible:latest"
+    command: ${MOLECULE_DOCKER_COMMAND:-""}
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+    groups:
+      - cassandra
+provisioner:
+  name: ansible
+  inventory:
+    group_vars:
+      cassandra:
+        install_method: "{{ {'ubuntu2204': 'tar', 'rockylinux9': 'rpm'}.get(lookup('env', 'MOLECULE_DISTRO') or 'debian12', 'deb') }}"
+        axon_agent_customer_name: molecule
+        axon_agent_server_host: 127.0.0.1
+        axon_agent_tls_mode: disabled
+        axon_agent_check_connection: false
+scenario:
+  test_sequence:
+    - destroy
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - verify
+    - destroy

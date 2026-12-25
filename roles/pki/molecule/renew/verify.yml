@@ -1,0 +1,52 @@
+---
+# Checks acceptance criteria 13 and 14 from the state that side_effect.yml wrote.
+- name: Verify renewal and check mode
+  hosts: all
+  gather_facts: false
+  vars:
+    pki_verify_tls: /etc/cassandra/tls
+    pki_verify_state: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/renew-state"
+    pki_verify_s: "{{ lookup('file', pki_verify_state ~ '/' ~ inventory_hostname ~ '.json') | from_json }}"
+    pki_verify_both: ["{{ pki_verify_tls }}/internode.pem", "{{ pki_verify_tls }}/client.pem"]
+  tasks:
+    - name: Criterion 13, both certificates have a new serial and a new public key, the CAs are unchanged
+      ansible.builtin.assert:
+        that:
+          - pki_verify_s.before | length == 2
+          - pki_verify_s.before[0][0] != pki_verify_s.after[0][0]
+          - pki_verify_s.before[1][0] != pki_verify_s.after[1][0]
+          - pki_verify_s.before[0][1] != pki_verify_s.after[0][1]
+          - pki_verify_s.before[1][1] != pki_verify_s.after[1][1]
+          - pki_verify_s.ca_before | length == 3
+          - pki_verify_s.ca_before == pki_verify_s.ca_after
+          - pki_verify_s.renewed_files | sort == pki_verify_both | sort
+
+    - name: Read the new internode certificate
+      community.crypto.x509_certificate_info:
+        path: "{{ pki_verify_tls }}/internode.d/20-cert.pem"
+      register: pki_verify_info
+
+    - name: Criterion 13, the new certificate lives 90 days
+      ansible.builtin.assert:
+        that:
+          - (((pki_verify_after | to_datetime('%Y%m%d%H%M%SZ')) - (pki_verify_before | to_datetime('%Y%m%d%H%M%SZ'))).total_seconds() | int - (90 * 86400 + 300)) | abs <= 2
+      vars:
+        pki_verify_before: "{{ pki_verify_info.not_before }}"
+        pki_verify_after: "{{ pki_verify_info.not_after }}"
+
+    - name: Criterion 14, the check run changed no file and lists both files
+      ansible.builtin.assert:
+        that:
+          - pki_verify_s.files_before | length > 0
+          - pki_verify_s.files_before == pki_verify_s.files_after
+          - pki_verify_s.ca_files_before | length > 0
+          - pki_verify_s.ca_files_before == pki_verify_s.ca_files_after
+          - pki_verify_s.check_renewed_files | sort == pki_verify_both | sort
+
+    - name: A new internode CA with the same name renews the internode certificate only
+      ansible.builtin.assert:
+        that:
+          - "pki_verify_s.new_ca_verify is search(': OK$')"
+          - pki_verify_s.new_ca[0] != pki_verify_s.after[0][0]
+          - pki_verify_s.new_ca[1] == pki_verify_s.after[1][0]
+          - pki_verify_s.new_ca_renewed == [pki_verify_tls ~ '/internode.pem']

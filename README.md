@@ -28,6 +28,10 @@ For more information about Ansible, visit the [Ansible project documentation](ht
 Although this example project has been implemented using Ansible, it is possible to achieve similar results using alternative tools like Chef or Puppet,
 offering flexibility for those who prefer different automation solutions.
 
+## New to Ansible?
+
+The [getting started course](docs/getting-started/README.md) begins with installing Ansible and ends with a three-node Cassandra cluster monitored by a self-hosted AxonOps server. It assumes no knowledge of Ansible or Ansible Galaxy, and there is no need to clone this repository.
+
 ## Before you start
 
 > ⚠️ **BREAKING CHANGE NOTICE**
@@ -70,12 +74,16 @@ This collection provides the following Ansible roles. Click on each role for det
 
 ### Security
 
+- **[pki](docs/roles/pki.md)** - Private CA and Cassandra node certificates, created and renewed by Ansible
 - **[pki_agent](docs/roles/pki_agent.md)** - Automated PKI certificate management using OpenBao Agent
 - **[openldap](docs/roles/openldap.md)** - Optional OpenLDAP directory, for people who have no LDAP server or Active Directory to connect AxonOps Server to
+- **[nodetool](docs/roles/nodetool.md)** - nodetool wrapper with a JMX password file, a group and a log record for each call
+- **[cassandra_access](docs/roles/cassandra_access.md)** - Replace the default Cassandra superuser, set system_auth replication, and manage database roles and users
 
 ### Utilities
 
 - **[preflight](docs/roles/preflight.md)** - Run pre-installation system checks
+- **[version_check](docs/roles/version_check.md)** - Check installed and pinned AxonOps versions against the latest releases (used by `agent`, `server` and `dash`)
 - **[docker](roles/docker/README.md)** - Install Docker CE and the Compose plugin (used by `devcluster`)
 
 ### Development and demo
@@ -85,6 +93,14 @@ This collection provides the following Ansible roles. Click on each role for det
 For a complete guide including deployment patterns and quick references, see the [Role Documentation Index](docs/roles/README.md).
 
 To change the version of an existing Cassandra, OpenSearch or Kafka cluster without an outage, see [Upgrading Existing Deployments](docs/upgrading.md).
+
+The `upgrade_dash` playbook upgrades the AxonOps dashboard (`axon-dash` and `axon-reporting`), as described in [Upgrading Existing Deployments](docs/upgrading.md#axonops-dashboard).
+
+The `upgrade_server` playbook then upgrades the AxonOps server (`axon-server`), as described in [Upgrading Existing Deployments](docs/upgrading.md#axonops-server).
+
+To connect a running Cassandra cluster that this collection did not install, see [Connecting an Existing Cassandra Cluster](docs/existing-clusters.md). The playbooks `inspect_cluster`, `connect_existing_cluster`, `rolling_restart` and `disconnect_existing_cluster` install the AxonOps agents and make only the changes that guide lists.
+
+To upgrade the AxonOps agents on Cassandra nodes one node at a time, use the playbook `upgrade_agents`. See [AxonOps agents](docs/upgrading.md#axonops-agents).
 
 ## Playbooks
 
@@ -140,6 +156,27 @@ in the [./examples](./examples) directory. There are two sections:
 
 - axon-server: list here the IP address or hostname of the server where you would like to install AxonOps
 - cassandra: these are the Apache Cassandra nodes where the agent will be installed
+
+### Collection playbooks
+
+Run a playbook of the collection by its full name, for example `ansible-playbook -i inventory axonops.axonops.issue_client_certificate -e pki_client_name=orders`. This playbook also needs `pki_dir` and `pki_client_truststore_password` in the inventory or with `-e`. Keep the password in Ansible Vault.
+
+| Playbook | Purpose |
+|----------|---------|
+| `axonops.axonops.check_versions` | Report the AxonOps packages installed on each host against the latest releases. Changes nothing. See [version_check](docs/roles/version_check.md) |
+| `axonops.axonops.check_apache_versions` | Report Apache Cassandra and Kafka on each host against the latest release of their line. Changes nothing. See [version_check](docs/roles/version_check.md#apache-cassandra-and-kafka) |
+| `axonops.axonops.issue_client_certificate` | Create the CA files and truststores for one application. Changes no Cassandra node. See [pki](docs/roles/pki.md#files-for-an-application) |
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_versions
+ansible-playbook -i inventory axonops.axonops.check_apache_versions
+```
+
+Both reports run in one command, with one request for each source:
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_versions axonops.axonops.check_apache_versions
+```
 
 ## Container image
 

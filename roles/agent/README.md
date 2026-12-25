@@ -36,6 +36,23 @@ axon_agent_tls_certfile: /path/to/cert.crt
 axon_agent_tls_keyfile: /path/to/cert.key
 ```
 
+## Latest version check
+
+Before the package install the role compares pinned and installed versions with the latest AxonOps releases.
+A pinned version older than the latest release prints a `WARNING:` line. See
+[Latest version check](../../docs/roles/agent.md#latest-version-check).
+
+```yaml
+axonops_version_check_enabled: true            # false: no request, no hints
+axonops_version_check_url: https://version.axonops.cloud/api/public/versions  # or an internal mirror
+axonops_version_check_host: localhost          # host the request runs from
+axonops_version_check_fail_on_outdated: false  # true: fail on an old pin before the role changes any package
+```
+
+## Sudo rule
+
+The role writes `axon_agent_sudoers` to `/etc/sudoers.d/axonops`. The default lets the `axonops` user run `systemctl start`, `restart`, `stop` and `status` for `cassandra` without a password. The content is checked with `visudo -cf` before the file is written: an invalid rule fails the run and the existing file stays as it was. If `/usr/sbin/visudo` is missing (sudo not installed), the file is written as before without a syntax check, and the role prints a message saying so. Set `axon_agent_sudoers: ""` to skip the file.
+
 ## Running
 
 ```yaml

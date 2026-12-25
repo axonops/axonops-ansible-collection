@@ -1,0 +1,29 @@
+---
+# Checks that nodetool works and that every node is up and normal, and sets _nodes to the
+# number of nodes. Changes nothing. Needs the variables from vars/nodetool.yml.
+- name: Read the state of the nodes
+  ansible.builtin.command:
+    argv: "{{ _nodetool + ['status'] }}"
+  register: _ring
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Stop here if nodetool does not work
+  ansible.builtin.assert:
+    that: _ring.rc == 0 and _up | length > 0
+    fail_msg: >-
+      nodetool status failed on {{ inventory_hostname }}, so nothing was restarted. Check that Cassandra
+      runs, and check cassandra_nodetool, cassandra_jmx_user and cassandra_jmx_password.
+      {{ (_ring.stderr_lines | default([]) + [_ring.msg | default('')]) | select | first | default('') }}
+    quiet: true
+
+- name: Stop here if any node is already down
+  ansible.builtin.assert:
+    that: _not_up | length == 0
+    fail_msg: "Not every node is up and normal, so this node was not restarted: {{ _not_up | map('regex_replace', '^(\\S+\\s+\\S+).*', '\\1') | join(', ') }}"
+    quiet: true
+
+- name: Remember the number of nodes
+  ansible.builtin.set_fact:
+    _nodes: "{{ _up | length }}"

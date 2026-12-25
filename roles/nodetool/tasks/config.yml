@@ -1,0 +1,59 @@
+---
+# The wrapper sets CASSANDRA_CONF to this folder, so members do not need to
+# read the conf folder of Cassandra.
+- name: Create the configuration folder of the client
+  ansible.builtin.file:
+    path: "{{ nodetool_conf_dir }}"
+    state: directory
+    owner: root
+    group: "{{ nodetool_group }}"
+    mode: "0750"
+
+- name: Write cassandra-env.sh with the JMX port
+  ansible.builtin.template:
+    src: cassandra-env.sh.j2
+    dest: "{{ nodetool_conf_dir }}/cassandra-env.sh"
+    owner: root
+    group: "{{ nodetool_group }}"
+    mode: "0640"
+
+- name: Find the client options of Cassandra
+  ansible.builtin.stat:
+    path: "{{ nodetool_cassandra_home }}/conf/{{ item }}"
+  loop:
+    - jvm-clients.options
+    - jvm11-clients.options
+    - jvm17-clients.options
+    - logback-tools.xml
+  register: _nodetool_client_stat
+
+- name: Copy the client options of Cassandra
+  ansible.builtin.copy:
+    src: "{{ nodetool_cassandra_home }}/conf/{{ item.item }}"
+    dest: "{{ nodetool_conf_dir }}/{{ item.item }}"
+    remote_src: true
+    owner: root
+    group: "{{ nodetool_group }}"
+    mode: "0640"
+  loop: "{{ _nodetool_client_stat.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.exists
+
+- name: Write the JMX credentials file
+  ansible.builtin.copy:
+    dest: "{{ nodetool_credentials_file }}"
+    content: "{{ nodetool_jmx_user }} {{ nodetool_jmx_password }}\n"
+    owner: root
+    group: "{{ nodetool_group }}"
+    mode: "0640"
+  # The file holds the password: keep it out of --diff and verbose output.
+  no_log: true
+  diff: false
+  when: nodetool_jmx_password | length > 0
+
+- name: Remove the JMX credentials file
+  ansible.builtin.file:
+    path: "{{ nodetool_credentials_file }}"
+    state: absent
+  when: nodetool_jmx_password | length == 0

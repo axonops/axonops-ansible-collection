@@ -1,0 +1,24 @@
+---
+- name: "Reject {{ nodetool_rejected_case.name }}"
+  block:
+    - name: "Include the role with {{ nodetool_rejected_case.name }}"
+      ansible.builtin.include_role:
+        name: axonops.axonops.nodetool
+      vars:
+        nodetool_users: "{{ nodetool_rejected_case.vars.nodetool_users | default([]) }}"
+        nodetool_cassandra_home: "{{ nodetool_rejected_case.vars.nodetool_cassandra_home }}"
+        nodetool_jmx_user: "{{ nodetool_rejected_case.vars.nodetool_jmx_user | default('cassandra') }}"
+        nodetool_jmx_password: "{{ nodetool_rejected_case.vars.nodetool_jmx_password | default('') }}"
+
+    - name: Fail if the value was accepted
+      ansible.builtin.fail:
+        msg: "The role accepted {{ nodetool_rejected_case.name }}."
+  rescue:
+    # A check on the password hides its message, so its task name counts too.
+    - name: The error names the value and the variable
+      ansible.builtin.assert:
+        that: item in _text
+        fail_msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg | default('') }}"
+      loop: "{{ nodetool_rejected_case.words }}"
+      vars:
+        _text: "{{ ansible_failed_task.name }} {{ ansible_failed_result.msg | default('') }}"

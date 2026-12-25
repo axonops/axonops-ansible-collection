@@ -185,6 +185,139 @@ The role also sets Cassandra's sysctl tunables in `/etc/sysctl.d/99-cassandra.co
 Read-ahead is **not** configured by this role. If you tune it, note that
 `blockdev --setra` takes 512-byte sectors, so an 8 KiB read-ahead is `16` sectors.
 
+### jemalloc
+
+Cassandra runs with jemalloc as its memory allocator when the library is
+preloaded. By default the role installs jemalloc from the OS packages
+(`cassandra_jemalloc_source: os`). As an option, `cassandra_jemalloc_source:
+github` builds the pinned GitHub release (5.4.0) on the host into
+`/opt/jemalloc/<version>`. The OS packages are behind (about 5.2.1 to 5.3.0),
+and upstream publishes source tarballs only, so the GitHub option compiles it
+on the node. It needs access to `github.com` (or a mirror) and to OS
+repositories with the compiler packages. A prebuilt jemalloc package from the
+AxonOps repository is planned (#294).
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `cassandra_jemalloc_enabled` | bool | `true` | Install jemalloc and point Cassandra at it. Set `false` to skip all jemalloc tasks |
+| `cassandra_jemalloc_source` | string | `os` | `os` installs the OS package. `github` downloads the pinned release and builds it on the host. With `os` the role never downloads from GitHub and never installs the build packages |
+| `cassandra_jemalloc_version` | string | `5.4.0` | jemalloc release to build. Must look like `5.4.0`, because it becomes part of the install path |
+| `cassandra_jemalloc_checksum` | string | `sha256:200776fac271093e7c2f21edd6d62657ecd2be578d9328633f2a86bfa6ef4f1d` (the 5.4.0 tarball) | Checksum the download must match, as `sha256:<64 hex digits>` |
+| `cassandra_jemalloc_url` | string | `https://github.com/jemalloc/jemalloc/releases/download/{{ cassandra_jemalloc_version }}/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2` | Where the tarball is downloaded from. Can be an internal mirror or a `file://` path on the node |
+| `cassandra_jemalloc_build_dir` | string | `/usr/local/src` | Folder the build runs in. The role makes a temp folder under it and removes it afterwards. It must allow exec, which `/tmp` often does not on hardened hosts. A missing folder is created as root with mode 0755; an existing one is used as it is |
+| `cassandra_libjemalloc_path` | string | not set | Library written to `CASSANDRA_LIBJEMALLOC` in `cassandra-env.sh`. The role sets it. A value set in the inventory wins, and then nothing is downloaded or built |
+
+**The OS package (default).** The role installs `libjemalloc2` on Debian and
+Ubuntu, or `epel-release` (not on Amazon Linux) and `jemalloc` on the RedHat
+family. Before it installs anything, it reads `CASSANDRA_LIBJEMALLOC` from the
+`cassandra-env.sh` that Cassandra uses now. That file is in
+`cassandra_conf_dir` when it is set. Otherwise it is in
+`{{ cassandra_install_root }}/cassandra/conf/` for a tar install, and in
+`/etc/cassandra/` (Debian and Ubuntu) or `/etc/cassandra/conf/` (RedHat
+family) for a package install. A trailing `# comment` on the line is ignored.
+When that path is an existing library outside `/opt/jemalloc`, the role keeps
+that exact path. Otherwise it finds the library under `/usr/lib` or
+`/usr/lib64`.
+
+**Back from `github` to `os`.** A host built with `cassandra_jemalloc_source:
+github` whose inventory no longer sets it goes back to the default, `os`, on
+the next run. The role prints a warning, writes the OS library to
+`cassandra-env.sh` and restarts Cassandra. Keep `cassandra_jemalloc_source:
+github` in the inventory to stay on the GitHub build.
+
+**How the GitHub build works.** It runs only with
+`cassandra_jemalloc_source: github`. When
+`/opt/jemalloc/<version>/lib/libjemalloc.so.2` exists, the role skips the
+build: no download and no package changes. In check mode it also skips the
+build and says so. Otherwise it:
+
+1. Downloads the tarball into a temp folder under
+   `cassandra_jemalloc_build_dir` and checks `cassandra_jemalloc_checksum`. A
+   failed download or a wrong checksum stops the play with a message naming
+   `cassandra_jemalloc_version`, `cassandra_jemalloc_checksum` and
+   `cassandra_jemalloc_url`.
+2. Installs the build packages: `gcc`, `make`, `bzip2` and `libc6-dev` on
+   Debian and Ubuntu; `gcc`, `make`, `bzip2` and `tar` on the RedHat family.
+   It writes the names of the packages this added to
+   `/opt/jemalloc/.build-packages` (root, 0600).
+3. Runs `./configure --prefix=/opt/jemalloc/<version>`, `make` and
+   `make install` with umask 022 into a staging folder, then renames the
+   result into `/opt/jemalloc/<version>`. A half-written library never sits at
+   the final path. The role checks that nothing in it is world-writable.
+4. Removes the temp and staging folders.
+5. Removes the packages that step 2 added, and only those, and then
+   `/opt/jemalloc/.build-packages`. A package that was installed before stays.
+   Installing the compiler can upgrade a library it depends on (for example
+   glibc to match glibc-devel, or libc6 to match libc6-dev); that upgrade is
+   not undone.
+
+If a run stops between steps 2 and 5, the packages stay installed and the
+record stays behind. The next run does not remove them, because packages
+installed since then may depend on them (`build-essential`, for example). It
+prints a warning that lists them and says they were left installed, then
+deletes the record. A record that is not a root-owned 0600 file holding a JSON
+list of package names is deleted with a warning, and no package is removed.
+
+On Debian and Ubuntu a compiler can still be on the host after the role
+finishes. The cqlsh virtual environment (`cassandra_cqlsh_venv_enabled`, on
+by default) installs `python3-pip`, and apt also installs its recommended
+`build-essential`, which brings `gcc` and `make`. That is separate from the
+jemalloc build, which removes only what it added itself.
+
+The files under `/opt/jemalloc` are owned by root and none is world-writable.
+The GitHub build does not install EPEL, `libjemalloc2` or `jemalloc`, and
+does not remove them if they are there. The role installs jemalloc on the
+Debian and RedHat OS families; on others it stops with a message, unless
+`cassandra_libjemalloc_path` is set.
+
+**Change the version.** With `cassandra_jemalloc_source: github`, set
+`cassandra_jemalloc_version` and the matching `cassandra_jemalloc_checksum`
+together. The role builds the new version and moves Cassandra to it, which
+restarts it. The checksum is listed with the
+tarball on the [jemalloc releases page](https://github.com/jemalloc/jemalloc/releases).
+Older releases show no digest there; for those, download the tarball and run
+`sha256sum` on it. The role asserts the format of both before it downloads
+anything.
+
+```yaml
+cassandra_jemalloc_version: "5.3.1"
+cassandra_jemalloc_checksum: "sha256:3826bc80232f22ed5c4662f3034f799ca316e819103bdc7bb99018a421706f92"
+```
+
+**Mirror or offline use.** Copy `jemalloc-<version>.tar.bz2` to an internal
+web server, or to the node, and point `cassandra_jemalloc_url` at it. The
+build packages must still come from an OS repository mirror. Without a
+compiler on the mirror, keep the default, `cassandra_jemalloc_source: os`.
+
+```yaml
+cassandra_jemalloc_url: "https://mirror.example.com/jemalloc/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2"
+# or a file already on the node
+cassandra_jemalloc_url: "file:///srv/bundle/jemalloc-{{ cassandra_jemalloc_version }}.tar.bz2"
+```
+
+**How Cassandra loads it.** The role writes
+`CASSANDRA_LIBJEMALLOC="<path>"` to `cassandra-env.sh`. `bin/cassandra`
+sources that file, then sets `LD_PRELOAD` to the path and passes
+`-Dcassandra.libjemalloc=<path>` to the JVM. To check a running node:
+
+```bash
+grep jemalloc /proc/$(pgrep -f CassandraDaemon)/maps
+```
+
+**Restarts.** A change of the library path (a new version, or a switch
+between `os` and `github` in either direction) changes `cassandra-env.sh`,
+which notifies the `Restart Cassandra` handler. On a running cluster, run such a change with
+`serial: 1`.
+
+**Older builds.** The role never removes an earlier
+`/opt/jemalloc/<version>` folder, because a running Cassandra may still have
+it loaded. Remove one by hand once no Cassandra process maps it:
+
+```bash
+grep -l /opt/jemalloc/5.3.1/ /proc/[0-9]*/maps 2>/dev/null   # no output: not in use
+rm -rf /opt/jemalloc/5.3.1
+```
+
 ### JVM
 
 | Variable | Default | Description |
@@ -205,6 +338,8 @@ Read-ahead is **not** configured by this role. If you tune it, note that
 
 ### SSL/TLS Configuration
 
+The task that copies `cassandra_ssl_files` and the task that renders `cassandra.yaml` set `diff: false`, because these files hold private keys and keystore passwords. A play run with `--diff` (or `--check --diff`) shows no diff for them. The tasks still report `changed` when the content changes, but print no content. The other configuration files, such as `cassandra-env.sh` and `jvm-server.options`, still show their diffs.
+
 #### JKS (default)
 
 | Variable | Default | Description |
@@ -212,9 +347,13 @@ Read-ahead is **not** configured by this role. If you tune it, note that
 | `cassandra_ssl_internode_encryption` | `none` | Internode encryption: `none`, `all`, `dc`, or `rack` |
 | `cassandra_ssl_client_encryption_enabled` | `false` | Enable client-to-node encryption |
 | `cassandra_ssl_internode_keystore_file` | `conf/.keystore` | Keystore file path |
-| `cassandra_ssl_internode_keystore_pass` | `cassandra` | Keystore password. Read by the role to write the password file or render the inline value. Alias `cassandra_ssl_keystore_pass` is also accepted. |
+| `cassandra_ssl_internode_keystore_pass` | `cassandra` | Keystore password. Read by the role to write the password file or render the inline value. Alias `cassandra_ssl_keystore_pass` is also accepted. Any characters. The role quotes the value. |
 | `cassandra_ssl_truststore_file` | `conf/.truststore` | Truststore file path |
-| `cassandra_ssl_truststore_pass` | `cassandra` | Truststore password |
+| `cassandra_ssl_truststore_pass` | `cassandra` | Truststore password. Any characters. The role quotes the value. |
+| `cassandra_ssl_client_keystore_pass` | `cassandra` | Client keystore password. Any characters. The role quotes the value. |
+| `cassandra_ssl_client_truststore_pass` | not set | Client truststore password, written on 5.0 when `cassandra_ssl_client_truststore_file` is set. When it is not set, the role writes `cassandra`. Any characters. The role quotes the value. |
+
+The role writes these passwords as quoted strings. Quotes or escapes added to the value become part of the password. Quote values that YAML reads as a number or boolean, such as `012345` or `yes`, so they reach the role as written.
 
 ##### Password files (not supported on Cassandra 4.1 / 5.0)
 
@@ -244,7 +383,7 @@ Cassandra 4.1 introduced `PEMBasedSslContextFactory`, which accepts PEM-encoded 
 | `cassandra_ssl_client_keystore_file` | Key and certificates for client connections |
 | `cassandra_ssl_client_truststore_file` | Trusted client certificates, needed only with `cassandra_ssl_client_require_client_auth: true` |
 
-`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. Do not use `--diff` when the role copies a PEM key, because the diff shows the key.
+`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. A play run with `--diff` does not show the content of these files.
 
 Cassandra also reads the files when TLS is off: if the key file exists, it accepts both encrypted and unencrypted connections.
 
@@ -287,10 +426,10 @@ Store the resulting PEM content in Ansible Vault.
 |----------|---------|-------------|
 | `cassandra_ssl_internode_ssl_context_factory` | `""` | Set to `pem` to enable `PEMBasedSslContextFactory` for internode TLS |
 | `cassandra_ssl_internode_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
-| `cassandra_ssl_internode_pem_private_key_password` | `""` | Password for an encrypted private key. Leave empty for unencrypted keys |
+| `cassandra_ssl_internode_pem_private_key_password` | `""` | Password for an encrypted private key. Leave empty for unencrypted keys. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_internode_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 | `cassandra_ssl_internode_pem_outbound_private_key` | `""` | Optional separate identity for outbound internode connections (mTLS) |
-| `cassandra_ssl_internode_pem_outbound_private_key_password` | `""` | Password for the outbound private key |
+| `cassandra_ssl_internode_pem_outbound_private_key_password` | `""` | Password for the outbound private key. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_internode_pem_outbound_trusted_certificates` | `""` | CA certificate(s) for validating outbound connections |
 
 **Client (client_encryption_options) PEM variables:**
@@ -299,7 +438,7 @@ Store the resulting PEM content in Ansible Vault.
 |----------|---------|-------------|
 | `cassandra_ssl_client_ssl_context_factory` | `""` | Set to `pem` to enable `PEMBasedSslContextFactory` for client TLS |
 | `cassandra_ssl_client_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
-| `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key |
+| `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_client_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 
 #### Protocol, cipher suites and client certificates
@@ -321,6 +460,91 @@ The settings between nodes and for clients are separate. The last column shows t
 On 3.11 the role uses its own fixed list of cipher suites and ignores both cipher suite variables when they are set in an inventory or playbook.
 
 See [TLS 1.3 only](#cassandra-50-with-tls-13-only) for an example.
+
+## Latest version check
+
+Before the install, the role compares `cassandra_version` with the newest Apache Cassandra release of the same `major.minor` line. The data is the public release list of the Apache projects, `releases.json`. The check prints hints and never stops the install, unless `apache_version_check_fail_on_outdated` is `true`. The `version_check` role runs it, and the same check runs in the `kafka` role.
+
+| Variable | Type | Default | Purpose |
+|----------|------|---------|---------|
+| `apache_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `apache_version_check_url` | str | `https://projects.apache.org/json/foundation/releases.json` | The release list, or a mirror that serves the same JSON object: a full copy, or one trimmed to the `cassandra` and `kafka` keys |
+| `apache_version_check_host` | str | `localhost` | The host the request runs from. It needs Python (3.6 or later on a managed host) and access to the URL |
+| `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change |
+
+Set these in inventory or play variables. They are separate from the `axonops_version_check_*` variables of the AxonOps check, so each check can be switched off or pointed at a mirror on its own.
+
+### Same-line rule
+
+Apache keeps several release lines current at the same time. A version is compared with the newest release of its own line, the first two numbers: `4.1.10` is compared with the newest `4.1` release, `4.1.12`. Each part is compared as a number, so `4.1.12` is newer than `4.1.9`. Only the leading `x.y.z` counts, so a package revision such as `-1` is ignored.
+
+- A pin behind the newest release of its line prints:
+
+  ```text
+  WARNING: Apache Cassandra 4.1.10 is pinned (cassandra_version), but the latest 4.1 release is 4.1.12.
+  ```
+
+- When a higher line exists, the role prints the highest one. This is information only and never fails:
+
+  ```text
+  INFO: A newer Apache Cassandra release line exists: 5.0 (latest 5.0.9).
+  ```
+
+- A pin equal to or newer than the newest release of its line gives no warning.
+- A version whose line is not in the release list, or that has no leading `x.y.z`, gives no hint.
+- Only names of the form `Cassandra-x.y.z` count. Pre-releases (`alpha`, `beta`, `rc`) never count, nor do other artefacts such as drivers. The release dates are not used.
+
+### Failing on an outdated pin
+
+With `apache_version_check_fail_on_outdated: true`, the warning becomes a failure, before any download, extraction or package change:
+
+```text
+WARNING: Apache Cassandra 4.1.10 is pinned (cassandra_version), but the latest 4.1 release is 4.1.12. Set apache_version_check_fail_on_outdated: false to allow it.
+```
+
+It never fails when the release list could not be read, or for a newer line alone.
+
+### The request
+
+- A bare `GET` to `apache_version_check_url`, with the same request rules as the AxonOps check: no query string, body, cookies or `Authorization` header, a generic User-Agent, TLS certificates validated and the proxy environment variables honoured. Nothing about the hosts, the cluster or the organisation is sent. No other Apache site is contacted for the check.
+- At most 5 seconds in total and at most 10 MB of the answer.
+- Only `https://` and `http://` URLs are used, and redirects are not followed. A URL with a user name or password is refused, with no request, and messages and results show `the configured URL` in place of it. The same applies to any other URL the check refuses. Plain `http` has no integrity protection, so prefer `https` for a mirror too.
+- The check host must be `localhost` or a host in the inventory. Any other name gives the reason `apache_version_check_host <name> is not in the inventory`, with no request.
+- At most one request per run for each URL and check host, also with `serial`. One request covers both Cassandra and Kafka. With `strategy: free` the other hosts wait up to 7 seconds for the host that fetches.
+- A timeout, a connection or TLS error, a status other than 200, or an answer that is not a JSON object prints this once, and the play goes on without hints:
+
+  ```text
+  Could not check the latest Apache releases at <url>: <reason>. No Apache version hints are shown.
+  ```
+
+`apache_version_check_enabled: false` makes no request and prints nothing. The check is tagged `version_check`, so `--skip-tags version_check` skips it for one run.
+
+### Results
+
+The role sets two facts on each host:
+
+- `apache_latest_releases`: `checked`, `reason`, `url`, `releases`, the newest release of each line per project, and `elapsed`, the seconds the request took (`0` when no request ran).
+- `apache_version_check_results`, keyed by component. `installed` is the version on the host before the install, or empty:
+
+  ```yaml
+  apache_version_check_results:
+    cassandra:
+      component: cassandra
+      installed: ""
+      pinned: "4.1.10"
+      line: "4.1"
+      latest_in_line: "4.1.12"
+      upgrade_available: true
+      newer_line: "5.0"
+      newer_line_latest: "5.0.9"
+  ```
+
+`ansible-playbook -i inventory axonops.axonops.check_apache_versions` reports the installed versions and changes nothing. See [version_check](version_check.md#apache-cassandra-and-kafka).
+
+### Things to know
+
+- The installed version comes from the `cassandra` package when it is installed, otherwise from the target of the `<cassandra_install_root>/cassandra` symlink. After a move from `tar` to `pkg`, a host can have both, and the package wins. Older `apache-cassandra-<version>` folders that an upgrade leaves behind are never read.
+- The role accepts versions starting with `3.11`, `4.1` or `5.`. A pin on a line with no release yet, such as `5.1.0`, gives no hint until Apache publishes a release of that line.
 
 ## Dependencies
 
@@ -643,8 +867,11 @@ cassandra_jmx_access: |
 - `sysctl`: sysctl settings only
 - `swap`: Disable swap only
 - `thp`: Disable Transparent Huge Pages only
+- `jemalloc`: jemalloc install only (source check, GitHub build or OS package)
 
 Validation, install and data-directory guard tasks are tagged `always` and run even when you select a tag.
+
+The latest version check is tagged `version_check`. `--skip-tags version_check` skips it.
 
 ## Notes
 

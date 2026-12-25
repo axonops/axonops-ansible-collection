@@ -34,6 +34,7 @@ ship the relevant OpenJDK package.
 ## Requirements
 
 - Java must be installed before running this role (use `axonops.axonops.java`).
+- The role includes `axonops.axonops.version_check` for the latest version check, so install the collection (`ansible-galaxy collection install axonops.axonops`), not only the role folder.
 
 ## Configuration
 
@@ -64,6 +65,19 @@ Set `cassandra_jmx_password` to require a user and password for JMX on 3.11, 4.1
 `cassandra_jmx_user`, `cassandra_jmx_password_file`, `cassandra_jmx_access_file` and `cassandra_jmx_access`. Keep the
 password in Ansible Vault. The role does not show it in `--diff` or verbose output. See
 [JMX Authentication](../../docs/roles/cassandra.md#jmx-authentication).
+
+### Latest version check
+
+Before the install, the role compares `cassandra_version` with the newest Apache release of the same `major.minor` line, from the public Apache `releases.json`. A pin behind it prints a `WARNING` line, and a higher release line prints an `INFO` line. The check never stops the install, unless `apache_version_check_fail_on_outdated` is `true`.
+
+| Variable | Type | Default | Purpose |
+|----------|------|---------|---------|
+| `apache_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `apache_version_check_url` | str | `https://projects.apache.org/json/foundation/releases.json` | The release list, or a mirror that serves the same JSON object |
+| `apache_version_check_host` | str | `localhost` | The host the request runs from |
+| `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change |
+
+`ansible-playbook -i inventory axonops.axonops.check_apache_versions` reports the installed version against the latest releases. See [Latest version check](../../docs/roles/cassandra.md#latest-version-check) for the messages and the rules.
 
 ## cqlsh on modern Python (3.12+)
 
@@ -113,7 +127,43 @@ environments without a PyPI mirror.
 > on all targets, plus `python3-venv` on Debian/Ubuntu, because `ansible.builtin.pip` needs
 > setuptools on the target.
 
+## jemalloc
+
+By default the role installs jemalloc from the OS packages: `libjemalloc2` on
+Debian and Ubuntu, `jemalloc` from EPEL on the RedHat family. It keeps the
+exact library that `CASSANDRA_LIBJEMALLOC` in `cassandra-env.sh` already uses.
+`bin/cassandra` preloads that library.
+
+As an option, `cassandra_jemalloc_source: github` builds the pinned GitHub
+release (5.4.0) on the host into `/opt/jemalloc/<version>`. The OS packages
+are behind (about 5.2.1 to 5.3.0), and upstream publishes source tarballs
+only. The build needs access to `github.com` (or a mirror) and to OS
+repositories with the compiler packages. It checks the tarball against
+`cassandra_jemalloc_checksum`, installs `gcc`, `make` and `bzip2` (plus
+`libc6-dev` on Debian and Ubuntu, `tar` on the RedHat family), and removes
+again the packages it added. It runs under `cassandra_jemalloc_build_dir`
+(`/usr/local/src`), not `/tmp`, which is often noexec. A host that already
+has the library of the pinned version is not touched. On Debian and Ubuntu
+the cqlsh venv installs `python3-pip`, whose recommended `build-essential`
+keeps a compiler on the host anyway. A prebuilt jemalloc package from the
+AxonOps repository is planned (#294).
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `cassandra_jemalloc_source` | `os` | `os` installs the OS package. `github` builds the pinned release on the host |
+| `cassandra_jemalloc_version` | `5.4.0` | Release to build. Change it together with `cassandra_jemalloc_checksum` |
+| `cassandra_jemalloc_checksum` | sha256 of the 5.4.0 tarball | `sha256:<64 hex digits>` |
+| `cassandra_jemalloc_url` | the GitHub release asset | Point at an internal mirror or a `file://` path for air-gapped hosts |
+| `cassandra_jemalloc_build_dir` | `/usr/local/src` | Folder for the build. It must allow exec |
+
+A host on the GitHub build whose inventory drops `cassandra_jemalloc_source:
+github` goes back to the OS library on the next run, with a warning, and
+Cassandra restarts. See [jemalloc](../../docs/roles/cassandra.md#jemalloc)
+for the full behaviour, offline use and how to remove older builds.
+
 ## TLS
+
+With `--diff`, the role shows no diff for `cassandra.yaml` or for the files copied from `cassandra_ssl_files`, because they hold keystore passwords and private keys; those tasks report `changed` with no content.
 
 ### JKS (default)
 
@@ -125,6 +175,8 @@ cassandra_ssl_internode_keystore_pass: "{{ vault_keystore_password }}"
 cassandra_ssl_truststore_file: /etc/cassandra/conf/.truststore
 cassandra_ssl_truststore_pass: "{{ vault_truststore_password }}"
 ```
+
+Keystore and truststore passwords may contain any characters. The role quotes them in `cassandra.yaml`. Quotes or escapes added to the value become part of the password. Quote values that YAML reads as a number or boolean, such as `012345` or `yes`, so they reach the role as written.
 
 #### Password files (`cassandra_use_password_files`) — not supported
 
@@ -160,7 +212,7 @@ cassandra_ssl_truststore_file: /etc/cassandra/tls/ca.pem
 
 For client connections, use `cassandra_ssl_client_ssl_context_factory`, `cassandra_ssl_client_keystore_file` and, with client certificates, `cassandra_ssl_client_truststore_file`.
 
-The keystore password variables are not used in file mode. For an encrypted key, set `cassandra_ssl_internode_pem_private_key_password` or `cassandra_ssl_client_pem_private_key_password`, and see [PEM-based TLS](../../docs/roles/cassandra.md#pem-based-tls-cassandra-41) for the formats that work.
+The keystore password variables are not used in file mode. For an encrypted key, set `cassandra_ssl_internode_pem_private_key_password` or `cassandra_ssl_client_pem_private_key_password`, and see [PEM-based TLS](../../docs/roles/cassandra.md#pem-based-tls-cassandra-41) for the formats that work. The passwords may contain any characters; the role quotes them in `cassandra.yaml`. Quote them in the inventory too, so YAML keeps a value such as `0777` or `yes` as a string.
 
 **Key requirements:**
 - Private keys must be **PKCS#8** format (`-----BEGIN PRIVATE KEY-----`). Convert PKCS#1 keys with `openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key`.
@@ -191,6 +243,40 @@ See `defaults/main.yml` for the full list of PEM variables (`cassandra_ssl_inter
 ## Upgrade Notes
 
 For a rolling version upgrade without an outage, see [Upgrading Existing Deployments](../../docs/upgrading.md).
+
+### 0.9.0: option to build jemalloc from the GitHub release
+
+`cassandra_jemalloc_source` is new and defaults to `os`, which installs
+jemalloc from the OS packages as before. Upgrading the collection does not
+change `cassandra-env.sh` or restart Cassandra on hosts that use the OS
+library. With `os` the role never downloads from GitHub and never installs
+compiler packages.
+
+`cassandra_jemalloc_source: github` is opt-in. It builds the pinned release
+on the host, which needs access to `github.com` (or a mirror in
+`cassandra_jemalloc_url`) and OS repositories that carry `gcc`, `make`,
+`bzip2` and `libc6-dev` or `tar`. A prebuilt jemalloc package from the
+AxonOps repository is planned (#294).
+
+Setting `cassandra_jemalloc_source: github` on a running cluster changes
+`CASSANDRA_LIBJEMALLOC` and notifies `Restart Cassandra` on every host in the
+play. So does removing it again later: the host goes back to the OS library,
+the role prints a warning, and Cassandra restarts. Run either change with
+`serial: 1`. The handler does not wait for the node to rejoin the ring, so
+check `nodetool status` between nodes or follow
+[Upgrading Existing Deployments](../../docs/upgrading.md). The build installs
+the compiler packages for a short time, and these can pull in a newer libc
+(through `glibc-devel` or `libc6-dev`). The role removes the compiler
+packages afterwards, but not that libc upgrade:
+
+```yaml
+- hosts: cassandra
+  serial: 1
+  roles:
+    - role: axonops.axonops.cassandra
+      vars:
+        cassandra_jemalloc_source: github
+```
 
 ### 0.6.0 — `cassandra_data_directory` default changed (breaking)
 

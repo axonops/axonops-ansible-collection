@@ -1,0 +1,7 @@
+---
+# The time servers of every server in the project. The chrony role reads these.
+# The role default is one server, pool.ntp.org. An empty value removes it.
+ntp_prefered_server: ""
+# A pool gives chrony several servers to compare.
+ntp_pool_hosts:
+  - pool.ntp.org

@@ -1,0 +1,17 @@
+---
+# A new password for molecule_reader, and molecule_gone removed.
+- name: Change a password and remove a user
+  hosts: cassandra
+  vars_files:
+    - vars/main.yml
+  vars:
+    cassandra_access_users: >-
+      {{ cassandra_access_test_users | rejectattr('name', 'in', ['molecule_reader', 'molecule_gone']) | list
+         + [{'name': 'molecule_reader', 'password': 'molecule-reader-password-2', 'roles': ['readonly']},
+            {'name': 'molecule_gone', 'state': 'absent'}] }}
+  roles:
+    - role: cassandra_access
+  post_tasks:
+    - name: The run changed the password of molecule_reader
+      ansible.builtin.assert:
+        that: "'molecule_reader' in _cassandra_access_new_passwords"

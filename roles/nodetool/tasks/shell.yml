@@ -1,0 +1,65 @@
+---
+- name: Install bash-completion
+  ansible.builtin.package:
+    name: bash-completion
+    state: present
+  when: nodetool_completion_enabled
+
+# bash-completion reads this folder, but the package does not create it on
+# every distribution.
+- name: Create the completion folder
+  ansible.builtin.file:
+    path: /etc/bash_completion.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: nodetool_completion_enabled
+
+- name: Install the nodetool completion
+  ansible.builtin.copy:
+    src: nodetool-completion
+    dest: /etc/bash_completion.d/nodetool
+    owner: root
+    group: root
+    mode: "0644"
+  when: nodetool_completion_enabled
+
+- name: Remove the nodetool completion
+  ansible.builtin.file:
+    path: /etc/bash_completion.d/nodetool
+    state: absent
+  when: not nodetool_completion_enabled
+
+- name: Write the nodetool profile
+  ansible.builtin.template:
+    src: profile.sh.j2
+    dest: /etc/profile.d/nodetool.sh
+    owner: root
+    group: root
+    mode: "0644"
+  when: nodetool_tailcass_enabled or nodetool_completion_keyspaces
+
+- name: Remove the nodetool profile
+  ansible.builtin.file:
+    path: /etc/profile.d/nodetool.sh
+    state: absent
+  when: not (nodetool_tailcass_enabled or nodetool_completion_keyspaces)
+
+# The role does not change the file of the cassandra role.
+- name: Look for the nodetool alias of the cassandra role
+  ansible.builtin.command: grep -qs '^alias nodetool=' /etc/profile.d/cassandra.sh
+  register: _nodetool_cassandra_alias
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Warn about the nodetool alias of the cassandra role
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: /etc/profile.d/cassandra.sh has alias nodetool=. The alias
+      bypasses the login of the wrapper: it passes the JMX password file of
+      Cassandra, which members of the {{ nodetool_group }} group cannot read,
+      so their calls fail. Set cassandra_bash_profile: false for the cassandra
+      role.
+  when: _nodetool_cassandra_alias.rc == 0

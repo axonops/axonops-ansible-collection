@@ -1,0 +1,22 @@
+---
+# Reads the running Cassandra process and sets the fact _cassandra. Changes nothing.
+# Needs the variable _java_agents from vars/java_agents.yml.
+- name: Read the running Cassandra process
+  ansible.builtin.script:
+    cmd: files/inspect_cassandra.sh
+  register: _process
+  changed_when: false
+  check_mode: false
+
+- name: Collect what the process shows
+  ansible.builtin.set_fact:
+    _cassandra: >-
+      {{ _fact | combine({'running': _process.stdout_lines | length > 0, 'release': _release, 'java_major': _java,
+                          'package': (_java_agents[_release] | default({}))[_java] | default(''),
+                          'agents': _fact.agents | default(0) | int}) }}
+  vars:
+    _fact: "{{ dict(_process.stdout_lines | map('split', '=', 1)) }}"
+    _release: "{{ (_fact.version | default('')).split('.')[:2] | join('.') }}"
+    # Java 8 calls itself 1.8.
+    _java_full: "{{ _fact.java | default('') }}"
+    _java: "{{ (_java_full.split('.')[1] if _java_full.startswith('1.') else _java_full.split('.')[0]) | default('', true) }}"

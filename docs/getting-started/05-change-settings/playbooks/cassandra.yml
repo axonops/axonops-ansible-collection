@@ -1,0 +1,7 @@
+---
+- name: Install Cassandra
+  hosts: cassandra
+  become: true
+  roles:
+    - role: axonops.axonops.java
+    - role: axonops.axonops.cassandra

@@ -2,6 +2,8 @@
 
 This directory contains example playbooks demonstrating how to use the AxonOps Ansible Collection to deploy and manage Apache Cassandra clusters with AxonOps monitoring.
 
+New to Ansible? Start with the [getting started course](../docs/getting-started/README.md), which explains each step and uses its own files.
+
 ## Available Examples
 
 ### Agent Deployment
@@ -144,21 +146,20 @@ See [docs/roles/kafka.md](../docs/roles/kafka.md) for TLS, SASL/SCRAM and ACL se
 ### Operations
 
 #### [cassandra-rolling-start.yml](cassandra-rolling-start.yml)
-Performs rolling start or restart of Cassandra nodes and AxonOps Agent.
+Restarts Cassandra one node at a time. It now runs the playbook `axonops.axonops.rolling_restart`:
+each node is drained and restarted, and the next node waits until every node is up again. It
+stops before it touches a node if any node is down. It no longer starts or restarts `axon-agent`,
+and the `state` variable is gone; to start stopped nodes, start the Cassandra service on each of
+them.
 
-**Features:**
-- Serial execution (one node at a time)
-- Waits for Cassandra to be fully operational before proceeding
-- Useful for cluster-wide restarts without downtime
-
-**Usage:**
 ```bash
-# Start services
 ansible-playbook -i inventory cassandra-rolling-start.yml
-
-# Restart services
-ansible-playbook -i inventory cassandra-rolling-start.yml -e "state=restarted"
 ```
+
+#### Existing clusters
+
+To connect a Cassandra cluster that this collection did not install, see
+[Connecting an Existing Cassandra Cluster](../docs/existing-clusters.md).
 
 ## Prerequisites
 
@@ -207,7 +208,7 @@ ansible-playbook -i inventory examples/cassandra-4.1.yml
 ## Running from a container with ansible-navigator
 
 [ansible-navigator.yml](ansible-navigator.yml) runs these playbooks inside the AxonOps
-[Execution Environment](../ci/execution-environment/README.md), so the control node needs no
+[Execution Environment](https://github.com/axonops/axonops-ansible-collection/blob/main/ci/execution-environment/README.md), so the control node needs no
 Ansible install and no `ansible-galaxy` step — the collection and its dependencies are already in
 the image.
 
