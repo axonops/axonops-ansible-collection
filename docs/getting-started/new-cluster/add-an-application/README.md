@@ -19,7 +19,7 @@ Create the trust files for an application with the `pki` role, give the applicat
 
 The project from [Connect to AxonOps Cloud](../connect-to-cloud/), with three nodes that show `UN` in `nodetool status`.
 
-A host that stands for the application, to test the connection. It needs Python 3, and it must reach port 9042 of the Cassandra servers: see [Firewall rules](../cloud.md#firewall-rules). This lesson calls it the application host, at `192.0.2.30`. The control node works too, when the firewall lets it reach port 9042.
+A host that stands for the application, to test the connection. It needs Python 3, and it must reach port 9042 of the Cassandra servers: see [Firewall rules](../cloud.md#firewall-rules). This lesson calls it the application host, at `192.0.2.30`, with SSH access for `ubuntu` as in [lesson 2](../../02-connect-to-a-server/). It must reach the `node_ip` addresses of the nodes, such as `10.0.0.21`. The control node works too, when the firewall lets it reach port 9042: then use `cp` instead of `scp`, and leave out `ssh`.
 
 The application in this lesson is named `orders`. It writes to the keyspace `shop` of lesson 10.
 
@@ -180,7 +180,7 @@ python3 -m venv ~/cqlsh-venv
 ~/cqlsh-venv/bin/pip install cqlsh
 ```
 
-`python3-venv` is the package name on Ubuntu and Debian. On Rocky Linux the `venv` module comes with `python3`.
+`python3-venv` is the package name on Ubuntu and Debian. On other systems the package can have another name.
 
 ### Settings for cqlsh
 
@@ -255,7 +255,7 @@ root-ca, Dec 25, 2026, trustedCertEntry,
 Certificate fingerprint (SHA-256): 1C:7E:...:3B
 ```
 
-Two entries, `client-ca` and `root-ca`, both `trustedCertEntry`. Their fingerprints are the two lines of `truststore.sources`, in the same order. Then remove the copy: `rm ~/orders-truststore.p12`.
+Two entries, `client-ca` and `root-ca`, both `trustedCertEntry`. Each fingerprint is one of the two lines of `truststore.sources`. `keytool` can list the entries in another order. Then remove the copy: `rm ~/orders-truststore.p12`.
 
 ## Run it again
 

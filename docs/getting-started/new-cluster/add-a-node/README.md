@@ -82,10 +82,10 @@ The playbook of lesson 13 runs on `cass-04` only:
 1. The `pre_tasks` create the `cassandra` user and the certificates of `cass-04`. The node makes its keys, and the CA on the control node signs them. The output shows these tasks as `cass-04 -> localhost`.
 2. The roles install Java, the agents, Cassandra and the `nodetool` wrapper, in the order that [lesson 13](../connect-to-cloud/#the-playbook) explains.
 3. The `cassandra` role starts Cassandra with TLS, the JMX password and the Java agent. The node contacts `cass-01`, its seed, and joins the cluster.
-4. The handlers run after the roles. On a new server they restart Cassandra once more, as for the new nodes of lesson 9.
+4. The handlers run after the roles. On a new server they restart Cassandra once more, as for the new nodes of lesson 9. The node can still be joining at that point. The playbook then waits, as below, for up to 10 minutes.
 5. The playbook waits until `cass-04` is `UN` and accepts client connections.
 
-`FAILED - RETRYING: [cass-04]: Wait until this node has joined the cluster` is normal. The recap shows `failed=0`, for `cass-04` only.
+`FAILED - RETRYING: [cass-04]: Wait until this node has joined the cluster` is normal. The recap shows `failed=0`, for `cass-04` only. When the wait ends with a failure, read `/var/log/cassandra/system.log` on `cass-04` before running the playbook again.
 
 ### Why --limit works here
 

@@ -52,7 +52,7 @@ axon_java_agent: axon-cassandra5.0-agent-jdk17
 
 | Variable | Meaning |
 |---|---|
-| `axon_agent_customer_name` | The organization name, from lesson 12. The `agent` role accepts lowercase letters, digits and dashes only |
+| `axon_agent_customer_name` | The organization name, from lesson 12. The `agent` role accepts lowercase letters, digits and dashes only, starting with a letter and not ending with a dash |
 | `axon_agent_key` | The agent key, from lesson 12 |
 | `axon_agent_tls_mode` | AxonOps Cloud accepts TLS connections only, hence `TLS` |
 | `axon_java_agent` | The Java agent package. It must match the Cassandra version and the Java version: here Cassandra 5.0 on Java 17 |
@@ -95,7 +95,7 @@ A running program keeps the groups it started with. The `nodetool` role does not
 
 ## Run it
 
-Check that `nodetool status` shows `UN` for every node. Then run:
+On `cass-02`, run `nodetool status` and check that it shows `UN` for every node. Then, on the control node, run:
 
 ```bash
 ansible-playbook playbooks/cassandra.yml
@@ -125,7 +125,7 @@ On `cass-02`:
 sudo grep -E 'Successfully subscribed|bootstrapped' /var/log/axonops/axon-agent.log
 ```
 
-The log is expected to hold a line with `Successfully subscribed`, and then `agent bootstrapped successfully`. An example of the output, shortened, not from a run of this course:
+The log is expected to hold a line with `Successfully subscribed`, and then `agent bootstrapped successfully`. The exact text of these lines is not checked in this course. An example of the output, shortened, not from a run of this course:
 
 ```text
 ... Successfully subscribed ...
@@ -137,12 +137,12 @@ The log is expected to hold a line with `Successfully subscribed`, and then `age
 ### The Java agent and the groups
 
 ```bash
-pgrep -af javaagent | grep -o -- '-javaagent:[^ ]*'
+pgrep -af javaagent | grep -o -- '-javaagent:[^ ]*' | grep axonops
 id axonops
 ps -o supgrp= -p "$(systemctl show -p MainPID --value axon-agent)"
 ```
 
-- The first command shows a path under `/usr/share/axonops/`: Cassandra runs the Java agent.
+- The first command shows a path under `/usr/share/axonops/`: Cassandra runs the Java agent. Without `| grep axonops`, it also shows the `jamm` agent that Cassandra always loads.
 - `id axonops` lists the groups `cassandra` and `nodetool`.
 - The last command lists the groups of the running `axon-agent`. It is expected to list `cassandra` and `nodetool` too. Without `nodetool`, restart the agent with `sudo systemctl restart axon-agent`.
 
@@ -185,7 +185,7 @@ The `axon-agent.yml` that the `agent` role writes holds no settings for CQL or J
 
 | Symptom | Cause |
 |---|---|
-| `axon_agent_customer_name '...' is invalid` | The organization name in the encrypted file has other characters than lowercase letters, digits and dashes. Check it in the console |
+| `axon_agent_customer_name '...' is invalid` | The organization name in the encrypted file has other characters than lowercase letters, digits and dashes, or starts with a digit or ends with a dash. Check it in the console |
 | `'vault_axonops_agent_key' is undefined` | The encrypted file is missing a value from lesson 12, or is not in `inventory/group_vars/all/` |
 | `websocket: bad handshake` in the agent log | AxonOps Cloud does not accept the agent key. Check that the key comes from **Agent setup**, then **Agent keys**, and is not an API token |
 | A node does not come back after the restart | Read the end of `/var/log/cassandra/system.log` on that node and `sudo journalctl -u cassandra`. Lines that mention `axonops` or `-javaagent` point to the Java agent. Contact AxonOps support before going on |
