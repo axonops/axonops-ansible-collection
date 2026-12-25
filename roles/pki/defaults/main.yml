@@ -68,3 +68,16 @@ pki_client_extra_trusted_cas: []
 
 # Install python3-cryptography on the nodes. The community.crypto modules need it.
 pki_install_dependencies: true
+
+# Files for an application (tasks_from: client). pki_client_name has no default: it names the
+# application and the folder pki_dir/clients/<pki_client_name> on the CA host.
+# A client key and certificate (clientAuth) as well as the trust files.
+pki_client_certificate: false
+# A JKS truststore next to the PKCS12 one.
+pki_client_jks: false
+# Password of the truststores, at least 6 characters. Keep it in Ansible Vault.
+pki_client_truststore_password: ""
+# Host that runs keytool, in a temporary folder. The CA host needs no Java.
+pki_cassandra_group: cassandra
+pki_keytool_host: "{{ (groups[pki_cassandra_group] | default([]) + ['']) | first }}"
+pki_keytool_path: keytool
