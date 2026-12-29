@@ -3,6 +3,16 @@
   hosts: all
   gather_facts: false
   tasks:
+    - name: Read when Kafka was last started
+      ansible.builtin.command: systemctl show kafka --property=ActiveEnterTimestampMonotonic --value
+      register: kafka_first_install
+      changed_when: false
+
+    - name: Assert Kafka was never started
+      ansible.builtin.assert:
+        that: kafka_first_install.stdout == '0'
+        fail_msg: "Kafka was started although kafka_start_on_install is false"
+
     - name: Check Kafka home symlink exists
       ansible.builtin.stat:
         path: /opt/kafka
@@ -82,5 +92,76 @@
         that:
           - "'-XX:NewSize=64m' in (kafka_sysconfig_content.content | b64decode)"
         fail_msg: "/etc/sysconfig/kafka does not contain the expected KAFKA_OPTS flags"
+
+- name: Verify the restart on a configuration change
+  hosts: all
+  become: true
+  vars:
+    kafka_version: "4.4.0"
+    kafka_node_id: 1
+    kafka_opts:
+      - "-XX:NewSize=64m"
+      - "-XX:MaxNewSize=64m"
+    kafka_java_install: false
+    kafka_start_on_install: false
+  tasks:
+    - name: Change the heap size of the stopped node
+      ansible.builtin.include_role:
+        name: kafka
+      vars:
+        kafka_heap_size: "448m"
+
+    - name: Read when the stopped node was last started
+      ansible.builtin.command: systemctl show kafka --property=ActiveEnterTimestampMonotonic --value
+      register: kafka_stopped
+      changed_when: false
+
+    - name: Read the heap size of the stopped node
+      ansible.builtin.command: grep KAFKA_HEAP_OPTS /etc/sysconfig/kafka
+      register: kafka_stopped_heap
+      changed_when: false
+
+    - name: Assert the stopped node was changed but not started
+      ansible.builtin.assert:
+        that:
+          - "'-Xmx448m' in kafka_stopped_heap.stdout"
+          - kafka_stopped.stdout == '0'
+        fail_msg: "heap: {{ kafka_stopped_heap.stdout }}, last start: {{ kafka_stopped.stdout }}"
+
+    - name: Start Kafka
+      ansible.builtin.systemd:
+        name: kafka
+        state: started
+
+    - name: Wait for the broker port
+      ansible.builtin.wait_for:
+        port: 9092
+        timeout: 60
+
+    - name: Read when the running node was started
+      ansible.builtin.command: systemctl show kafka --property=ActiveEnterTimestampMonotonic --value
+      register: kafka_running_before
+      changed_when: false
+
+    - name: Change the heap size of the running node
+      ansible.builtin.include_role:
+        name: kafka
+      vars:
+        kafka_heap_size: "512m"
+
+    - name: Wait for the broker port after the restart
+      ansible.builtin.wait_for:
+        port: 9092
+        timeout: 60
+
+    - name: Read when the running node was restarted
+      ansible.builtin.command: systemctl show kafka --property=ActiveEnterTimestampMonotonic --value
+      register: kafka_running_after
+      changed_when: false
+
+    - name: Assert the running node was restarted
+      ansible.builtin.assert:
+        that: kafka_running_after.stdout | int > kafka_running_before.stdout | int
+        fail_msg: "Kafka did not restart: started at {{ kafka_running_before.stdout }}, now {{ kafka_running_after.stdout }}"
 
 # code: language=ansible

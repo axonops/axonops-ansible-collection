@@ -209,7 +209,7 @@ nodetool upgradesstables
 
 ### What the role does
 
-The tar install extracts the new `kafka_version` to its own directory and updates the home symlink. The service is restarted through the handler. The role does not check broker or controller health between nodes.
+The tar install extracts the new `kafka_version` to its own directory and updates the home symlink. The service is restarted through the handler. With `kafka_start_on_install: false`, a stopped node stays stopped, so start it yourself after the upgrade. The role does not check broker or controller health between nodes.
 
 ### What you must do
 
