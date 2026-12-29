@@ -1,0 +1,12 @@
+---
+# How rolling_restart and upgrade_agents call nodetool and read its output. Needs _cassandra
+# from tasks/read_cassandra.yml, _password_file for a JMX login, and _ring from nodetool status.
+_login: "{{ cassandra_jmx_password | default('', true) | length > 0 }}"
+_nodetool: >-
+  {{ [cassandra_nodetool | default(_cassandra.nodetool | default('', true), true) | default('nodetool', true)]
+     + (['-u', cassandra_jmx_user | default('cassandra'), '-pwf', _password_file.path] if _login | bool else []) }}
+# Node states in nodetool status: U(p) or D(own), then N(ormal), L(eaving), J(oining) or M(oving); ? when unknown.
+_not_up: "{{ _ring.stdout_lines | select('match', '[UD?][NLJM?] ') | reject('match', 'UN ') | list }}"
+_up: "{{ _ring.stdout_lines | select('match', 'UN ') | list }}"
+# How long to wait for a restarted node, in seconds. A node replaying a large commit log may need more.
+_wait: "{{ cassandra_restart_timeout | default(600, true) | int }}"

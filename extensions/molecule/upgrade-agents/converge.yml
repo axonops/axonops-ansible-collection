@@ -1,0 +1,114 @@
+---
+# Case "Go agent only": a newer axon-agent and the installed Java agent. axon-agent restarts,
+# Cassandra does not. The checks compare with the state that prepare recorded, so they also
+# hold for the idempotence run.
+- name: Inspect the cluster
+  ansible.builtin.import_playbook: ../../../playbooks/inspect_cluster.yml
+
+- name: Use the newest axon-agent and the installed Java agent
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Set the inventory values
+      ansible.builtin.include_tasks: ../existing-cluster/settings.yml
+
+    - name: Read the versions that prepare picked
+      ansible.builtin.slurp:
+        src: /root/upgrade-versions.json
+      register: versions_file
+
+    - name: Set the versions
+      ansible.builtin.set_fact:
+        axon_agent_version: "{{ (versions_file.content | b64decode | from_json).G2 }}"
+        axon_java_agent_version: "{{ (versions_file.content | b64decode | from_json).J1 }}"
+
+- name: Upgrade the agents
+  ansible.builtin.import_playbook: ../../../playbooks/upgrade_agents.yml
+
+- name: Check the Go agent upgrade
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Record the state after the upgrade
+      ansible.builtin.script:
+        cmd: ../existing-cluster/files/snapshot.py /root/upgrade-converged.json
+        executable: python3
+      changed_when: false
+
+    # Only the files of the axon-agent package may change. For the other files in
+    # /usr/share/axonops, the content is checked below.
+    - name: List the files of axon-agent
+      ansible.builtin.shell:
+        cmd: dpkg-query -L axon-agent 2>/dev/null || rpm -ql axon-agent
+      register: agent_files
+      changed_when: false
+
+    # With merged /usr, the package may name /lib where the snapshot sees /usr/lib.
+    - name: Write the list of allowed changes
+      ansible.builtin.copy:
+        dest: /root/allowed-converge.json
+        mode: "0600"
+        content: >-
+          {{ {'packages': ['axon-agent'],
+              'files': agent_files.stdout_lines + agent_files.stdout_lines | select('match', '/lib/') | map('regex_replace', '^', '/usr') | list
+                       + ['/usr/share/axonops/*', '/usr/lib/systemd/system/axon-agent.service', '/etc/axonops/*.dpkg-*', '/etc/axonops/*.rpmnew',
+                          '/var/lib/axonops/*', '/var/log/axonops/*']} | to_json }}
+
+    - name: Check that only axon-agent changed
+      ansible.builtin.script:
+        cmd: ../existing-cluster/files/compare.py /root/upgrade-before.json /root/upgrade-converged.json /root/allowed-converge.json
+        executable: python3
+      changed_when: false
+
+    - name: Check that the other files in /usr/share/axonops kept their content
+      ansible.builtin.command:
+        argv: "{{ ['python3', '-c', same_content, '/root/upgrade-before.json', '/root/upgrade-converged.json'] + agent_files.stdout_lines }}"
+      changed_when: false
+      vars:
+        same_content: |
+          import json, sys
+          own = set(sys.argv[3:])
+          def digests(path):
+              files = json.load(open(path))["files"]
+              return {k: v.split()[-1] for k, v in files.items() if k.startswith("/usr/share/axonops/") and k not in own}
+          before, after = digests(sys.argv[1]), digests(sys.argv[2])
+          sys.exit(0 if before == after else "changed: %s" % sorted(set(before.items()) ^ set(after.items())))
+
+    - name: Read the Cassandra process and the agent versions before and after
+      ansible.builtin.script:
+        cmd: files/states.py /root/upgrade-before.json /root/upgrade-converged.json
+        executable: python3
+      register: states
+      changed_when: false
+
+    - name: Read the process of axon-agent before the upgrade and the versions
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: [/root/upgrade-agent-pid, /root/upgrade-versions.json]
+      register: recorded
+
+    - name: Read the process of axon-agent
+      ansible.builtin.command:
+        argv: [systemctl, show, -p, MainPID, --value, axon-agent]
+      register: agent_pid
+      changed_when: false
+
+    - name: Check that axon-agent was upgraded and restarted, and Cassandra was not restarted
+      ansible.builtin.assert:
+        that:
+          - after.packages['axon-agent'] is match((versions.G2 | regex_escape) ~ '(-|$)')
+          - after.packages[axon_java_agent] is match((versions.J1 | regex_escape) ~ '(-|$)')
+          - agent_pid.stdout | trim not in ['', '0', recorded.results[0].content | b64decode | trim]
+          - after.cassandra.pid == before.cassandra.pid
+          - after.cassandra.started == before.cassandra.started
+        fail_msg: >-
+          axon-agent {{ before.packages['axon-agent'] }} -> {{ after.packages['axon-agent'] }} (wanted {{ versions.G2 }}),
+          {{ axon_java_agent }} {{ after.packages[axon_java_agent] | default('missing') }} (wanted {{ versions.J1 }}),
+          axon-agent process {{ recorded.results[0].content | b64decode | trim }} -> {{ agent_pid.stdout | trim }},
+          Cassandra process {{ before.cassandra }} -> {{ after.cassandra }}.
+      vars:
+        before: "{{ (states.stdout | from_json).before }}"
+        after: "{{ (states.stdout | from_json).after }}"
+        versions: "{{ recorded.results[1].content | b64decode | from_json }}"

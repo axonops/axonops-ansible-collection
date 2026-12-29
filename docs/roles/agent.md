@@ -4,6 +4,8 @@
 
 The `agent` role installs and configures the AxonOps Agent on Cassandra nodes. The AxonOps Agent collects metrics, logs, and diagnostic information from your Apache Cassandra or DataStax Enterprise (DSE) clusters and sends them to the AxonOps Server for monitoring and analysis.
 
+To upgrade the agents on a running Cassandra cluster, use the playbook `axonops.axonops.upgrade_agents`: see [AxonOps agents](../upgrading.md#axonops-agents).
+
 ## Requirements
 
 - Ansible 2.9 or higher
