@@ -397,6 +397,16 @@ node down, and a Java agent upgrade without and with the Cassandra restart on a 
 other than 9042. Unit tests in `tests/unit/playbooks/` check how the targets are worked out and
 how the port and `cassandra.yaml` are read from the Cassandra command line.
 
+## AxonOps Server
+
+### Configuration file mode
+
+The `server` role now writes `/etc/axonops/axon-server.yml` with mode `0640`, owner and group `axonops`. Older releases of the collection wrote it with mode `0644`. The file holds the search database, CQL and LDAP passwords and the license key.
+
+- On the first run after the upgrade, the template task reports a change on every host whose file still has mode `0644`, and the handler restarts `axon-server`. Agents lose their connection for a short time and reconnect. Run that first play at a quiet time, or with `serial` when there is more than one server.
+- Scripts or tools that read `axon-server.yml` as a user outside the `axonops` group (for example backup or health check scripts) can no longer read it. Add that user to the `axonops` group, or read the file as root.
+- The template task has `diff: false`, so `--check --diff` no longer shows any change to `axon-server.yml`, not only the secrets. Review changes to TLS, retention or other settings in the inventory instead.
+
 ## Recovery after a failed upgrade
 
 | Situation | What to do |
