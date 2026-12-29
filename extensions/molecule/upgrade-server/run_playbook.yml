@@ -1,0 +1,37 @@
+---
+# Runs upgrade_server in its own ansible-playbook process and checks its result. Variables:
+# case.extra (settings for -e), case.inventory (settings for the axonops_server group, in an
+# extra inventory file), case.check (run with --check), case.messages (text the output must
+# contain) and case.ok (the run must succeed; without it the run must fail). The output is in
+# run.stdout, as JSON.
+#
+# axon_server_version: latest has to come from the inventory: with -e, upgrade_server refuses it.
+- name: Write the inventory settings of the case
+  ansible.builtin.copy:
+    dest: "{{ inventory_dir | dirname }}/upgrade-server-case.yml"
+    content: "{{ {'axonops_server': {'vars': case.inventory | default({})}} | to_nice_yaml }}"
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
+- name: "Run upgrade_server with {{ {'-e': case.extra | default({}), 'inventory': case.inventory | default({}), 'check': case.check | default(false)} | to_json }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ansible-playbook', '-i', inventory_dir, '-i', inventory_dir | dirname ~ '/upgrade-server-case.yml',
+          playbook_dir ~ '/../../../playbooks/upgrade_server.yml', '-e', case.extra | default({}) | to_json]
+         + (['--check'] if case.check | default(false) else []) }}
+  environment:
+    # Plain output, with each message on one line.
+    ANSIBLE_STDOUT_CALLBACK: ansible.builtin.json
+    ANSIBLE_NOCOLOR: "1"
+    ANSIBLE_FORCE_COLOR: "0"
+  delegate_to: localhost
+  become: false
+  register: run
+  changed_when: false
+  # The output is read here and not through a task var: in a looped include,
+  # ansible-core 2.17 gives such a var an empty value in failed_when.
+  failed_when: >-
+    (run.rc == 0) != (case.ok | default(false))
+    or case.messages | reject('in', run.stdout ~ run.stderr) | list | length > 0
