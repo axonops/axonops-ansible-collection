@@ -80,13 +80,15 @@
 
     # Only a superuser can read system_auth.roles. The check does not fail, so that a login without
     # the superuser right gets the message below.
+    # QUORUM, because step 2 has not run yet: a new cluster has one copy of system_auth with
+    # SimpleStrategy, and LOCAL_QUORUM fails when that copy is in another datacenter.
     - name: Read the roles
       ansible.builtin.include_tasks: cql.yml
       vars:
         _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
         _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
         _cassandra_access_cql: |
-          CONSISTENCY LOCAL_QUORUM;
+          CONSISTENCY QUORUM;
           SELECT JSON role, is_superuser FROM system_auth.roles;
         _cassandra_access_cql_secret: false
         _cassandra_access_cql_check: true

@@ -117,3 +117,7 @@
     _cassandra_access_cql_secret: false
     _cassandra_access_cql_changed: true
   when: _cassandra_access_users_drop | length > 0
+
+- name: Clear the auth caches after the drops
+  ansible.builtin.include_tasks: caches.yml
+  when: _cassandra_access_users_drop | length > 0
