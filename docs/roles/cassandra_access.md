@@ -50,7 +50,7 @@ The role does not use the `community.cassandra` collection, so the collection ne
 
 ## How CQL runs
 
-All CQL runs once, on the first host of `cassandra_access_group`, with `cqlsh`. This holds with `--limit` too: the CQL still runs on the first host of the group, also when that host is not in the play. Each batch of CQL runs as one login:
+All CQL runs once, on the first host of `cassandra_access_group`, with `cqlsh`. This holds with `--limit` too: the CQL still runs on the first host of the group, also when that host is not in the play. When the first host has no facts, the role reads its network facts, so that `cassandra_access_address` is still the address of the first host. Each batch of CQL runs as one login:
 
 1. A temporary folder is created in the temp folder of the host, mode `0700`, owner root. Its name starts with `cassandra-access-`.
 2. The login goes into `credentials` in that folder, mode `0600`, in the format of `cqlsh --credentials`.
@@ -58,7 +58,7 @@ All CQL runs once, on the first host of `cassandra_access_group`, with `cqlsh`. 
 4. The CQL goes to `cqlsh` on stdin.
 5. The folder is removed in an `always` section, also when the batch fails.
 
-No password goes on a command line, into a task name or into a message. The tasks that write a login file, and the `cqlsh` task, have `no_log: true` and `diff: false`. A batch fails when `cqlsh` returns an error code, or when stderr holds `<stdin>:`, the prefix of an error in a statement read from stdin. Reads use `SELECT JSON`, so no table output is parsed. Each read starts with `CONSISTENCY LOCAL_QUORUM`.
+No password goes on a command line, into a task name or into a message. The tasks that write a login file, and the `cqlsh` task, have `no_log: true` and `diff: false`. A batch fails when `cqlsh` returns an error code, or when stderr holds `<stdin>:`, the prefix of an error in a statement read from stdin. Reads use `SELECT JSON`, so no table output is parsed. Each read starts with `CONSISTENCY LOCAL_QUORUM`, except the first read of `system_auth.roles`, which uses `QUORUM`. It runs before the replication is set, and on a new cluster with several datacenters the only copy can be in another datacenter.
 
 The role counts a login as refused only when `cqlsh` reports `AuthenticationFailed` with "Provided username ... and/or password are incorrect" or "... is not permitted to log in". These are the messages of Cassandra 4.1 and 5.0 for a wrong password and for a role without the login right. Any other failure, for example a connection error or "Unable to perform authentication", is not a refusal. The role tries such a login again, then stops with the output of `cqlsh`.
 
@@ -278,7 +278,7 @@ chmod 600 ~/.cassandra/credentials
 
 Cassandra caches logins, roles and permissions on each node. The cassandra role sets `cassandra_credentials_update_interval` and `cassandra_roles_update_interval` to 1 minute. Without help, a new password or a removed login right takes effect only when the cache entry is refreshed, so the old password can still work for a while.
 
-After a change of a password, a login right, a role grant or a permission, the role runs these commands on each host:
+After a change of a password, a login right, a role grant or a permission, and after it drops a role or a user, the role runs these commands on each host:
 
 ```bash
 nodetool invalidatecredentialscache
@@ -341,7 +341,7 @@ When no superuser can log in, the role cannot help. The Apache Cassandra documen
 - The role does not change the password of the new superuser.
 - The role never revokes a permission or a role.
 - Logins with a client certificate are not supported.
-- Every Molecule scenario has one node. The paths for several nodes and datacenters are not tested.
+- Every Molecule scenario has one node. The paths for several nodes and datacenters were tested by hand, on Cassandra 5.0.9 with three nodes in two datacenters. CI does not test them.
 - CQL runs on the first host of the group, also with `--limit`.
 - Check mode only checks the settings.
 - One run at a time against a cluster. A second run at the same time removes the login folders of the first.
@@ -396,7 +396,7 @@ molecule test -s default
 
 | Scenario | What it checks |
 |----------|----------------|
-| `default` | New superuser, `cassandra` disabled, `system_auth` replication and repair, the rights of the four roles, a new password, a removed user, no leftover files, idempotence, the questions above |
+| `default` | New superuser, `cassandra` disabled, `system_auth` replication and repair, the rights of the four roles, a new password, a removed user that is refused at once, no leftover files, idempotence, the questions above |
 | `interrupted` | `molecule_admin` exists, `cassandra` still logs in as a superuser, a repair of `system_auth` is pending, and a killed run left its login folder. The run disables `cassandra`, repairs `system_auth`, removes the marker and removes the folder. |
 | `tls` | Client TLS 1.3 only, PEM files, P-384 only. A connection without TLS is refused. |
 | `keep-default` | `cassandra_access_disable_default_superuser: false` keeps the default login and prints the warning. A role is a member of a role later in the list, and a role is named `select`. |

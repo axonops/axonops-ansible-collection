@@ -79,4 +79,4 @@ cd roles/cassandra_access
 molecule test -s default
 ```
 
-The scenarios are `default`, `interrupted`, `tls`, `keep-default` and `rejected`. Each one installs Cassandra 5.0.9 on one node in `prepare.yml`, so the paths for several nodes are not tested.
+The scenarios are `default`, `interrupted`, `tls`, `keep-default` and `rejected`. Each one installs Cassandra 5.0.9 on one node in `prepare.yml`, so CI does not test the paths for several nodes.
