@@ -1,0 +1,29 @@
+---
+# Checks that the running axon-agent has the Cassandra group and, given cassandra_pid, that the
+# running Cassandra has the axonops group.
+- name: Find the AxonOps agent process
+  ansible.builtin.command:
+    argv: [systemctl, show, -p, MainPID, axon-agent]
+  register: agent_pid
+  changed_when: false
+  until: agent_pid.stdout | regex_replace('^MainPID=', '') | trim not in ['', '0']
+  retries: 12
+  delay: 5
+
+- name: Read the groups of the running processes
+  ansible.builtin.slurp:
+    src: "/proc/{{ item }}/status"
+  loop: "{{ ([cassandra_pid] if cassandra_pid is defined else []) + [agent_pid.stdout | regex_replace('^MainPID=', '') | trim] }}"
+  register: process_status
+
+- name: Read the group ids
+  ansible.builtin.getent:
+    database: group
+
+- name: Check the groups
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.getent_group[cassandra_group][1] in groups_of[-1]
+      - cassandra_pid is not defined or ansible_facts.getent_group.axonops[1] in groups_of[0]
+  vars:
+    groups_of: "{{ process_status.results | map(attribute='content') | map('b64decode') | map('regex_replace', '(?s)^.*\\nGroups:([^\\n]*)\\n.*$', '\\1') | map('split') | list }}"
