@@ -1,0 +1,7 @@
+---
+# Each value has " #" (a YAML comment), ": " (a YAML mapping) and double quotes.
+# Written without quotes, cassandra.yaml reads them back as "in", "out" and "cl".
+# The key is not encrypted. Cassandra is not started, so nothing reads the passwords.
+cassandra_ssl_internode_pem_private_key_password: 'in #ss "q": 1'
+cassandra_ssl_internode_pem_outbound_private_key_password: 'out #ss "q": 2'
+cassandra_ssl_client_pem_private_key_password: 'cl #ss "q": 3'
