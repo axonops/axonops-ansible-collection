@@ -44,6 +44,8 @@ axon_reporting_start_at_boot: true
 # axon_reporting_download_path: ""                 # offline install: path to the .rpm on the control node
 ```
 
+`present` and `latest` start the service and enable it at boot when `axon_reporting_start_at_boot` is true.
+
 Set `axon_dash_reporting_enabled: false` to skip installing the reporting service (for example
 when it runs in a separate container, as in AxonOps SaaS). Note that `axon_dash_reporting_url` is
 **independent** of `axon_dash_reporting_enabled`: disabling the local install does not blank the

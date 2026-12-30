@@ -1,0 +1,21 @@
+---
+- name: "Check that {{ saml_unreadable }} is reported"
+  block:
+    - name: Include the role with settings that cannot be read
+      ansible.builtin.include_role:
+        name: server
+      vars:
+        axon_server_org_name: test-org
+        axon_server_saml_enabled: true
+        axon_server_saml_setting: "{{ lookup('ansible.builtin.vars', saml_unreadable) }}"
+
+    - name: Fail if the settings were accepted
+      ansible.builtin.fail:
+        msg: The role accepted settings that cannot be read.
+  rescue:
+    - name: The error names the variable and does not print the key
+      ansible.builtin.assert:
+        that:
+          - "'axon_server_saml_setting' in ansible_failed_result.msg"
+          - "'molecule-secret-key' not in (ansible_failed_result | string)"
+        quiet: true

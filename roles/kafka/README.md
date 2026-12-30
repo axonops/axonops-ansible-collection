@@ -169,7 +169,7 @@ Full-security cluster with mTLS, SCRAM-SHA-512 authentication, topic ACLs, and t
 
 | Variable | Default | Effect |
 |----------|---------|--------|
-| `kafka_start_on_install` | `false` | When `false`, the role installs and configures Kafka but does not start the service. Start it manually after validating the cluster. When `true`, the role starts the `kafka` service and waits for ports 9092 (broker) and 9093 (controller) to be reachable. |
+| `kafka_start_on_install` | `false` | When `false`, the role installs and configures Kafka but does not start the service. Start it manually after validating the cluster. A node that is already running still restarts when its configuration changes; a stopped node stays stopped. When `true`, the role starts the `kafka` service and waits for ports 9092 (broker) and 9093 (controller) to be reachable. |
 | `kafka_start_on_boot` | `false` | Controls `systemctl enable` independently of `kafka_start_on_install`. Enabling at boot does not start the service during the play. |
 
 SCRAM user creation, ACL application, and topic management all require a running broker — they are skipped automatically when `kafka_start_on_install: false`.
@@ -337,7 +337,7 @@ Listeners and the controller quorum voter list are derived automatically from th
 | `kafka_log_retention_bytes` | Maximum retained bytes per partition. `-1` disables the byte-based limit. | int | no | -1 |
 | `kafka_log_segment_bytes` | Maximum size of a single log segment file in bytes (1 GiB by default). | int | no | 1073741824 |
 | `kafka_log_retention_check_interval_ms` | How often the log cleaner checks for segments to delete, in milliseconds. | int | no | 300000 |
-| `kafka_start_on_install` | Start the Kafka service during the play. Leaving this `false` and starting Kafka manually after validating the cluster is recommended. SCRAM users, ACLs and topics are only applied when this is `true`. | bool | no | False |
+| `kafka_start_on_install` | Start the Kafka service during the play. Leaving this `false` and starting Kafka manually after validating the cluster is recommended. When `false`, a running node still restarts on a configuration change, and a stopped node stays stopped. SCRAM users, ACLs and topics are only applied when this is `true`. | bool | no | False |
 | `kafka_start_on_boot` | Enable the Kafka service at boot. | bool | no | False |
 | `kafka_configure_firewall` | Open Kafka ports in `firewalld` or `ufw` if either is active. Opens 9092 (broker) and 9093 (controller) only for the roles this node runs. | bool | no | True |
 | `kafka_topics` | Topics to create if they do not already exist. Requires `kafka_start_on_install=true` or a running broker. | list of dicts of 'kafka_topics' options | no | [] |

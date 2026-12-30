@@ -338,6 +338,8 @@ rm -rf /opt/jemalloc/5.3.1
 
 ### SSL/TLS Configuration
 
+The task that copies `cassandra_ssl_files` and the task that renders `cassandra.yaml` set `diff: false`, because these files hold private keys and keystore passwords. A play run with `--diff` (or `--check --diff`) shows no diff for them. The tasks still report `changed` when the content changes, but print no content. The other configuration files, such as `cassandra-env.sh` and `jvm-server.options`, still show their diffs.
+
 #### JKS (default)
 
 | Variable | Default | Description |
@@ -377,7 +379,7 @@ Cassandra 4.1 introduced `PEMBasedSslContextFactory`, which accepts PEM-encoded 
 | `cassandra_ssl_client_keystore_file` | Key and certificates for client connections |
 | `cassandra_ssl_client_truststore_file` | Trusted client certificates, needed only with `cassandra_ssl_client_require_client_auth: true` |
 
-`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. Do not use `--diff` when the role copies a PEM key, because the diff shows the key.
+`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. A play run with `--diff` does not show the content of these files.
 
 Cassandra also reads the files when TLS is off: if the key file exists, it accepts both encrypted and unencrypted connections.
 
