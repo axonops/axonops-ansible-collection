@@ -228,7 +228,7 @@ make cassandra ENVIRONMENT=stg-01 EXTRA="--check --diff"
 -   `make common`: Applies OS hardening and base system configuration
 -   `make cassandra`: Deploys Java, Apache Cassandra, and the AxonOps agent
 -   `make alerts`: Configures alerts, dashboards, backups, and integrations in AxonOps
--   `make rolling-restart`: Performs a safe, zero-downtime restart of the Cassandra cluster
+-   `make rolling-restart`: Restarts Cassandra one node at a time
 
 **Makefile Environment Variables:**
 
@@ -341,7 +341,7 @@ To update Cassandra configuration files (`cassandra.yaml`, etc.) without reinsta
     ```
 
 2.  **Perform a Rolling Restart**:
-    The changes will not take effect until the Cassandra service is restarted. Use the rolling restart playbook to do this without downtime.
+    The changes will not take effect until the Cassandra service is restarted. Use the rolling restart playbook to restart the nodes one at a time.
     ```bash
     make rolling-restart ENVIRONMENT=stg-01
     ```
@@ -349,11 +349,15 @@ To update Cassandra configuration files (`cassandra.yaml`, etc.) without reinsta
 
 ### Performing a Rolling Restart
 
-The [rolling-restart.yml](rolling-restart.yml) playbook provides a safe way to restart the cluster. For each node, it:
-1.  Verifies the node is healthy (`UN` status).
+The [rolling-restart.yml](rolling-restart.yml) playbook runs `axonops.axonops.rolling_restart`, which restarts the cluster one node at a time. For each node, it:
+1.  Checks that every node in the cluster is up and normal (`UN` in `nodetool status`), and stops if one is not.
 2.  Drains the node (`nodetool drain`).
-3.  Stops and starts the Cassandra service.
-4.  Waits for the node to rejoin the cluster and become healthy again before proceeding to the next one.
+3.  Restarts the Cassandra service.
+4.  Waits until the node accepts client connections and every node is up again, then moves on to the next one.
+
+It does not start stopped nodes: start those first with `sudo systemctl start cassandra`. See [Restart Cassandra one node at a time](../../docs/existing-clusters.md#step-4-restart-cassandra-one-node-at-a-time) for the timeouts and what to do when a node does not come back.
+
+The playbook gets the JMX login from `group_vars`. Pass its other settings, such as `cassandra_restart_timeout`, with `EXTRA="-e cassandra_restart_timeout=1200"`.
 
 To trigger it, run:
 ```bash
