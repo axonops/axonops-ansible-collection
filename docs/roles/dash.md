@@ -193,6 +193,9 @@ Set `axon_dash_logrotate_enabled` back to `false` to remove the file. The logs a
   hosts: axon-server
   become: true
   vars:
+    # AxonOps Server needs Cassandra running
+    cassandra_start_on_install: true
+
     # Server configuration
     axon_server_listen_address: 0.0.0.0
     axon_server_listen_port: 8080

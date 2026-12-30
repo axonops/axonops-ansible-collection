@@ -90,3 +90,91 @@
             that:
               - verify_without_password.rc != 0
               - "'Credentials required' in verify_without_password.stdout ~ verify_without_password.stderr"
+
+# The heap changes on the stopped node and changes back on the running node, so
+# that idempotence finds the node as converge left it.
+- name: Verify the restart on a configuration change
+  hosts: all
+  vars:
+    cassandra_cluster_name: jmx-password
+    cassandra_dc: dc1
+    cassandra_rack: rack1
+    cassandra_install_format: tar
+    cassandra_start_on_install: false
+    cassandra_seeds: "{{ ansible_default_ipv4.address }}"
+    cassandra_cqlsh_venv_enabled: false
+    cassandra_jmx_password: molecule-jmx-password
+    verify_home: "/opt/apache-cassandra-{{ cassandra_version }}"
+  tasks:
+    - name: Skip 4.1, where new nodes do not start yet (see issue 200)
+      ansible.builtin.meta: end_host
+      when: cassandra_version.startswith('4.1')
+
+    - name: Stop Cassandra
+      ansible.builtin.systemd:
+        name: cassandra
+        state: stopped
+
+    - name: Change the heap size of the stopped node
+      ansible.builtin.include_role:
+        name: cassandra
+      vars:
+        cassandra_max_heap_size: 600M
+
+    - name: Run the handlers of the stopped node
+      ansible.builtin.meta: flush_handlers
+
+    - name: Read the state of the stopped node
+      ansible.builtin.command: systemctl show cassandra --property=ActiveState --value
+      register: verify_stopped
+      changed_when: false
+
+    - name: Read the heap size of the stopped node
+      ansible.builtin.command: "grep -rF -- -Xmx600M {{ verify_home }}/conf"
+      register: verify_stopped_heap
+      changed_when: false
+      failed_when: false
+
+    - name: The stopped node was changed but not started
+      ansible.builtin.assert:
+        that:
+          - verify_stopped_heap.rc == 0
+          - verify_stopped.stdout not in ['active', 'activating']
+        fail_msg: "heap: {{ verify_stopped_heap.stdout }}, state: {{ verify_stopped.stdout }}"
+
+    - name: Start Cassandra
+      ansible.builtin.systemd:
+        name: cassandra
+        state: started
+
+    - name: Wait until the node is up
+      ansible.builtin.command: "{{ verify_home }}/bin/nodetool -u cassandra -pwf {{ verify_home }}/conf/jmxremote.password status"
+      register: verify_up
+      changed_when: false
+      until: verify_up.rc == 0 and 'UN ' in verify_up.stdout
+      retries: 30
+      delay: 5
+
+    - name: Read when the running node was started
+      ansible.builtin.command: systemctl show cassandra --property=ActiveEnterTimestampMonotonic --value
+      register: verify_running_before
+      changed_when: false
+
+    - name: Change the heap size of the running node
+      ansible.builtin.include_role:
+        name: cassandra
+      vars:
+        cassandra_max_heap_size: 512M
+
+    - name: Run the handlers of the running node
+      ansible.builtin.meta: flush_handlers
+
+    - name: Read when the running node was restarted
+      ansible.builtin.command: systemctl show cassandra --property=ActiveEnterTimestampMonotonic --value
+      register: verify_running_after
+      changed_when: false
+
+    - name: The running node was restarted
+      ansible.builtin.assert:
+        that: verify_running_after.stdout | int > verify_running_before.stdout | int
+        fail_msg: "Cassandra did not restart: started at {{ verify_running_before.stdout }}, now {{ verify_running_after.stdout }}"

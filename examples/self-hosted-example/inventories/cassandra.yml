@@ -18,6 +18,8 @@ all:
         cassandra_cluster_name: mycluster000
         cassandra_dc: default
         cassandra_rack: rack1
+        # AxonOps Server needs Cassandra running, so the role starts it
+        cassandra_start_on_install: true
         cassandra_start_on_boot: true
         # This is the AxonOps Server host, it can be localhost or the IP of the AxonOps Server
         # Leave empty if you want to use the SaaS environment

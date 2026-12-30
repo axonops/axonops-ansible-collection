@@ -7,6 +7,20 @@
 # on a fresh install, and MUST allow bypassing the guard with
 # cassandra_data_directory_check: false.
 
+- name: Verify that the first install left Cassandra stopped
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read when Cassandra was last started
+      ansible.builtin.command: systemctl show cassandra --property=ActiveEnterTimestampMonotonic --value
+      register: verify_last_start
+      changed_when: false
+
+    - name: Cassandra was never started
+      ansible.builtin.assert:
+        that: verify_last_start.stdout == '0'
+        fail_msg: "Cassandra was started although cassandra_start_on_install is false"
+
 - name: Verify data directory migration guard (BDD)
   hosts: all
   gather_facts: false

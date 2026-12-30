@@ -115,6 +115,9 @@ This example is pre-configured for a `dev-001` environment. To deploy it:
     # Deploy Cassandra and the AxonOps agent
     make cassandra
 
+    # New nodes are installed but not started. On each node, one at a time, seeds first, run:
+    # sudo systemctl start cassandra
+
     # Get the token from https://console.axonops.cloud/
     export AXONOPS_TOKEN=yDATnYwCxxxx
     # Configure AxonOps alerts, integrations, etc.
@@ -226,7 +229,7 @@ make cassandra ENVIRONMENT=stg-01 EXTRA="--check --diff"
 **Main Makefile Targets:**
 -   `make prep`: Installs Ansible collections and Python dependencies
 -   `make common`: Applies OS hardening and base system configuration
--   `make cassandra`: Deploys Java, Apache Cassandra, and the AxonOps agent
+-   `make cassandra`: Deploys Java, Apache Cassandra, and the AxonOps agent. New nodes are not started
 -   `make alerts`: Configures alerts, dashboards, backups, and integrations in AxonOps
 -   `make rolling-restart`: Performs a safe, zero-downtime restart of the Cassandra cluster
 
