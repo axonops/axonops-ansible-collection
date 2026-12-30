@@ -34,6 +34,7 @@ ship the relevant OpenJDK package.
 ## Requirements
 
 - Java must be installed before running this role (use `axonops.axonops.java`).
+- The role includes `axonops.axonops.version_check` for the latest version check, so install the collection (`ansible-galaxy collection install axonops.axonops`), not only the role folder.
 
 ## Configuration
 
@@ -64,6 +65,19 @@ Set `cassandra_jmx_password` to require a user and password for JMX on 3.11, 4.1
 `cassandra_jmx_user`, `cassandra_jmx_password_file`, `cassandra_jmx_access_file` and `cassandra_jmx_access`. Keep the
 password in Ansible Vault. The role does not show it in `--diff` or verbose output. See
 [JMX Authentication](../../docs/roles/cassandra.md#jmx-authentication).
+
+### Latest version check
+
+Before the install, the role compares `cassandra_version` with the newest Apache release of the same `major.minor` line, from the public Apache `releases.json`. A pin behind it prints a `WARNING` line, and a higher release line prints an `INFO` line. The check never stops the install, unless `apache_version_check_fail_on_outdated` is `true`.
+
+| Variable | Type | Default | Purpose |
+|----------|------|---------|---------|
+| `apache_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `apache_version_check_url` | str | `https://projects.apache.org/json/foundation/releases.json` | The release list, or a mirror that serves the same JSON object |
+| `apache_version_check_host` | str | `localhost` | The host the request runs from |
+| `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change |
+
+`ansible-playbook -i inventory axonops.axonops.check_apache_versions` reports the installed version against the latest releases. See [Latest version check](../../docs/roles/cassandra.md#latest-version-check) for the messages and the rules.
 
 ## cqlsh on modern Python (3.12+)
 

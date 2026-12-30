@@ -239,3 +239,81 @@ def fetch_json(url, max_bytes, timeout=TIMEOUT):
     if outcome["data"] is None:
         return None, outcome["reason"]
     return outcome["data"], ""
+
+
+# Apache Cassandra and Kafka: the releases.json of projects.apache.org.
+
+APACHE_RELEASES_URL = "https://projects.apache.org/json/foundation/releases.json"
+# The project keys of releases.json and the prefix of their server release names.
+APACHE_PREFIXES = {"cassandra": "Cassandra", "kafka": "Kafka"}
+APACHE_MAX_BYTES = 10 * 1024 * 1024
+
+
+def apache_release_lines(release_map, prefix):
+    """Return {"major.minor": "x.y.z"}, the newest server release of each line.
+
+    Only names that are exactly "<prefix>-x.y.z" count: pre-releases, other
+    artefacts (drivers, sidecar) and names with fewer or more numbers are
+    ignored. The dates are not used. A value that is not a dict gives {}.
+    """
+    if not isinstance(release_map, dict):
+        return {}
+    pattern = re.compile(r"%s-([0-9]+)\.([0-9]+)\.([0-9]+)\Z" % re.escape(prefix))
+    newest = {}
+    for name in release_map:
+        if not isinstance(name, str):
+            continue
+        match = pattern.match(name)
+        if match is None:
+            continue
+        parsed = tuple(int(part) for part in match.groups())
+        line = parsed[:2]
+        if line not in newest or parsed > newest[line]:
+            newest[line] = parsed
+    return dict(("%d.%d" % line, format_version(parsed)) for line, parsed in newest.items())
+
+
+def line_of(version):
+    """Return the "major.minor" line of a version string, or "" when it has no leading x.y.z."""
+    parsed = parse_version(version)
+    if parsed is None:
+        return ""
+    return "%d.%d" % parsed[:2]
+
+
+_LINE = re.compile(r"[0-9]+\.[0-9]+\Z")
+_RELEASE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\Z")
+
+
+def _line_key(line):
+    return tuple(int(part) for part in line.split("."))
+
+
+def _clean_lines(lines):
+    """Keep the entries of a lines dict whose key is "x.y" and whose value is "x.y.z" in that line."""
+    if not isinstance(lines, dict):
+        return {}
+    return dict((line, latest) for line, latest in lines.items()
+                if isinstance(line, str) and _LINE.match(line)
+                and isinstance(latest, str) and _RELEASE.match(latest) and line_of(latest) == line)
+
+
+def apache_hint(version, lines):
+    """Compare a version with the newest release of its line and with the highest line.
+
+    lines is the result of apache_release_lines; other entries are dropped. A
+    version without a leading x.y.z, or whose line is not in lines, gets no
+    hint. The development build rule of the AxonOps check does not apply.
+    """
+    hint = {"line": line_of(version), "latest_in_line": "", "upgrade_available": False,
+            "newer_line": "", "newer_line_latest": ""}
+    lines = _clean_lines(lines)
+    if hint["line"] not in lines:
+        return hint
+    hint["latest_in_line"] = lines[hint["line"]]
+    hint["upgrade_available"] = version_status(version, hint["latest_in_line"], dev_rule=False) == "upgrade_available"
+    higher = [line for line in lines if _line_key(line) > _line_key(hint["line"])]
+    if higher:
+        hint["newer_line"] = max(higher, key=_line_key)
+        hint["newer_line_latest"] = lines[hint["newer_line"]]
+    return hint

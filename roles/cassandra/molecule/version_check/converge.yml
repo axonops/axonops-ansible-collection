@@ -1,0 +1,223 @@
+---
+# Cases of the Apache release check, in order. The stub says 5.0.10 and 4.1.12
+# are the latest releases of their lines.
+- name: Apache version check (0) report before the install
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Mark the start of the converge run
+      ansible.builtin.debug:
+        msg: Apache version check of the cassandra role
+
+- name: Run the report playbook with nothing installed
+  ansible.builtin.import_playbook: axonops.axonops.check_apache_versions
+  vars:
+    apache_version_check_url: http://127.0.0.1:38280/json/foundation/releases.json
+
+- name: Apache version check, nothing reported before the install
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert a host with no Cassandra symlink or package gets no entry
+      ansible.builtin.assert:
+        that:
+          - apache_latest_releases.checked
+          - apache_version_check_results == {}
+
+- name: Apache version check (a) fail on an old pin before the install
+  hosts: all
+  vars:
+    cassandra_cluster_name: default
+    cassandra_dc: default
+    cassandra_rack: rack1
+    cassandra_max_heap_size: 512M
+    cassandra_start_on_boot: false
+    cassandra_install_format: tar
+  tasks:
+    - name: Run the role with a pin behind the latest release of its line
+      block:
+        - name: Include the cassandra role
+          ansible.builtin.include_role:
+            name: cassandra
+          vars:
+            cassandra_version: "5.0.9"
+            apache_version_check_fail_on_outdated: true
+            apache_version_check_url: http://127.0.0.1:38281/json/foundation/releases.json
+
+        - name: Fail if the role went on
+          ansible.builtin.fail:
+            msg: The role installed an old pin with apache_version_check_fail_on_outdated set
+      rescue:
+        - name: Record the failure message
+          ansible.builtin.set_fact:
+            _fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Look for the install folder
+      ansible.builtin.stat:
+        path: /opt/apache-cassandra-5.0.9
+      register: _install_dir
+
+    - name: Assert the role failed with the message before the download
+      ansible.builtin.assert:
+        that:
+          - _fail_msg == _expected
+          - not _install_dir.stat.exists
+          - apache_version_check_results.cassandra == _result
+      vars:
+        _expected: >-
+          WARNING: Apache Cassandra 5.0.9 is pinned (cassandra_version), but the latest 5.0 release is 5.0.10.
+          Set apache_version_check_fail_on_outdated: false to allow it.
+        _result:
+          component: cassandra
+          installed: ""
+          pinned: "5.0.9"
+          line: "5.0"
+          latest_in_line: "5.0.10"
+          upgrade_available: true
+          newer_line: ""
+          newer_line_latest: ""
+
+- name: Apache version check (b) a full run with a pin behind its line
+  hosts: all
+  vars:
+    cassandra_cluster_name: default
+    cassandra_dc: default
+    cassandra_rack: rack1
+    cassandra_max_heap_size: 512M
+    cassandra_version: "5.0.9"
+    cassandra_start_on_boot: false
+    cassandra_install_format: tar
+    apache_version_check_url: http://127.0.0.1:38282/json/foundation/releases.json
+  pre_tasks:
+    # bug in the container we use for testing
+    - name: "Create /usr/share/man/man1/"
+      ansible.builtin.file:
+        path: /usr/share/man/man1/
+        state: directory
+        mode: "0755"
+  roles:
+    - role: java
+      vars:
+        java_use_zulu: true
+    - role: cassandra
+  post_tasks:
+    - name: Read the Cassandra symlink
+      ansible.builtin.stat:
+        path: /opt/cassandra
+      register: _link
+
+    - name: Assert the warning did not stop the install
+      ansible.builtin.assert:
+        that:
+          - apache_latest_releases.checked
+          - "apache_latest_releases.releases.cassandra == {'4.1': '4.1.12', '5.0': '5.0.10'}"
+          - apache_version_check_results.cassandra.installed == ''
+          - apache_version_check_results.cassandra.pinned == '5.0.9'
+          - apache_version_check_results.cassandra.latest_in_line == '5.0.10'
+          - apache_version_check_results.cassandra.upgrade_available
+          - apache_version_check_results.cassandra.newer_line == ''
+          - _link.stat.islnk
+          - _link.stat.lnk_source == '/opt/apache-cassandra-5.0.9'
+
+- name: Apache version check (c) a pin equal to the latest of its line, with a newer line
+  hosts: all
+  gather_facts: false
+  vars:
+    apache_version_check_url: http://127.0.0.1:38283/json/foundation/releases.json
+    apache_version_check_fail_on_outdated: true
+  tasks:
+    - name: Run the check only
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: cassandra
+        version_check_pinned: "4.1.12"
+
+    - name: Assert no upgrade, the newer line, and the installed version from the symlink
+      ansible.builtin.assert:
+        that:
+          - apache_version_check_results.cassandra == _result
+      vars:
+        _result:
+          component: cassandra
+          installed: "5.0.9"
+          pinned: "4.1.12"
+          line: "4.1"
+          latest_in_line: "4.1.12"
+          upgrade_available: false
+          newer_line: "5.0"
+          newer_line_latest: "5.0.10"
+
+- name: Apache version check (d) a stopped site
+  hosts: all
+  gather_facts: false
+  vars:
+    # Nothing listens on this port.
+    apache_version_check_url: http://127.0.0.1:38284/json/foundation/releases.json
+    apache_version_check_fail_on_outdated: true
+  tasks:
+    - name: Run the check only
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: cassandra
+        version_check_pinned: "5.0.9"
+
+    - name: Assert the play went on without a result
+      ansible.builtin.assert:
+        that:
+          - not apache_latest_releases.checked
+          - apache_latest_releases.reason | length > 0
+          - apache_latest_releases.releases == {}
+          - apache_version_check_results.cassandra.latest_in_line == ''
+          - not apache_version_check_results.cassandra.upgrade_available
+
+- name: Apache version check (e) turned off
+  hosts: all
+  gather_facts: false
+  vars:
+    # The stub listens here, and verify.yml checks it got no request.
+    apache_version_check_url: http://127.0.0.1:38285/json/foundation/releases.json
+    apache_version_check_enabled: false
+  tasks:
+    - name: Remember the results so far
+      ansible.builtin.set_fact:
+        _results_before: "{{ apache_version_check_results }}"
+
+    - name: Run the check only
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: cassandra
+        version_check_pinned: "5.0.9"
+
+    - name: Assert nothing was checked
+      ansible.builtin.assert:
+        that:
+          - not apache_latest_releases.checked
+          - apache_latest_releases.reason == 'the check is turned off'
+          - apache_version_check_results == _results_before
+
+    - name: Start from empty results
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] the fact the role sets
+        apache_version_check_results: {}
+
+- name: Run the report playbook after the install
+  ansible.builtin.import_playbook: axonops.axonops.check_apache_versions
+  vars:
+    apache_version_check_url: http://127.0.0.1:38286/json/foundation/releases.json
+
+- name: Apache version check report after the install
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert the report reads the symlink, not the older folder
+      ansible.builtin.assert:
+        that:
+          - apache_version_check_results.keys() | list == ['cassandra']
+          - apache_version_check_results.cassandra.installed == '5.0.9'
+          - apache_version_check_results.cassandra.pinned == ''
+          - apache_version_check_results.cassandra.upgrade_available

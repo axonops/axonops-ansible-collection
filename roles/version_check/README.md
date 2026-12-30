@@ -92,3 +92,21 @@ Each host gets two facts:
 ```
 
 See [docs/roles/version_check.md](../../docs/roles/version_check.md) for the comparison rules and limits.
+
+## Apache Cassandra and Kafka
+
+The `cassandra` and `kafka` roles run a second check with `tasks_from: apache`. It compares `cassandra_version` or `kafka_version` with the newest Apache release of the same `major.minor` line, from the public Apache `releases.json`, and names a higher line as information only. Pre-releases never count.
+
+| Variable | Type | Default | Description |
+|---|---|---|---|
+| `apache_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `apache_version_check_url` | str | `https://projects.apache.org/json/foundation/releases.json` | The release list, or a mirror that serves the same JSON object |
+| `apache_version_check_host` | str | `localhost` | The host the request runs from |
+| `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change |
+
+```text
+WARNING: Apache Cassandra 4.1.10 is pinned (cassandra_version), but the latest 4.1 release is 4.1.12.
+INFO: A newer Apache Cassandra release line exists: 5.0 (latest 5.0.9).
+```
+
+`ansible-playbook -i inventory axonops.axonops.check_apache_versions` reports the installed versions. The facts are `apache_latest_releases` and `apache_version_check_results`. See [Apache Cassandra and Kafka](../../docs/roles/version_check.md#apache-cassandra-and-kafka).

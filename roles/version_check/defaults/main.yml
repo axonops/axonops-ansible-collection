@@ -10,3 +10,13 @@ axonops_version_check_url: https://version.axonops.cloud/api/public/versions  # 
 axonops_version_check_host: localhost  # noqa: var-naming[no-role-prefix] shared name
 # true: a pinned version older than the latest release fails before any package changes.
 axonops_version_check_fail_on_outdated: false  # noqa: var-naming[no-role-prefix] shared name
+
+# Apache Cassandra and Kafka against the latest release of their line.
+# false: no request is made and no hint is shown.
+apache_version_check_enabled: true  # noqa: var-naming[no-role-prefix] shared by the cassandra and kafka roles
+# The Apache release list, or an internal mirror that serves the same JSON object.
+apache_version_check_url: https://projects.apache.org/json/foundation/releases.json  # noqa: var-naming[no-role-prefix] shared name
+# The host the request runs from. It needs Python and access to the URL.
+apache_version_check_host: localhost  # noqa: var-naming[no-role-prefix] shared name
+# true: a pin behind the latest release of its line fails before any download or package change.
+apache_version_check_fail_on_outdated: false  # noqa: var-naming[no-role-prefix] shared name

@@ -1,4 +1,6 @@
 """Version parsing, comparison and fetching for the latest version check."""
+import json
+import pathlib
 import socket
 import time
 
@@ -297,3 +299,146 @@ def test_fetch_deadline_covers_every_step():
     assert data is None
     assert reason == "no answer within 5 seconds"
     assert 4.9 <= seconds <= 5.5
+
+
+# Apache release lines (the Apache releases.json).
+
+FIXTURE = pathlib.Path(__file__).resolve().parents[2] / "fixtures" / "apache_releases.json"
+
+
+def apache_fixture():
+    return json.loads(FIXTURE.read_text())
+
+
+def test_apache_server_names_only():
+    data = apache_fixture()
+    assert versions.apache_release_lines(data["cassandra"], "Cassandra") == {
+        "3.11": "3.11.19", "4.0": "4.0.21", "4.1": "4.1.12", "5.0": "5.0.9"}
+    assert versions.apache_release_lines(data["kafka"], "Kafka") == {
+        "4.0": "4.0.2", "4.1": "4.1.2", "4.2": "4.2.2", "4.3": "4.3.2", "4.4": "4.4.0"}
+
+
+def test_apache_other_artefacts_ignored():
+    names = {"Cassandra-Java-Driver-9.9.9": "", "Cassandra-Gocql-Driver-9.9.9": "", "Cassandra-Analytics-9.9.9": "",
+             "Cassandra-Sidecar-9.9.9": "", "Kafka-5.0.0": "", "Cassandra-5.0.9": ""}
+    assert versions.apache_release_lines(names, "Cassandra") == {"5.0": "5.0.9"}
+
+
+@pytest.mark.parametrize("name", ["Cassandra-6.0-alpha2", "Cassandra-5.0-beta1", "Cassandra-5.0.0-rc1",
+                                  "Cassandra-5.0.10-rc1", "Cassandra-5.0.10-beta1", "Cassandra-5.0.10-alpha1",
+                                  "Kafka-4.0.0-rc2", "Kafka-0.8.2-beta", "Kafka-0.7.0-incubating"])
+def test_apache_prerelease_ignored(name):
+    prefix = name.split("-")[0]
+    lines = versions.apache_release_lines({name: "2026-01-01", prefix + "-4.1.1": "2026-01-01"}, prefix)
+    assert lines == {"4.1": "4.1.1"}
+
+
+@pytest.mark.parametrize("name", ["Cassandra-", "Cassandra-5", "Cassandra-5.0", "Kafka-0.10.2.1", "Cassandra 5.0.9",
+                                  "cassandra-5.0.9", "Cassandra-5.0.9\n", "Cassandra-5.0.9-1", "Cassandra-v5.0.9",
+                                  "XCassandra-5.0.9", "Cassandra-5.0.9.1",
+                                  "Cassandra-\uff15.0.9", "Cassandra-5.0.9\x1b[0m"])
+def test_apache_malformed_names_ignored(name):
+    prefix = "Kafka" if name.startswith("Kafka") else "Cassandra"
+    assert versions.apache_release_lines({name: "2026-01-01"}, prefix) == {}
+
+
+@pytest.mark.parametrize("value", [None, [], "text", 3, ["Cassandra-5.0.9"]])
+def test_apache_project_not_object(value):
+    assert versions.apache_release_lines(value, "Cassandra") == {}
+
+
+def test_apache_dates_not_used():
+    names = {"Cassandra-4.1.12": None, "Cassandra-4.1.9": {"not": "a date"}, 7: "Cassandra-9.9.9"}
+    assert versions.apache_release_lines(names, "Cassandra") == {"4.1": "4.1.12"}
+
+
+def test_latest_per_line():
+    names = {"Cassandra-4.1.9": "", "Cassandra-4.1.12": "", "Cassandra-4.1.10": "", "Cassandra-4.0.21": ""}
+    assert versions.apache_release_lines(names, "Cassandra") == {"4.0": "4.0.21", "4.1": "4.1.12"}
+
+
+@pytest.mark.parametrize("version, line", [("5.0.9", "5.0"), ("5.0.9-1", "5.0"), ("4.1.12", "4.1"),
+                                           ("3.11.19", "3.11"), ("5.0", ""), ("latest", ""), ("", ""), (None, "")])
+def test_line_of(version, line):
+    assert versions.line_of(version) == line
+
+
+LINES = {"4.0": "4.0.21", "4.1": "4.1.12", "5.0": "5.0.9"}
+
+
+def hint(version, lines=None):
+    return versions.apache_hint(version, LINES if lines is None else lines)
+
+
+def test_newer_patch():
+    assert hint("4.1.10") == {"line": "4.1", "latest_in_line": "4.1.12", "upgrade_available": True,
+                              "newer_line": "5.0", "newer_line_latest": "5.0.9"}
+
+
+def test_equal_patch():
+    assert hint("4.1.12") == {"line": "4.1", "latest_in_line": "4.1.12", "upgrade_available": False,
+                              "newer_line": "5.0", "newer_line_latest": "5.0.9"}
+
+
+def test_pinned_newer_than_latest():
+    assert hint("5.0.11") == {"line": "5.0", "latest_in_line": "5.0.9", "upgrade_available": False,
+                              "newer_line": "", "newer_line_latest": ""}
+
+
+def test_newer_line_only():
+    found = hint("4.0.21")
+    assert found["upgrade_available"] is False
+    # Only the highest line counts, not 4.1.
+    assert (found["newer_line"], found["newer_line_latest"]) == ("5.0", "5.0.9")
+
+
+def test_newer_line_compared_numerically():
+    found = hint("3.11.19", {"3.11": "3.11.19", "3.2": "3.2.1", "4.0": "4.0.21", "10.0": "10.0.1", "9.1": "9.1.0"})
+    assert (found["newer_line"], found["newer_line_latest"]) == ("10.0", "10.0.1")
+
+
+def test_line_not_in_source():
+    assert hint("5.1.0") == {"line": "5.1", "latest_in_line": "", "upgrade_available": False,
+                             "newer_line": "", "newer_line_latest": ""}
+    assert hint("5.0.9", {}) == {"line": "5.0", "latest_in_line": "", "upgrade_available": False,
+                                 "newer_line": "", "newer_line_latest": ""}
+
+
+@pytest.mark.parametrize("version", ["", "latest", "5.0", "5.x.1", None, 5])
+def test_unparseable_version_is_unknown(version):
+    assert hint(version) == {"line": "", "latest_in_line": "", "upgrade_available": False,
+                             "newer_line": "", "newer_line_latest": ""}
+
+
+def test_package_revision_ignored():
+    assert hint("5.0.9-1") == {"line": "5.0", "latest_in_line": "5.0.9", "upgrade_available": False,
+                               "newer_line": "", "newer_line_latest": ""}
+    assert hint("5.0.8-1")["upgrade_available"] is True
+
+
+def test_dev_build_rule_not_applied():
+    assert versions.apache_hint("1.0.0", {"1.0": "1.0.2"})["upgrade_available"] is True
+    assert versions.apache_hint("0.0.0", {"0.0": "0.0.1"})["upgrade_available"] is True
+
+
+def test_apache_constants():
+    assert versions.APACHE_PREFIXES == {"cassandra": "Cassandra", "kafka": "Kafka"}
+    assert versions.APACHE_MAX_BYTES == 10 * 1024 * 1024
+
+
+def test_fetch_apache_size_limit(api):
+    api.responses[PATH] = (200, '{"a": "%s"}' % ("x" * versions.APACHE_MAX_BYTES))
+    assert versions.fetch_json(api.url + PATH, versions.APACHE_MAX_BYTES) == (None, "response is larger than 10 MB")
+
+
+@pytest.mark.parametrize("lines", [
+    {"5.0": "5.0.10\n\x1b[31m{{ lookup('env', 'HOME') }}"},
+    {"5.0": "5.1.0"},
+    {"5.0": "v5.0.10"},
+    {"5.0": 5},
+    {"5.0 ": "5.0.10"},
+    {5.0: "5.0.10"},
+])
+def test_apache_hint_drops_odd_entries(lines):
+    found = versions.apache_hint("5.0.9", lines)
+    assert (found["latest_in_line"], found["upgrade_available"]) == ("", False)

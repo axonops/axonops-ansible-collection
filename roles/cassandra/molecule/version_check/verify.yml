@@ -1,0 +1,95 @@
+---
+- name: Verify the requests the stub releases.json got
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the stub request log
+      ansible.builtin.slurp:
+        src: "{{ version_stub_log }}"
+      register: cassandra_stub_log
+
+    - name: Parse the stub request log
+      ansible.builtin.set_fact:
+        cassandra_requests: "{{ cassandra_stub_log.content | b64decode | split('\n') | select | map('from_json') | list }}"
+
+    - name: Assert one request for each case with the check on, and none with it off
+      ansible.builtin.assert:
+        that:
+          - cassandra_requests | selectattr('port', 'equalto', item.port) | list | length == item.count
+        fail_msg: "Port {{ item.port }} ({{ item.case }}) got {{ cassandra_requests | selectattr('port', 'equalto', item.port) | list | length }} requests"
+      loop:
+        - {port: 38280, count: 1, case: "(0) report before the install"}
+        - {port: 38281, count: 1, case: "(a) fail on outdated"}
+        - {port: 38282, count: 1, case: "(b) full run"}
+        - {port: 38283, count: 1, case: "(c) newer line only"}
+        - {port: 38285, count: 0, case: "(e) turned off"}
+        - {port: 38286, count: 1, case: "report after the install"}
+      loop_control:
+        label: "{{ item.case }}"
+
+    - name: Assert every request is a bare GET of the configured path
+      ansible.builtin.assert:
+        that:
+          - item.method == 'GET'
+          - item.path == '/json/foundation/releases.json'
+          - item.body == ''
+          - item.headers.keys() | map('lower') | select('in', ['cookie', 'authorization']) | list == []
+          - item.headers['User-Agent'] == 'ansible-httpget'
+      loop: "{{ cassandra_requests }}"
+      loop_control:
+        label: "{{ item.port }} {{ item.method }} {{ item.path }}"
+
+- name: Verify the messages of the converge run
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _could_not: "Could not check the latest Apache releases at "
+  tasks:
+    # Read once: the log grows with the output of this play.
+    - name: Read the log of the converge run
+      ansible.builtin.set_fact:
+        cassandra_log: >-
+          {{ (lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'ANSIBLE_LOG_PATH'))
+              .split('PLAY [Apache version check (0)'))[-1] }}
+      no_log: true
+
+    - name: Assert each message is printed as expected
+      ansible.builtin.assert:
+        that:
+          - cassandra_log.count(item.text) == item.count
+        fail_msg: "Expected {{ item.count }} of {{ item.text }}, found {{ cassandra_log.count(item.text) }}"
+      loop:
+        # (b): the warning, once.
+        - text: '"msg": "WARNING: Apache Cassandra 5.0.9 is pinned (cassandra_version), but the latest 5.0 release is 5.0.10."'
+          count: 1
+        # (c): no warning for a pin equal to the latest of its line, and the newer line, once.
+        - text: "WARNING: Apache Cassandra 4.1.12 is pinned"
+          count: 0
+        - text: '"msg": "INFO: A newer Apache Cassandra release line exists: 5.0 (latest 5.0.10)."'
+          count: 1
+        # Neither 6.0-alpha2 nor the driver counts as a newer line.
+        - text: "INFO: A newer Apache"
+          count: 1
+        # (d): the could-not-check message, once, and for no other case.
+        - text: "{{ _could_not }}http://127.0.0.1:38284/json/foundation/releases.json: "
+          count: 1
+        - text: "{{ _could_not }}"
+          count: 1
+        # The report: nothing before the install, one line after it.
+        - text: '"msg": "Apache Cassandra 5.0.9: latest 5.0 release 5.0.10: upgrade available"'
+          count: 1
+        - text: '"msg": "Apache Cassandra '
+          count: 1
+        - text: '"msg": "Apache Kafka '
+          count: 0
+      loop_control:
+        label: "{{ item.text }}"
+
+    - name: Assert (a) failed with the fail-on-outdated message
+      ansible.builtin.assert:
+        that:
+          - cassandra_log.count(_text) >= 1
+      vars:
+        _text: >-
+          WARNING: Apache Cassandra 5.0.9 is pinned (cassandra_version), but the latest 5.0 release is 5.0.10.
+          Set apache_version_check_fail_on_outdated: false to allow it.

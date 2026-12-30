@@ -322,6 +322,91 @@ On 3.11 the role uses its own fixed list of cipher suites and ignores both ciphe
 
 See [TLS 1.3 only](#cassandra-50-with-tls-13-only) for an example.
 
+## Latest version check
+
+Before the install, the role compares `cassandra_version` with the newest Apache Cassandra release of the same `major.minor` line. The data is the public release list of the Apache projects, `releases.json`. The check prints hints and never stops the install, unless `apache_version_check_fail_on_outdated` is `true`. The `version_check` role runs it, and the same check runs in the `kafka` role.
+
+| Variable | Type | Default | Purpose |
+|----------|------|---------|---------|
+| `apache_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `apache_version_check_url` | str | `https://projects.apache.org/json/foundation/releases.json` | The release list, or a mirror that serves the same JSON object: a full copy, or one trimmed to the `cassandra` and `kafka` keys |
+| `apache_version_check_host` | str | `localhost` | The host the request runs from. It needs Python (3.6 or later on a managed host) and access to the URL |
+| `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change |
+
+Set these in inventory or play variables. They are separate from the `axonops_version_check_*` variables of the AxonOps check, so each check can be switched off or pointed at a mirror on its own.
+
+### Same-line rule
+
+Apache keeps several release lines current at the same time. A version is compared with the newest release of its own line, the first two numbers: `4.1.10` is compared with the newest `4.1` release, `4.1.12`. Each part is compared as a number, so `4.1.12` is newer than `4.1.9`. Only the leading `x.y.z` counts, so a package revision such as `-1` is ignored.
+
+- A pin behind the newest release of its line prints:
+
+  ```text
+  WARNING: Apache Cassandra 4.1.10 is pinned (cassandra_version), but the latest 4.1 release is 4.1.12.
+  ```
+
+- When a higher line exists, the role prints the highest one. This is information only and never fails:
+
+  ```text
+  INFO: A newer Apache Cassandra release line exists: 5.0 (latest 5.0.9).
+  ```
+
+- A pin equal to or newer than the newest release of its line gives no warning.
+- A version whose line is not in the release list, or that has no leading `x.y.z`, gives no hint.
+- Only names of the form `Cassandra-x.y.z` count. Pre-releases (`alpha`, `beta`, `rc`) never count, nor do other artefacts such as drivers. The release dates are not used.
+
+### Failing on an outdated pin
+
+With `apache_version_check_fail_on_outdated: true`, the warning becomes a failure, before any download, extraction or package change:
+
+```text
+WARNING: Apache Cassandra 4.1.10 is pinned (cassandra_version), but the latest 4.1 release is 4.1.12. Set apache_version_check_fail_on_outdated: false to allow it.
+```
+
+It never fails when the release list could not be read, or for a newer line alone.
+
+### The request
+
+- A bare `GET` to `apache_version_check_url`, with the same request rules as the AxonOps check: no query string, body, cookies or `Authorization` header, a generic User-Agent, TLS certificates validated and the proxy environment variables honoured. Nothing about the hosts, the cluster or the organisation is sent. No other Apache site is contacted for the check.
+- At most 5 seconds in total and at most 10 MB of the answer.
+- Only `https://` and `http://` URLs are used, and redirects are not followed. A URL with a user name or password is refused, with no request, and messages and results show `the configured URL` in place of it. The same applies to any other URL the check refuses. Plain `http` has no integrity protection, so prefer `https` for a mirror too.
+- The check host must be `localhost` or a host in the inventory. Any other name gives the reason `apache_version_check_host <name> is not in the inventory`, with no request.
+- At most one request per run for each URL and check host, also with `serial`. One request covers both Cassandra and Kafka. With `strategy: free` the other hosts wait up to 7 seconds for the host that fetches.
+- A timeout, a connection or TLS error, a status other than 200, or an answer that is not a JSON object prints this once, and the play goes on without hints:
+
+  ```text
+  Could not check the latest Apache releases at <url>: <reason>. No Apache version hints are shown.
+  ```
+
+`apache_version_check_enabled: false` makes no request and prints nothing. The check is tagged `version_check`, so `--skip-tags version_check` skips it for one run.
+
+### Results
+
+The role sets two facts on each host:
+
+- `apache_latest_releases`: `checked`, `reason`, `url`, `releases`, the newest release of each line per project, and `elapsed`, the seconds the request took (`0` when no request ran).
+- `apache_version_check_results`, keyed by component. `installed` is the version on the host before the install, or empty:
+
+  ```yaml
+  apache_version_check_results:
+    cassandra:
+      component: cassandra
+      installed: ""
+      pinned: "4.1.10"
+      line: "4.1"
+      latest_in_line: "4.1.12"
+      upgrade_available: true
+      newer_line: "5.0"
+      newer_line_latest: "5.0.9"
+  ```
+
+`ansible-playbook -i inventory axonops.axonops.check_apache_versions` reports the installed versions and changes nothing. See [version_check](version_check.md#apache-cassandra-and-kafka).
+
+### Things to know
+
+- The installed version comes from the `cassandra` package when it is installed, otherwise from the target of the `<cassandra_install_root>/cassandra` symlink. After a move from `tar` to `pkg`, a host can have both, and the package wins. Older `apache-cassandra-<version>` folders that an upgrade leaves behind are never read.
+- The role accepts versions starting with `3.11`, `4.1` or `5.`. A pin on a line with no release yet, such as `5.1.0`, gives no hint until Apache publishes a release of that line.
+
 ## Dependencies
 
 - Java (JDK 11 for Cassandra 4.x, JDK 17 for Cassandra 5.x)
@@ -645,6 +730,8 @@ cassandra_jmx_access: |
 - `thp`: Disable Transparent Huge Pages only
 
 Validation, install and data-directory guard tasks are tagged `always` and run even when you select a tag.
+
+The latest version check is tagged `version_check`. `--skip-tags version_check` skips it.
 
 ## Notes
 

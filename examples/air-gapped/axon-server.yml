@@ -63,6 +63,12 @@
     axonops_version_check_enabled: false
     # axonops_version_check_url: https://mirror.example.internal/axonops/versions.json
 
+    # The cassandra role looks up the latest Apache releases the same way.
+    # It is turned off here too. To use an internal copy of releases.json,
+    # set apache_version_check_enabled to true and set the URL.
+    apache_version_check_enabled: false
+    # apache_version_check_url: https://mirror.example.internal/apache/releases.json
+
     # --- Cassandra ---
     cassandra_cluster_name: axonops
     cassandra_dc: default

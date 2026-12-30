@@ -174,6 +174,19 @@ Full-security cluster with mTLS, SCRAM-SHA-512 authentication, topic ACLs, and t
 
 SCRAM user creation, ACL application, and topic management all require a running broker — they are skipped automatically when `kafka_start_on_install: false`.
 
+## Latest version check
+
+Before the install, the role compares `kafka_version` with the newest Apache release of the same `major.minor` line, from the public Apache `releases.json`. A pin behind it prints a `WARNING` line, and a higher release line prints an `INFO` line. The check never stops the install, unless `apache_version_check_fail_on_outdated` is `true`.
+
+| Variable | Type | Default | Purpose |
+|----------|------|---------|---------|
+| `apache_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `apache_version_check_url` | str | `https://projects.apache.org/json/foundation/releases.json` | The release list, or a mirror that serves the same JSON object |
+| `apache_version_check_host` | str | `localhost` | The host the request runs from |
+| `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change |
+
+`ansible-playbook -i inventory axonops.axonops.check_apache_versions` reports the installed version against the latest releases. See [Latest version check](../../docs/roles/kafka.md#latest-version-check) for the messages and the rules.
+
 ## Security
 
 Security features are gated behind a single master switch:
