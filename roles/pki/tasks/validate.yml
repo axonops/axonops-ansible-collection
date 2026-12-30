@@ -56,15 +56,21 @@
   vars:
     _pki_unknown: "{{ pki_server_certificates | map(attribute='extended_key_usage') | flatten | reject('in', _pki_eku_long_names) | unique | list }}"
 
+# The checks of the node certificates are skipped for tasks_from: client. Its host needs Java
+# only, and no node certificate is made there.
 - name: Gather the network facts for the default subject alternative names
   ansible.builtin.setup:
     gather_subset: ["!all", "!min", network]
-  when: ansible_facts['default_ipv4'] is not defined
+  when:
+    - not (_pki_client_only | default(false))
+    - ansible_facts['default_ipv4'] is not defined
 
 # OpenSSL writes IPv6 addresses in one short lowercase form. A name in another form would never
 # match the certificate, so the CA host writes the IPv6 names into a throwaway CSR and reads them back.
 - name: Check the form of the IPv6 subject alternative names
-  when: _pki_ipv6_san | length > 0
+  when:
+    - not (_pki_client_only | default(false))
+    - _pki_ipv6_san | length > 0
   vars:
     _pki_ipv6_san: "{{ pki_server_san | select('match', 'IP:.*:') | list }}"
   block:
@@ -264,6 +270,7 @@
     key: "{{ pki_server_owner }}"
     fail_key: false
   register: _pki_owner
+  when: not (_pki_client_only | default(false))
 
 - name: Check that the owner of the node files exists
   ansible.builtin.assert:
@@ -272,6 +279,7 @@
       The user {{ pki_server_owner }} does not exist on {{ inventory_hostname }}.
       Create it before this role runs, see docs/roles/pki.md#the-cassandra-user.
     quiet: true
+  when: not (_pki_client_only | default(false))
 
 - name: Look for the group of the node files
   ansible.builtin.getent:
@@ -279,6 +287,7 @@
     key: "{{ pki_server_group }}"
     fail_key: false
   register: _pki_group
+  when: not (_pki_client_only | default(false))
 
 - name: Check that the group of the node files exists
   ansible.builtin.assert:
@@ -287,3 +296,4 @@
       The group {{ pki_server_group }} does not exist on {{ inventory_hostname }}.
       Create it before this role runs, see docs/roles/pki.md#the-cassandra-user.
     quiet: true
+  when: not (_pki_client_only | default(false))

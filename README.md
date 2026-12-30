@@ -134,6 +134,14 @@ LATEST=$(curl -s https://api.github.com/repos/axonops/axonops-ansible-collection
 ansible-galaxy collection install $LATEST
 ```
 
+### Collection playbooks
+
+Run a playbook of the collection by its full name, for example `ansible-playbook -i inventory axonops.axonops.issue_client_certificate -e pki_client_name=orders`. This playbook also needs `pki_dir` and `pki_client_truststore_password` in the inventory or with `-e`. Keep the password in Ansible Vault.
+
+| Playbook | Purpose |
+|----------|---------|
+| axonops.axonops.issue_client_certificate | Create the CA files and truststores for one application. Changes no Cassandra node. See [pki](docs/roles/pki.md#files-for-an-application) |
+
 ### Inventory
 
 Before you can start using these playbooks you'll need to add your nodes to the inventory. You can find an example

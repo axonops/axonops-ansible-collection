@@ -1,0 +1,59 @@
+---
+- name: Prepare the node
+  ansible.builtin.import_playbook: ../default/prepare.yml
+
+- name: Install Java and the node files of the pki role
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: Install python3 for the TLS checks
+      ansible.builtin.package:
+        name: python3
+        state: present
+
+    - name: Install Zulu 17
+      ansible.builtin.include_role:
+        name: axonops.axonops.java
+      vars:
+        java_use_zulu: true
+        java_zulu_version: "17"
+
+    - name: Create the CAs and the node files
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+
+    - name: Remove the state folder of an earlier run  # noqa: run-once[task]
+      ansible.builtin.file:
+        path: "{{ pki_verify_state }}"
+        state: absent
+      delegate_to: localhost
+      run_once: true
+
+    - name: Create the state folder on the CA host  # noqa: run-once[task]
+      ansible.builtin.file:
+        path: "{{ pki_verify_state }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      run_once: true
+
+    # Criterion 11 compares these checksums with the ones after all runs.
+    - name: List the node files
+      ansible.builtin.find:
+        paths: /etc/cassandra/tls
+        recurse: true
+      register: pki_verify_tls_files
+
+    - name: Read the SHA-256 of each node file
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop: "{{ pki_verify_tls_files.files | map(attribute='path') | sort }}"
+      register: pki_verify_tls_before
+
+    - name: Keep the checksums of the node files
+      ansible.builtin.copy:
+        dest: "{{ pki_verify_state }}/{{ inventory_hostname }}-tls-before.json"
+        mode: "0600"
+        content: "{{ pki_verify_tls_before.results | map(attribute='stat') | items2dict(key_name='path', value_name='checksum') | to_json }}"
+      delegate_to: localhost
