@@ -276,7 +276,7 @@
     - name: Fail when others can change the scripts or what they run
       ansible.builtin.fail:
         msg: >-
-          The nodetool wrapper would run files that others than root can change.
+          The nodetool wrapper would run files that anyone other than root can change.
           {% for r in _nodetool_root_stat.results if r.stat.exists and (r.stat.pw_name != 'root' or r.stat.wgrp or r.stat.woth) %}
           {{ r.item }} is {{ r.stat.pw_name }}:{{ r.stat.gr_name }} with mode {{ r.stat.mode }}.
           {% endfor %}

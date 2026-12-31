@@ -19,7 +19,7 @@ Full documentation: [docs/roles/nodetool.md](../../docs/roles/nodetool.md).
     # vault_* variables come from an ansible-vault encrypted vars file.
     cassandra_jmx_password: "{{ vault_cassandra_jmx_password }}"
     cassandra_jmx_password_file_mode: "0600"
-    # The alias of the cassandra role passes its own login, which the front door refuses.
+    # The alias of the cassandra role adds a JMX login to each call. The nodetool role stops when it exists.
     cassandra_bash_profile: false
   roles:
     - axonops.axonops.java

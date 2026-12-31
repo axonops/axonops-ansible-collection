@@ -36,13 +36,13 @@ Assume someone has become the `cassandra` user. Possible ways:
 
 With files that `cassandra` can change, that person can do more than read the data. Other users run the scripts and
 tools of Cassandra, and those read files from the configuration folder. The table shows what each file can do. The
-line numbers are from the scripts of Apache Cassandra 3.11, 4.1 and 5.0.
+line numbers are from the scripts of Apache Cassandra 3.11.19, 4.1.10 and 5.0.9.
 
 | File | Versions | What reads it | What a change can do |
 |---|---|---|---|
-| `jvm-clients.options`, `jvm11-clients.options`, `jvm17-clients.options` | 4.1, 5.0 | `bin/cassandra.in.sh` (4.1 lines 154 to 165, 5.0 lines 156 to 167) adds every line that starts with `-` to the Java options of `nodetool` and the sstable tools in `bin`. On 5.0, `tools/bin/cassandra.in.sh` does the same for the tools in `tools/bin` | A `-javaagent:` line runs any Java code in the tool, as the user who runs the tool |
+| `jvm-clients.options`, `jvm11-clients.options`, `jvm17-clients.options` | 4.1, 5.0 | `bin/cassandra.in.sh` (4.1 lines 154 to 165, 5.0 lines 152 to 163) adds every line that starts with `-` to the Java options of `nodetool` and the sstable tools in `bin`. On 5.0, `tools/bin/cassandra.in.sh` does the same for the tools in `tools/bin` | A `-javaagent:` line runs any Java code in the tool, as the user who runs the tool |
 | `cassandra-env.sh` | 3.11, 4.1 | `bin/nodetool` runs it as a shell script (`. "$CASSANDRA_CONF/cassandra-env.sh"`, 3.11 lines 58 to 65, 4.1 lines 46 to 52) | Any shell command runs as the user who runs `nodetool` |
-| `cassandra-env.sh` | 5.0 | `bin/nodetool` only reads `JMX_PORT` from it with `grep` (lines 46 to 55) | A wrong port. `bin/cassandra` still runs the file as a script when Cassandra starts |
+| `cassandra-env.sh` | 5.0 | `bin/nodetool` only reads `JMX_PORT` from it with `grep` (lines 48 to 54) | A wrong port. `bin/cassandra` still runs the file as a script when Cassandra starts |
 | Any file in the configuration folder | 3.11, 4.1, 5.0 | `cassandra.in.sh` puts the folder first on the class path (`CLASSPATH="$CASSANDRA_CONF"`, 4.1 and 5.0 line 27, 3.11 line 41) | Java looks there first for resources such as `logback-tools.xml`, which the tools load as their log setup |
 | `cassandra.yaml` | 3.11, 4.1, 5.0 | The sstable tools, for example `bin/sstablescrub`, load the settings and the classes it names, such as the partitioner | Another class name, or a different setting for every tool that reads the file |
 | `jvm-server.options`, `jvm.options`, `logback.xml`, `cassandra-rackdc.properties` | 3.11, 4.1, 5.0 | Cassandra itself, at the next start | Code or settings that survive a restart |
@@ -81,7 +81,7 @@ flowchart LR
 
 | What | Owner and group | Mode | Variable | Why |
 |---|---|---|---|---|
-| Program files of a tar install: the install folder, `bin`, `lib`, `tools`, `conf` and the files the role does not write | `root:root` | as in the tar file | `cassandra_binary_owner`, `cassandra_binary_group` (default `root`) | Cassandra and its tools run them. #340 deprecates the variables, so that the owner is always `root` |
+| Program files of a tar install: the install folder, `bin`, `lib`, `tools`, `conf` and the files the role does not write | `root:root` | as in the tar file | `cassandra_binary_owner`, `cassandra_binary_group` (default `root`) | Cassandra and its tools run them. #340 plans to deprecate the variables, so that the owner is always `root` |
 | Config files the role writes: `cassandra.yaml`, `cassandra-env.sh`, `cassandra-rackdc.properties`, `logback.xml`, and `jvm.options` (3.11), or `jvm-server.options`, `jvm11-server.options`, `jvm-clients.options`, `jvm11-clients.options` (4.1, 5.0), and also `jvm17-server.options`, `jvm17-clients.options` (5.0) | `root:cassandra` | `0640` | none | Cassandra only reads them. The tools of other users load them |
 | JMX password file (`cassandra_jmx_password_file`) | `cassandra:cassandra` | `0640` | `cassandra_jmx_password_file_mode` (`0640` or `0600`) | It stays with `cassandra`. With `root` as owner, mode `0600` would lock Cassandra out. With `0640`, members of the `cassandra` group can read it, which the alias of `cassandra_bash_profile` needs |
 | JMX access file (`cassandra_jmx_access_file`) | `cassandra:cassandra` | `0640` | none | As for the password file |
@@ -129,7 +129,7 @@ cassandra_ssl_files_mode: "0640"
   when it is installed. #339 asks whether the agent needs to read `cassandra.yaml`.
 - The JMX password file stays readable by the `cassandra` group with the default mode `0640`. Set
   `cassandra_jmx_password_file_mode: "0600"` to stop that.
-- Cassandra always runs as `cassandra`. #340 adds `cassandra_user` and `cassandra_group`.
+- Cassandra always runs as `cassandra`. #340 plans to add `cassandra_user` and `cassandra_group`.
 - A package install does not lock the Cassandra version. #341 covers this.
 - Files that the role does not write, for example files added by hand to the configuration folder, keep their owner.
   The [nodetool role](nodetool.md) refuses to install its front door when a file the tools run or load does not
@@ -140,7 +140,7 @@ cassandra_ssl_files_mode: "0640"
 **The nodetool role refuses the install.**
 
 ```text
-The nodetool wrapper would run files that others than root can change.
+The nodetool wrapper would run files that anyone other than root can change.
 These files of Cassandra do not belong to root: /opt/apache-cassandra-5.0.9/bin/nodetool (cassandra).
 With a tar install, the cassandra role gives the program files to cassandra_binary_owner, which must stay root.
 ```

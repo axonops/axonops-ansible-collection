@@ -30,21 +30,51 @@
     - cassandra_nodetool_wrapper | default(true) | bool
     - _frontdoor_stat.results[0].stat.exists
 
-# root runs the front door, so only root may be able to change it or replace it.
+# For root, the front door runs the direct gatekeeper, as root until it drops to the
+# Cassandra user.
+- name: Read the folder of the gatekeepers from the front door
+  ansible.builtin.command:
+    argv: [sed, -n, "s/^LIBEXEC=//p", "{{ _wrapper_path }}"]
+  register: _frontdoor_libexec
+  changed_when: false
+  check_mode: false
+  when:
+    - cassandra_nodetool_wrapper | default(true) | bool
+    - (_frontdoor.rc | default(1)) == 0
+
+- name: Read the direct gatekeeper and its folder
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop: >-
+    {{ [_libexec ~ '/direct', _libexec] if (_libexec is match('/') and ' ' not in _libexec) else [] }}
+  register: _gatekeeper_stat
+  vars:
+    # The role writes the folder with the quote filter, and it has no spaces.
+    _libexec: >-
+      {{ (_frontdoor_libexec.stdout | default('')) | trim | replace("'", '') }}
+
+# root runs the front door and the direct gatekeeper, so only root may be able to change
+# them or replace them.
 - name: Keep whether to call the front door
   ansible.builtin.set_fact:
     _use_wrapper: >-
       {{ (cassandra_nodetool_wrapper | default(true) | bool)
          and (_frontdoor.rc | default(1)) == 0
-         and (_frontdoor_stat.results | selectattr('stat.exists') | rejectattr('stat.pw_name', 'eq', 'root') | list | length) == 0
-         and (_frontdoor_stat.results | selectattr('stat.exists') | selectattr('stat.wgrp') | list | length) == 0
-         and (_frontdoor_stat.results | selectattr('stat.exists') | selectattr('stat.woth') | list | length) == 0 }}
+         and (_gatekeeper_stat.results | default([]) | length) == 2
+         and (_gatekeeper_stat.results | rejectattr('stat.exists') | list | length) == 0
+         and (_files | selectattr('stat.exists') | rejectattr('stat.pw_name', 'eq', 'root') | list | length) == 0
+         and (_files | selectattr('stat.exists') | selectattr('stat.wgrp') | list | length) == 0
+         and (_files | selectattr('stat.exists') | selectattr('stat.woth') | list | length) == 0 }}
+  vars:
+    _files: "{{ (_frontdoor_stat.results | default([])) + (_gatekeeper_stat.results | default([])) }}"
 
 - name: Say why the front door is not used
   ansible.builtin.debug:
     msg: >-
-      {{ _wrapper_path }} is the nodetool front door, but it or its folder can be changed by
-      others than root, so the playbook runs nodetool as {{ _run_as }} without it.
+      {{ _wrapper_path }} is the nodetool front door, but it, its direct gatekeeper or their
+      folders can be changed by anyone other than root, or the gatekeeper is missing, so the
+      playbook runs nodetool as {{ _run_as }} without it.
   when:
     - (_frontdoor.rc | default(1)) == 0
     - not _use_wrapper | bool

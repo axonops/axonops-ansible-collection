@@ -63,7 +63,7 @@ Why the Cassandra files must belong to `root` is in [Cassandra file ownership](c
     cassandra_jmx_password: "{{ vault_cassandra_jmx_password }}"
     # Only root and cassandra can read the JMX password. The gatekeepers run as cassandra.
     cassandra_jmx_password_file_mode: "0600"
-    # The alias of the cassandra role passes its own login, which the front door refuses.
+    # The alias of the cassandra role adds a JMX login to each call. The nodetool role stops when it exists.
     cassandra_bash_profile: false
   roles:
     - axonops.axonops.java
@@ -161,7 +161,7 @@ All checks run before the role changes anything. Nothing in them changes the hos
 When a file check fails, the role lists the files and their owners:
 
 ```text
-The nodetool wrapper would run files that others than root can change.
+The nodetool wrapper would run files that anyone other than root can change.
 These files of Cassandra do not belong to root: /opt/apache-cassandra-5.0.9/bin/nodetool (cassandra).
 With a tar install, the cassandra role gives the program files to cassandra_binary_owner, which must stay root.
 The role does not change these permissions. Fix them, or set nodetool_wrapper_enabled: false.
@@ -182,7 +182,9 @@ goes through `sudo -n -u cassandra` to the gatekeeper of their tier. The gatekee
 1. refuses arguments with characters other than letters, digits and `. _ , : = / + -`, arguments that start with `@`,
    `-D` options, and arguments longer than 2000 characters in total;
 2. refuses the options that set the JMX host, port or login (`-h`, `-p`, `-u`, `-pw`, `-pwf` and the long forms, also
-   abbreviated or grouped), `--ssl` and `--archive-command`. Readers and the agent may not use `--clear-history`;
+   abbreviated or grouped), `--ssl` and `--archive-command`. Readers and the agent may not use `--clear-history`.
+   A short option with `h`, `p` or `u` in it is allowed only with the command that has it, for example `-pr` and
+   `-hosts` with `repair` and `-hf` with `getsstables`: with another command, nodetool reads `-hosts` as `-h osts`;
 3. checks the command against the list of the tier. `sjk` is refused in every tier;
 4. checks with `ss` that the program on the JMX port belongs to `cassandra`;
 5. takes a slot. Readers, operators and the agent each have their own slots: `nodetool_max_concurrent` for readers,
@@ -245,7 +247,7 @@ writes `/etc/audit/rules.d/60-nodetool.rules` and loads it with `augenrules --lo
 |-----|---------|
 | `nodetool` | Each run of the real `nodetool`, and with the wrapper on, of the front door and the gatekeepers |
 | `nodetool_changes` | Changes to the front door, the gatekeepers, the `sudo` rules, the link, the profile, the completion and the JMX password file |
-| `nodetool_secret_reads` | Reads of the JMX password file by others than `cassandra`, and by logged-in people whatever user they became |
+| `nodetool_secret_reads` | Reads of the JMX password file by anyone other than `cassandra`, and by logged-in people whatever user they became |
 
 ```sh
 sudo ausearch -k nodetool
@@ -332,7 +334,7 @@ JMX restart race (#338) and operators who may run every command.
   local group. Add directory users to the groups through the directory.
 - The role does not remove old groups or files after a change of `nodetool_reader_group`, `nodetool_operator_group`,
   `nodetool_wrapper_path`, `nodetool_libexec_dir`, `nodetool_sudoers_file` or `nodetool_slots_dir`.
-- The read-only set and the safe short options in `vars/main.yml` follow Cassandra 5.0. On other versions a read-only
+- The read-only set and the safe short options of each command in `vars/main.yml` follow Cassandra 5.0.9. On other versions a read-only
   command that 5.0 does not have is refused for readers and the agent.
 - Completion of `removenode` runs `nodetool status`, so it writes a record for each completion.
 

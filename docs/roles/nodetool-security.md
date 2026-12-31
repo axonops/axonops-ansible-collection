@@ -55,7 +55,7 @@ the keystores in `conf` may belong to `cassandra`.
 If a check fails, the role stops with a list of the files and their owners:
 
 ```text
-The nodetool wrapper would run files that others than root can change.
+The nodetool wrapper would run files that anyone other than root can change.
 These files of Cassandra do not belong to root: /opt/apache-cassandra-5.0.9/bin/nodetool (cassandra).
 With a tar install, the cassandra role gives the program files to cassandra_binary_owner, which must stay root.
 The role does not change these permissions. Fix them, or set nodetool_wrapper_enabled: false.

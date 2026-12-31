@@ -62,7 +62,7 @@ COMMANDS=''
 {% endif %}
 MAX_WAIT={{ nodetool_max_concurrent_wait | int }}
 REFUSED_COMMANDS=' {{ _nodetool_refused_commands | join(' ') }} '
-SAFE_SHORT=' {{ _nodetool_safe_short_options | join(' ') }} '
+SAFE_SHORT=' {% for c, opts in _nodetool_safe_short_options.items() %}{% for o in opts %}{{ c }}:{{ o }} {% endfor %}{% endfor %}'
 REFUSED_LONG='{{ _nodetool_refused_long_options | join(' ') }}'
 OPERATOR_ONLY='{{ _nodetool_operator_only_options | join(' ') }}'
 
@@ -199,8 +199,9 @@ if [ "$TIER" != direct ] || [ "$own_login" = no ]; then
       -[0-9]*)
         ;;
       -*[hpu]*)
+        # Allowed only with the command that has the option: see SAFE_SHORT.
         case $SAFE_SHORT in
-          *" $a "*) ;;
+          *" ${1:-}:$a "*) ;;
           *) refuse "the option $a is not allowed: the scripts set the JMX host, port and login" "$@" ;;
         esac
         ;;

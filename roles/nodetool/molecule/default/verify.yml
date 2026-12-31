@@ -97,6 +97,36 @@
       vars:
         _s: "{{ nodetool_verify_sudoers.content | b64decode }}"
 
+    # The playbooks run the front door as root, so they use it only when root alone can
+    # change it and the direct gatekeeper.
+    - name: Decide how the playbooks run nodetool
+      ansible.builtin.include_tasks: ../../../../playbooks/tasks/find_nodetool.yml
+      vars: &nodetool_verify_playbook_vars
+        _wrapper_path: /usr/local/bin/nodetool
+        _run_as: cassandra
+
+    - name: The playbooks use the front door
+      ansible.builtin.assert:
+        that: _use_wrapper | bool
+
+    - name: Let the group change the direct gatekeeper
+      ansible.builtin.file:
+        path: /usr/local/libexec/nodetool/direct
+        mode: "0775"
+
+    - name: Decide again how the playbooks run nodetool
+      ansible.builtin.include_tasks: ../../../../playbooks/tasks/find_nodetool.yml
+      vars: *nodetool_verify_playbook_vars
+
+    - name: Give the direct gatekeeper back its mode
+      ansible.builtin.file:
+        path: /usr/local/libexec/nodetool/direct
+        mode: "0755"
+
+    - name: The playbooks do not use a front door whose gatekeeper the group can change
+      ansible.builtin.assert:
+        that: not _use_wrapper | bool
+
     - name: Run the calls that are allowed and the calls that are refused
       ansible.builtin.include_tasks: tasks/case.yml
       loop:
@@ -108,6 +138,7 @@
         - {name: an operator runs snapshot, user: molecule-operator, cmd: nodetool snapshot -t molecule_snap system_distributed, ok: true}
         - {name: an operator runs clearsnapshot, user: molecule-operator, cmd: nodetool clearsnapshot -t molecule_snap -- system_distributed, ok: true}
         - {name: an operator runs repair with -pr, user: molecule-operator, cmd: nodetool repair -pr system_auth, ok: true}
+        - {name: an operator runs getsstables with -hf, user: molecule-operator, cmd: nodetool getsstables -hf system_auth roles 63617373616e647261, ok: true}
         - {name: the agent runs status, user: axonops, mode: service, cmd: nodetool status, ok: true, words: ['UN ']}
         - {name: the agent runs describecluster, user: axonops, mode: service, cmd: nodetool describecluster, ok: true}
         - {name: the agent may not run flush, user: axonops, mode: service, cmd: nodetool flush, ok: false,
@@ -135,6 +166,11 @@
         - {name: -h after the command, user: molecule-operator, cmd: nodetool status -h 127.0.0.2, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
         - {name: -h attached, user: molecule-operator, cmd: nodetool status -h127.0.0.2, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
         - {name: -h grouped with -r, user: molecule-operator, cmd: nodetool ring -rh 127.0.0.2, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        # A command without -hosts or -hf reads them as -h osts and -h f.
+        - {name: -hosts with a command that does not have it, user: molecule-reader, cmd: nodetool status -hosts, ok: false,
+           words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: -hf with a command that does not have it, user: molecule-operator, cmd: nodetool status -hf, ok: false,
+           words: ["{{ nodetool_verify_refused_host }}"]}
         - {name: --host=, user: molecule-operator, cmd: nodetool --host=127.0.0.2 status, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
         - {name: an abbreviated --host, user: molecule-operator, cmd: nodetool status --ho 127.0.0.2, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
         - {name: -p, user: molecule-operator, cmd: nodetool -p 7200 status, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}

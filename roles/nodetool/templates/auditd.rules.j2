@@ -2,7 +2,7 @@
 ## nodetool role. Keys:
 ##   nodetool               runs of the real nodetool and of the scripts
 ##   nodetool_changes       changes to the scripts, the sudo rules, the profile and the JMX password file
-##   nodetool_secret_reads  reads of the JMX password file by others than {{ nodetool_cassandra_user }}, and by
+##   nodetool_secret_reads  reads of the JMX password file by anyone other than {{ nodetool_cassandra_user }}, and by
 ##                          logged-in people whatever user they became
 ## Runs of the real nodetool script. sh <script> or running java directly
 ## does not run the script, so it is not recorded.

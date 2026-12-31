@@ -65,20 +65,14 @@ _nodetool_read_only_commands:
 _nodetool_refused_commands:
   - sjk
 
-# nodetool (airline) reads grouped short options: -rh is -r -h. So a short
-# option that holds h, p or u is refused unless it is one of these real
-# command options of Cassandra 5.0.
+# nodetool (airline) reads grouped short options: -rh is -r -h. With a
+# command that does not have the option, -hosts is -h osts, and the last -h
+# wins over the one the gatekeeper adds. So a short option that holds h, p or
+# u is refused unless the command has it (Cassandra 5.0.9): each command here
+# lists the ones it has.
 _nodetool_safe_short_options:
-  - -dcpar
-  - -full
-  - -hf
-  - -hosts
-  - -iuk
-  - -paxos-only
-  - -pl
-  - -pr
-  - -prv
-  - -skip-paxos
+  repair: [-dcpar, -full, -hosts, -iuk, -paxos-only, -pl, -pr, -prv, -skip-paxos]
+  getsstables: [-hf]
 
 # Long options that are refused in every form and abbreviation: the JMX
 # host, port and login, SSL from a file in HOME, and a command for Cassandra
