@@ -38,7 +38,10 @@
         content: "{{ {'pw_name': molecule_cassandra_dir.stat.pw_name, 'mode': molecule_cassandra_dir.stat.mode} | to_json }}\n"
         mode: "0600"
 
-    - name: Create molecule_admin and disable cassandra, as the role does, without clearing the caches
+    # As the role does: create the new superuser as cassandra, write the
+    # marker, then disable cassandra as the new superuser. Cassandra refuses a
+    # role that changes its own superuser status. The caches are not cleared.
+    - name: Create molecule_admin as cassandra
       ansible.builtin.include_role:
         name: cassandra_access
         tasks_from: cql
@@ -48,9 +51,6 @@
         _cassandra_access_cql: >-
           CREATE ROLE IF NOT EXISTS molecule_admin WITH PASSWORD = 'molecule-admin-password'
           AND SUPERUSER = true AND LOGIN = true;
-          ALTER ROLE cassandra WITH PASSWORD =
-          '{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}'
-          AND SUPERUSER = false AND LOGIN = false;
 
     - name: Write the marker that the role writes before it disables cassandra
       ansible.builtin.copy:
@@ -60,6 +60,19 @@
         mode: "0600"
       run_once: true
       delegate_to: "{{ molecule_first }}"
+
+    - name: Disable cassandra as molecule_admin
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_admin
+        _cassandra_access_cql_password: molecule-admin-password
+        _cassandra_access_cql_until: ok
+        _cassandra_access_cql: >-
+          ALTER ROLE cassandra WITH PASSWORD =
+          '{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}'
+          AND SUPERUSER = false AND LOGIN = false;
 
     # Without this, the scenario would not test what it is for.
     - name: Check that the second node still accepts the old login of cassandra
