@@ -27,6 +27,19 @@
       starting with '3.11', '4.1' or '5.'. Please set cassandra_version to a supported value.
   tags: always
 
+- name: Check the modes of the JMX password file and the TLS files
+  ansible.builtin.assert:
+    that:
+      - (cassandra_jmx_password_file_mode | string) in ['0600', '0640']
+      - (cassandra_ssl_path_mode | string) in ['0700', '0750']
+      - (cassandra_ssl_files_mode | string) in ['0600', '0640']
+    fail_msg: >-
+      cassandra_jmx_password_file_mode must be "0600" or "0640" (now {{ cassandra_jmx_password_file_mode }}),
+      cassandra_ssl_path_mode "0700" or "0750" (now {{ cassandra_ssl_path_mode }}), and
+      cassandra_ssl_files_mode "0600" or "0640" (now {{ cassandra_ssl_files_mode }}). Write them as
+      quoted strings. Only cassandra may write these files, and others may not read them.
+  tags: always
+
 - name: Assert Cassandra version supports PEMBasedSslContextFactory
   ansible.builtin.assert:
     that:
@@ -202,12 +215,13 @@
     owner: "cassandra"
     group: "cassandra"
     state: directory
-  loop:
-    - "{{ cassandra_log_dir }}"
-    - "{{ cassandra_hints_directory }}"
-    - "{{ cassandra_gc_log_dir }}"
-    - "{{ cassandra_saved_caches_directory }}"
-    - "{{ cassandra_data_directory }}"
+  # The commit log and cdc_raw folders are made here too. Cassandra makes them
+  # itself if they are missing, with the mode its umask gives, which other
+  # users can often read. The commit log holds every recent write.
+  loop: >-
+    {{ [cassandra_log_dir, cassandra_hints_directory, cassandra_gc_log_dir,
+        cassandra_saved_caches_directory, cassandra_data_directory, cassandra_commitlog_directory]
+       + ([cassandra_cdc_raw_directory] if cassandra_cdc_enabled | bool else []) }}
 
 - name: Copy over keystores
   tags: ssl

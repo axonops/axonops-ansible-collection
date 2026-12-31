@@ -1,0 +1,57 @@
+---
+# Decides how the playbooks run nodetool. Changes nothing. Needs _cassandra from
+# tasks/read_cassandra.yml.
+#
+# The scripts of nodetool read and run files from the Cassandra folders (cassandra.in.sh,
+# cassandra-env.sh on 3.11 and 4.1, jvm*-clients.options). Whoever can change those files
+# would run code as root if root ran nodetool. So root never runs it:
+# - With the front door of the nodetool role installed, the playbooks call the front door.
+#   It runs nodetool as the Cassandra user and adds the JMX login itself.
+# - Else they run the nodetool of the running Cassandra as the user that runs Cassandra,
+#   with a clean environment.
+# cassandra_nodetool_wrapper: false skips the front door, for a play or a run. nodetool
+# then still runs as the Cassandra user.
+- name: Read the nodetool front door and its folder
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop: "{{ [_wrapper_path, _wrapper_path | dirname] }}"
+  register: _frontdoor_stat
+  when: cassandra_nodetool_wrapper | default(true) | bool
+
+- name: Look for the marker of the nodetool role in the front door
+  ansible.builtin.command:
+    argv: [grep, -qsF, "nodetool front door (axonops.axonops.nodetool)", "{{ _wrapper_path }}"]
+  register: _frontdoor
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - cassandra_nodetool_wrapper | default(true) | bool
+    - _frontdoor_stat.results[0].stat.exists
+
+# root runs the front door, so only root may be able to change it or replace it.
+- name: Keep whether to call the front door
+  ansible.builtin.set_fact:
+    _use_wrapper: >-
+      {{ (cassandra_nodetool_wrapper | default(true) | bool)
+         and (_frontdoor.rc | default(1)) == 0
+         and (_frontdoor_stat.results | selectattr('stat.exists') | rejectattr('stat.pw_name', 'eq', 'root') | list | length) == 0
+         and (_frontdoor_stat.results | selectattr('stat.exists') | selectattr('stat.wgrp') | list | length) == 0
+         and (_frontdoor_stat.results | selectattr('stat.exists') | selectattr('stat.woth') | list | length) == 0 }}
+
+- name: Say why the front door is not used
+  ansible.builtin.debug:
+    msg: >-
+      {{ _wrapper_path }} is the nodetool front door, but it or its folder can be changed by
+      others than root, so the playbook runs nodetool as {{ _run_as }} without it.
+  when:
+    - (_frontdoor.rc | default(1)) == 0
+    - not _use_wrapper | bool
+
+- name: Read the home folder of the Cassandra user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ _run_as }}"
+    fail_key: false
+  when: not _use_wrapper | bool

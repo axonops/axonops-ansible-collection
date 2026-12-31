@@ -1,7 +1,11 @@
 ---
-# Writes the JMX login for nodetool to a temporary file that only root can read, when
-# cassandra_jmx_password is set, and registers its path as _password_file. The caller deletes
-# the file in an always section. Needs _login from vars/nodetool.yml.
+# Decides how to run nodetool (tasks/find_nodetool.yml). Without the front door and with
+# cassandra_jmx_password set, it writes the JMX login for nodetool to a temporary file that only
+# root and the Cassandra user can read, and registers its path as _password_file. The caller
+# deletes the file in an always section. Needs _login from vars/nodetool.yml.
+- name: Decide how to run nodetool
+  ansible.builtin.include_tasks: find_nodetool.yml
+
 - name: Create a file for the JMX login
   ansible.builtin.tempfile:
     prefix: nodetool-
@@ -14,6 +18,7 @@
   ansible.builtin.copy:
     dest: "{{ _password_file.path }}"
     content: "{{ cassandra_jmx_user | default('cassandra') }} {{ cassandra_jmx_password }}\n"
+    owner: "{{ _run_as }}"
     mode: "0600"
   changed_when: false
   check_mode: false

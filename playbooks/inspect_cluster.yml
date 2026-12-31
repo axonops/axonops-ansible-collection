@@ -12,6 +12,7 @@
   gather_facts: false
   vars_files:
     - vars/java_agents.yml
+    - vars/nodetool.yml
   vars:
     _server_host: "{{ axon_agent_server_host | default('agents.axonops.cloud', true) }}"
     _server_port: "{{ axon_agent_server_port | default(443 if _server_host == 'agents.axonops.cloud' else 1888, true) }}"
@@ -41,9 +42,15 @@
       register: _server
       failed_when: false
 
+    - name: Decide how to run nodetool
+      ansible.builtin.include_tasks: tasks/find_nodetool.yml
+
+    # The inspection has no JMX login. The front door has its own.
     - name: Ask Cassandra for the state of the nodes
       ansible.builtin.command:
-        argv: ["{{ _cassandra.nodetool }}", status]
+        argv: "{{ _nodetool + ['status'] }}"
+      vars:
+        _login: false
       register: _ring
       changed_when: false
       check_mode: false
