@@ -51,6 +51,8 @@
 - name: Run the equivalent of "apt-get update" as a separate step
   ansible.builtin.package:
     update_cache: true
+  # New package lists are not a change to the host.
+  changed_when: false
 
 - name: Set package names
   ansible.builtin.set_fact:
