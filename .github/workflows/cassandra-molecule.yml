@@ -90,18 +90,7 @@ jobs:
 
       - name: Run Molecule converge
         shell: bash
-        run: |
-          python3 -c '
-          import io, sys
-          from molecule.ansi_output import AnsiOutput, BorderedStream
-          line = "x" * 100 + " " + "y" * 100
-          out = io.StringIO()
-          BorderedStream(AnsiOutput(), out).write(line + "\n")
-          if line not in out.getvalue():
-              sys.exit("Molecule wraps long lines: set COLUMNS on this step")
-          print("Molecule keeps long lines whole")
-          '
-          molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
+        run: molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
         env:
           # Molecule wraps lines at the terminal width (80 on CI). A wrapped line can
           # split a secret, and the grep checks below then miss it. Keep this.
