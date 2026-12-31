@@ -72,6 +72,7 @@ This collection provides the following Ansible roles. Click on each role for det
 
 - **[pki_agent](docs/roles/pki_agent.md)** - Automated PKI certificate management using OpenBao Agent
 - **[openldap](docs/roles/openldap.md)** - Optional OpenLDAP directory, for people who have no LDAP server or Active Directory to connect AxonOps Server to
+- **[cassandra_access](docs/roles/cassandra_access.md)** - Replace the default Cassandra superuser, set system_auth replication, and manage database roles and users
 
 ### Utilities
 

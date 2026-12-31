@@ -1,0 +1,80 @@
+---
+- name: Verify the two nodes
+  hosts: cassandra
+  gather_facts: true
+  vars:
+    molecule_first: "{{ groups['cassandra'][0] }}"
+    molecule_second: "{{ groups['cassandra'][1] }}"
+  tasks:
+    - name: On the second node, cassandra is refused, and molecule_admin and molecule_ro log in
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      vars:
+        _cassandra_access_host: "{{ molecule_second }}"
+        cassandra_access_address: "{{ hostvars[molecule_second].ansible_default_ipv4.address }}"
+      loop:
+        - {user: cassandra, password: cassandra, cql: "SELECT release_version FROM system.local;", allowed: false, error: AuthenticationFailed}
+        - {user: molecule_admin, password: molecule-admin-password, cql: "LIST ROLES;", allowed: true}
+        - {user: molecule_ro, password: molecule-ro-password, cql: "SELECT * FROM molecule_app.t;", allowed: true}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.user }}: {{ verify_case.cql }}"
+
+    - name: Read the replication of system_auth
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_admin
+        _cassandra_access_cql_password: molecule-admin-password
+        _cassandra_access_cql: "SELECT JSON replication FROM system_schema.keyspaces WHERE keyspace_name = 'system_auth';"
+        _cassandra_access_cql_secret: false
+
+    - name: system_auth has two copies in dc1
+      ansible.builtin.assert:
+        that:
+          - _replication['class'] is search('NetworkTopologyStrategy$')
+          - _replication['dc1'] | string == '2'
+        fail_msg: "Replication of system_auth: {{ _replication }}"
+      vars:
+        _replication: "{{ (_cassandra_access_cql_result.rows | first).replication }}"
+
+    - name: Look for the markers
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: molecule_markers
+      loop:
+        - "{{ cassandra_access_repair_marker }}"
+        - "{{ cassandra_access_caches_marker }}"
+      run_once: true
+      delegate_to: "{{ molecule_first }}"
+
+    - name: Look at /var/lib/cassandra
+      ansible.builtin.stat:
+        path: /var/lib/cassandra
+      register: molecule_cassandra_dir
+      run_once: true
+      delegate_to: "{{ molecule_first }}"
+
+    - name: Read the owner and mode that prepare.yml kept
+      ansible.builtin.slurp:
+        src: /root/molecule-cassandra-dir.json
+      register: molecule_cassandra_dir_before
+      run_once: true
+      delegate_to: "{{ molecule_first }}"
+
+    - name: The markers are gone, and /var/lib/cassandra kept its owner and mode
+      ansible.builtin.assert:
+        that:
+          - molecule_markers.results | selectattr('stat.exists') | list | length == 0
+          - molecule_cassandra_dir.stat.pw_name == _before.pw_name
+          - molecule_cassandra_dir.stat.mode == _before.mode
+        fail_msg: >-
+          Markers left: {{ molecule_markers.results | selectattr('stat.exists') | map(attribute='item') | list }}.
+          /var/lib/cassandra was {{ _before }}, is owner {{ molecule_cassandra_dir.stat.pw_name }}, mode
+          {{ molecule_cassandra_dir.stat.mode }}.
+      run_once: true
+      vars:
+        _before: "{{ molecule_cassandra_dir_before.content | b64decode | from_json }}"
+
+    - name: Check that no login file is left
+      ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml
