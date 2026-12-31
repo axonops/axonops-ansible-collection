@@ -233,6 +233,13 @@ crypto_provider_parameters_fail_on_missing_provider: false
 
 # SSL Configuration
 cassandra_ssl_path: "/opt/ssl"
+# Modes of cassandra_ssl_path and of the files copied in from cassandra_ssl_files.
+# Owner and group stay cassandra. With no group access, only cassandra and root can
+# read the keys; the AxonOps agent, which is in the cassandra group, cannot.
+# Set "0750" and "0640" for the old behaviour, if a member of the cassandra group
+# must read these files (for example cqlai run by that user, or a cqlshrc that points here).
+cassandra_ssl_path_mode: "0700"
+cassandra_ssl_files_mode: "0600"
 
 cassandra_ssl_internode_encryption: "none"
 # Verify the certificates of other nodes. Read on 3.11 and 5.0. Not set by default: 5.0 then

@@ -222,7 +222,7 @@
       ansible.builtin.file:
         state: directory
         path: "{{ cassandra_ssl_path | default('/opt/ssl') }}"
-        mode: '0750'
+        mode: "{{ cassandra_ssl_path_mode }}"
         owner: cassandra
         group: cassandra
 
@@ -232,7 +232,7 @@
         dest: "{{ cassandra_ssl_path | default('/opt/ssl') }}/{{ item | basename }}"
         owner: cassandra
         group: cassandra
-        mode: '0640'
+        mode: "{{ cassandra_ssl_files_mode }}"
       loop: "{{ cassandra_ssl_files }}"
       when: item is defined
 
@@ -286,6 +286,12 @@
 
 - name: Deploy configuration
   tags: config
+  vars:
+    _cassandra_conf_files: >-
+      {{ ['cassandra-env.sh', 'cassandra-rackdc.properties', 'cassandra.yaml', 'logback.xml']
+         + (['jvm.options'] if cassandra_version.startswith('3.11')
+            else ['jvm-server.options', 'jvm11-server.options', 'jvm-clients.options', 'jvm11-clients.options']
+                 + (['jvm17-server.options', 'jvm17-clients.options'] if cassandra_version.startswith('5.') else [])) }}
   block:
     - name: Template directory
       ansible.builtin.set_fact:
@@ -302,13 +308,38 @@
         tmpl_dir: 3.11.x
       when: cassandra_version.startswith('3.11')
 
+    # Cassandra only reads its config, and root runs the tools that load some
+    # of it: nodetool runs cassandra-env.sh as a script on 3.11 and 4.1, and
+    # bin/cassandra.in.sh adds jvm*-clients.options to the Java options of
+    # nodetool and the sstable tools. So root owns these files and the
+    # cassandra group may only read them. See docs/roles/cassandra-file-ownership.md.
+    # Older versions of the role made them cassandra:cassandra. Fixing only the
+    # owner first keeps the templates below unchanged, so it does not restart
+    # Cassandra.
+    - name: Read the config files that older versions of the role owned as cassandra
+      ansible.builtin.stat:
+        path: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/{{ item }}"
+        get_checksum: false
+      loop: "{{ _cassandra_conf_files }}"
+      register: _cassandra_conf_stat
+
+    - name: Make root the owner of the config files, without a restart
+      ansible.builtin.file:
+        path: "{{ item.stat.path }}"
+        owner: root
+        group: cassandra
+        mode: "0640"
+      loop: "{{ _cassandra_conf_stat.results | selectattr('stat.exists') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
     - name: Ensure Cassandra node configured (3.11 only — legacy schema, single jvm.options)
       when: cassandra_version.startswith('3.11')
       ansible.builtin.template:
         src: "{{ tmpl_dir }}/{{ item }}.j2"
         dest: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/{{ item }}"
         mode: "0640"
-        owner: cassandra
+        owner: root
         group: cassandra
       loop:
         - cassandra-env.sh
@@ -324,7 +355,7 @@
         src: "{{ tmpl_dir }}/{{ item }}.j2"
         dest: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/{{ item }}"
         mode: "0640"
-        owner: cassandra
+        owner: root
         group: cassandra
       loop:
         - cassandra-env.sh
@@ -343,7 +374,7 @@
         src: "{{ tmpl_dir }}/{{ item }}.j2"
         dest: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/{{ item }}"
         mode: "0640"
-        owner: cassandra
+        owner: root
         group: cassandra
       loop:
         - jvm17-server.options

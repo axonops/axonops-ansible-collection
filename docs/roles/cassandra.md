@@ -244,7 +244,7 @@ Cassandra 4.1 introduced `PEMBasedSslContextFactory`, which accepts PEM-encoded 
 | `cassandra_ssl_client_keystore_file` | Key and certificates for client connections |
 | `cassandra_ssl_client_truststore_file` | Trusted client certificates, needed only with `cassandra_ssl_client_require_client_auth: true` |
 
-`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. Do not use `--diff` when the role copies a PEM key, because the diff shows the key.
+`cassandra_ssl_files` can copy these files from the control node into `cassandra_ssl_path`. The folder and the files belong to `cassandra:cassandra`, with no access for the group (`0700` and `0600`), so only the `cassandra` user and `root` can read the keys. The AxonOps agent is in the `cassandra` group and does not need them. To let members of the group read them, for example for `cqlai` or a `cqlshrc` that points at these files, set `cassandra_ssl_path_mode: "0750"` and `cassandra_ssl_files_mode: "0640"`, the modes that older versions of the role used. Do not use `--diff` when the role copies a PEM key, because the diff shows the key.
 
 Cassandra also reads the files when TLS is off: if the key file exists, it accepts both encrypted and unencrypted connections.
 
@@ -317,6 +317,8 @@ The settings between nodes and for clients are separate. The last column shows t
 | `cassandra_ssl_internode_store_type` | not set | Type of the keystore and truststore between nodes: `JKS` or `PKCS12` | 5.0 |
 | `cassandra_ssl_client_store_type` | `JKS` | Type of the keystore and truststore for clients: `JKS` or `PKCS12` | 5.0 |
 | `cassandra_ssl_files` | not set | Files on the control node that the role copies to `cassandra_ssl_path` (`/opt/ssl`) when TLS is on between nodes or for clients | all |
+| `cassandra_ssl_path_mode` | `0700` | Mode of `cassandra_ssl_path`. Older versions of the role used `0750` | all |
+| `cassandra_ssl_files_mode` | `0600` | Mode of the files copied from `cassandra_ssl_files`. Older versions of the role used `0640` | all |
 
 On 3.11 the role uses its own fixed list of cipher suites and ignores both cipher suite variables when they are set in an inventory or playbook.
 
