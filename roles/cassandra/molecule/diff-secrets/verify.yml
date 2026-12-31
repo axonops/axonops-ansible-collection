@@ -16,16 +16,18 @@
         - "{{ verify_yaml_file }}"
       register: verify_stat
 
-    - name: Both files are owned by cassandra and not world-readable
+    # Only cassandra reads the key. Root owns cassandra.yaml and the cassandra
+    # group may read it.
+    - name: The key belongs to cassandra and cassandra.yaml to root, and others cannot read them
       ansible.builtin.assert:
         that:
-          - item.stat.exists
-          - item.stat.pw_name == 'cassandra'
-          - item.stat.gr_name == 'cassandra'
-          - item.stat.mode == '0640'
-      loop: "{{ verify_stat.results }}"
+          - item.0.stat.exists
+          - item.0.stat.pw_name == item.1.owner
+          - item.0.stat.gr_name == 'cassandra'
+          - item.0.stat.mode == item.1.mode
+      loop: "{{ verify_stat.results | zip([{'owner': 'cassandra', 'mode': '0600'}, {'owner': 'root', 'mode': '0640'}]) | list }}"
       loop_control:
-        label: "{{ item.item }}"
+        label: "{{ item.0.item }}"
 
     - name: Read the copied key file
       ansible.builtin.slurp:
