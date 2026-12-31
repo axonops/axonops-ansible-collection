@@ -35,6 +35,7 @@ jobs:
           - default
           - nginx
           - logrotate
+          - reporting-latest
 
     steps:
       - name: Check out the codebase.

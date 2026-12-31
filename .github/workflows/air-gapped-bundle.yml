@@ -1,0 +1,53 @@
+---
+name: Air-gapped bundle
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'examples/air-gapped/**'
+      - 'tests/air-gapped/**'
+      - '.github/workflows/air-gapped-bundle.yml'
+  pull_request:
+    paths:
+      - 'examples/air-gapped/**'
+      - 'tests/air-gapped/**'
+      - '.github/workflows/air-gapped-bundle.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    name: Signed fixtures
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install test dependencies.
+        run: pip3 install pytest
+
+      # For bash 3.2 on macOS, run locally with FETCH_BUNDLE_BASH=/bin/bash.
+      - name: Run the fixture tests.
+        run: python -m pytest tests/air-gapped -v
+
+  live:
+    name: Live download
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Download the bundle from the publishers.
+        run: ./examples/air-gapped/fetch-bundle.sh --os all -o bundle
+
+      - name: Check the bundle against SHA256SUMS.
+        run: (cd bundle && sha256sum -c SHA256SUMS)

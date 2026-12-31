@@ -116,6 +116,8 @@ environments without a PyPI mirror.
 
 ## TLS
 
+With `--diff`, the role shows no diff for `cassandra.yaml` or for the files copied from `cassandra_ssl_files`, because they hold keystore passwords and private keys; those tasks report `changed` with no content.
+
 ### JKS (default)
 
 ```yaml
@@ -126,6 +128,8 @@ cassandra_ssl_internode_keystore_pass: "{{ vault_keystore_password }}"
 cassandra_ssl_truststore_file: /etc/cassandra/conf/.truststore
 cassandra_ssl_truststore_pass: "{{ vault_truststore_password }}"
 ```
+
+Keystore and truststore passwords may contain any characters. The role quotes them in `cassandra.yaml`. Quotes or escapes added to the value become part of the password. Quote values that YAML reads as a number or boolean, such as `012345` or `yes`, so they reach the role as written.
 
 #### Password files (`cassandra_use_password_files`) — not supported
 
@@ -161,7 +165,7 @@ cassandra_ssl_truststore_file: /etc/cassandra/tls/ca.pem
 
 For client connections, use `cassandra_ssl_client_ssl_context_factory`, `cassandra_ssl_client_keystore_file` and, with client certificates, `cassandra_ssl_client_truststore_file`.
 
-The keystore password variables are not used in file mode. For an encrypted key, set `cassandra_ssl_internode_pem_private_key_password` or `cassandra_ssl_client_pem_private_key_password`, and see [PEM-based TLS](../../docs/roles/cassandra.md#pem-based-tls-cassandra-41) for the formats that work.
+The keystore password variables are not used in file mode. For an encrypted key, set `cassandra_ssl_internode_pem_private_key_password` or `cassandra_ssl_client_pem_private_key_password`, and see [PEM-based TLS](../../docs/roles/cassandra.md#pem-based-tls-cassandra-41) for the formats that work. The passwords may contain any characters; the role quotes them in `cassandra.yaml`. Quote them in the inventory too, so YAML keeps a value such as `0777` or `yes` as a string.
 
 **Key requirements:**
 - Private keys must be **PKCS#8** format (`-----BEGIN PRIVATE KEY-----`). Convert PKCS#1 keys with `openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key`.

@@ -4,6 +4,8 @@
 
 The `agent` role installs and configures the AxonOps Agent on Cassandra nodes. The AxonOps Agent collects metrics, logs, and diagnostic information from your Apache Cassandra or DataStax Enterprise (DSE) clusters and sends them to the AxonOps Server for monitoring and analysis.
 
+To upgrade the agents on a running Cassandra cluster, use the playbook `axonops.axonops.upgrade_agents`: see [AxonOps agents](../upgrading.md#axonops-agents).
+
 ## Requirements
 
 - Ansible 2.9 or higher
@@ -73,6 +75,7 @@ The `agent` role installs and configures the AxonOps Agent on Cassandra nodes. T
 | `axon_agent_kafka_client_properties` | `""` | Path to a Kafka `client.properties` file used by the AxonOps Kafka admin client |
 | `axon_agent_jvm_options` | - | If set, replaces the content of `/usr/share/axonops/axonops-jvm.options` |
 | `axon_agent_install` / `axon_agent_configure` | `true` | Run the install and configure task files |
+| `axon_agent_sudoers` | rule for `systemctl start`, `restart`, `stop` and `status` of `cassandra` | Content of `/etc/sudoers.d/axonops`. Checked with `visudo` before it is written (unchecked if visudo is not installed). Set to `""` to skip the file |
 
 ## Dependencies
 
@@ -104,8 +107,8 @@ None
     axon_agent_server_host: "{{ groups['axon-server'] | first }}"
     axon_agent_customer_name: mycompany
     axon_java_agent: "axon-cassandra5.0-agent-jdk17"
-    axon_agent_version: "2.0.21"
-    axon_java_agent_version: "1.0.10"
+    axon_agent_version: "2.0.36"
+    axon_java_agent_version: "1.1.3"
 
   roles:
     - role: axonops.axonops.agent
@@ -178,8 +181,9 @@ None
 
 ## Notes
 
-- **Sudoers Configuration**: The role automatically configures sudo permissions for the axonops user to manage the Cassandra service
+- **Sudoers Configuration**: The role writes `axon_agent_sudoers` to `/etc/sudoers.d/axonops` so the axonops user can manage the Cassandra service. The file is checked with `visudo -cf` before it is written. An invalid `axon_agent_sudoers` fails the run with `failed to validate` and leaves the existing file unchanged, so a typo cannot break sudo on the host. A colon in a service name (for example `cassandra:dc1`) is a sudoers syntax error and is refused the same way. If `/usr/sbin/visudo` is missing (sudo not installed), the file is written as before without a syntax check, and the role prints one message saying so. Set `axon_agent_sudoers: ""` to skip the file
 - **Automatic Cassandra Configuration**: You can optionally configure the role to automatically add the AxonOps agent configuration to Cassandra's `cassandra-env.sh` file by setting `axon_agent_cassandra_config_directory` and `axon_agent_cassandra_config`. Prefer sourcing the options file (`. /usr/share/axonops/axonops-jvm.options`), shipped by AxonOps Cassandra agents >= 1.1.0 for 3.11/4.0/4.1/5.0; older agents use the raw `-javaagent:` line. The role matches any existing AxonOps line and replaces it, so switching methods on an existing install does not add the agent twice. Check the [AxonOps documentation](https://axonops.com/docs/get_started/agent_setup/) for the correct configuration line for your Cassandra version
+- **Agent Config Permissions**: `/etc/axonops/axon-agent.yml` holds the agent key and is written with mode `0640`, as the [AxonOps documentation](https://axonops.com/docs/get_started/agent_setup/) recommends. The Cassandra/Kafka service user must be in the `axonops` group to read it (the `cassandra` and `kafka` roles do this)
 - **needrestart**: upgrading the axon-agent or Java agent package can make `needrestart`, in automatic mode, restart the Cassandra or Kafka service (whose JVM holds the Java agent jar open) on every host of the play at once. The [AxonOps documentation](https://axonops.com/docs/get_started/agent_setup/) warns about this and recommends removing `needrestart`; `axon_agent_needrestart_exclude` keeps it but leaves the restart to you.
 - **Service Configuration**: By default, the role does not include the service-specific configuration in `axon-agent.yml` unless `axon_agent_include_service_config` is set to `true`
 - **Repository Management**: The role supports public, beta, and dev repositories. Use `axon_agent_public_repository`, `axon_agent_beta_repository`, and `axon_agent_dev_repository` to control which repositories are enabled. On Debian, `axonops_debian_repository` and `axonops_debian_repository_key_url` point the public one at an internal mirror

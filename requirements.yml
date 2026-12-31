@@ -1,9 +1,27 @@
 ---
+# These collections are installed from GitHub instead of Ansible Galaxy. Galaxy was taken
+# offline on 2026-12-26 after a security incident, with no date for its return:
+# https://forum.ansible.com/t/galaxy-ansible-com-currently-down/47041/6
+#
+# A git source takes one tag, not a range, so update the versions by hand. Each tag must
+# support the oldest ansible-core tested in CI (2.17).
 collections:
-  - name: community.docker
-    version: ">=3.0.0"
-  - name: ansible.posix
-  - name: community.general
-  - name: community.crypto
-  - name: kubernetes.core
-    version: ">=3.0.0"
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
+    version: 5.4.2
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: 2.2.2
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: 12.6.8
+  - name: https://github.com/ansible-collections/community.crypto.git
+    type: git
+    version: 3.7.0
+  - name: https://github.com/ansible-collections/kubernetes.core.git
+    type: git
+    version: 7.0.0
+  # Dependency of community.docker and community.general. Without it, ansible-galaxy asks Galaxy.
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: 1.1.5

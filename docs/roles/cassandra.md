@@ -205,6 +205,8 @@ Read-ahead is **not** configured by this role. If you tune it, note that
 
 ### SSL/TLS Configuration
 
+The task that copies `cassandra_ssl_files` and the task that renders `cassandra.yaml` set `diff: false`, because these files hold private keys and keystore passwords. A play run with `--diff` (or `--check --diff`) shows no diff for them. The tasks still report `changed` when the content changes, but print no content. The other configuration files, such as `cassandra-env.sh` and `jvm-server.options`, still show their diffs.
+
 #### JKS (default)
 
 | Variable | Default | Description |
@@ -212,9 +214,13 @@ Read-ahead is **not** configured by this role. If you tune it, note that
 | `cassandra_ssl_internode_encryption` | `none` | Internode encryption: `none`, `all`, `dc`, or `rack` |
 | `cassandra_ssl_client_encryption_enabled` | `false` | Enable client-to-node encryption |
 | `cassandra_ssl_internode_keystore_file` | `conf/.keystore` | Keystore file path |
-| `cassandra_ssl_internode_keystore_pass` | `cassandra` | Keystore password. Read by the role to write the password file or render the inline value. Alias `cassandra_ssl_keystore_pass` is also accepted. |
+| `cassandra_ssl_internode_keystore_pass` | `cassandra` | Keystore password. Read by the role to write the password file or render the inline value. Alias `cassandra_ssl_keystore_pass` is also accepted. Any characters. The role quotes the value. |
 | `cassandra_ssl_truststore_file` | `conf/.truststore` | Truststore file path |
-| `cassandra_ssl_truststore_pass` | `cassandra` | Truststore password |
+| `cassandra_ssl_truststore_pass` | `cassandra` | Truststore password. Any characters. The role quotes the value. |
+| `cassandra_ssl_client_keystore_pass` | `cassandra` | Client keystore password. Any characters. The role quotes the value. |
+| `cassandra_ssl_client_truststore_pass` | not set | Client truststore password, written on 5.0 when `cassandra_ssl_client_truststore_file` is set. When it is not set, the role writes `cassandra`. Any characters. The role quotes the value. |
+
+The role writes these passwords as quoted strings. Quotes or escapes added to the value become part of the password. Quote values that YAML reads as a number or boolean, such as `012345` or `yes`, so they reach the role as written.
 
 ##### Password files (not supported on Cassandra 4.1 / 5.0)
 
@@ -244,7 +250,7 @@ Cassandra 4.1 introduced `PEMBasedSslContextFactory`, which accepts PEM-encoded 
 | `cassandra_ssl_client_keystore_file` | Key and certificates for client connections |
 | `cassandra_ssl_client_truststore_file` | Trusted client certificates, needed only with `cassandra_ssl_client_require_client_auth: true` |
 
-`cassandra_ssl_files` can copy these files from the control node into `cassandra_ssl_path`. The folder and the files belong to `cassandra:cassandra`, with no access for the group (`0700` and `0600`), so only the `cassandra` user and `root` can read the keys. The AxonOps agent is in the `cassandra` group and does not need them. To let members of the group read them, for example for `cqlai` or a `cqlshrc` that points at these files, set `cassandra_ssl_path_mode: "0750"` and `cassandra_ssl_files_mode: "0640"`, the modes that older versions of the role used. Do not use `--diff` when the role copies a PEM key, because the diff shows the key.
+`cassandra_ssl_files` can copy these files from the control node into `cassandra_ssl_path`. The folder and the files belong to `cassandra:cassandra`, with no access for the group (`0700` and `0600`), so only the `cassandra` user and `root` can read the keys. The AxonOps agent is in the `cassandra` group and does not need them. To let members of the group read them, for example for `cqlai` or a `cqlshrc` that points at these files, set `cassandra_ssl_path_mode: "0750"` and `cassandra_ssl_files_mode: "0640"`, the modes that older versions of the role used. A play run with `--diff` does not show the content of these files.
 
 Cassandra also reads the files when TLS is off: if the key file exists, it accepts both encrypted and unencrypted connections.
 
@@ -287,10 +293,10 @@ Store the resulting PEM content in Ansible Vault.
 |----------|---------|-------------|
 | `cassandra_ssl_internode_ssl_context_factory` | `""` | Set to `pem` to enable `PEMBasedSslContextFactory` for internode TLS |
 | `cassandra_ssl_internode_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
-| `cassandra_ssl_internode_pem_private_key_password` | `""` | Password for an encrypted private key. Leave empty for unencrypted keys |
+| `cassandra_ssl_internode_pem_private_key_password` | `""` | Password for an encrypted private key. Leave empty for unencrypted keys. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_internode_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 | `cassandra_ssl_internode_pem_outbound_private_key` | `""` | Optional separate identity for outbound internode connections (mTLS) |
-| `cassandra_ssl_internode_pem_outbound_private_key_password` | `""` | Password for the outbound private key |
+| `cassandra_ssl_internode_pem_outbound_private_key_password` | `""` | Password for the outbound private key. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_internode_pem_outbound_trusted_certificates` | `""` | CA certificate(s) for validating outbound connections |
 
 **Client (client_encryption_options) PEM variables:**
@@ -299,7 +305,7 @@ Store the resulting PEM content in Ansible Vault.
 |----------|---------|-------------|
 | `cassandra_ssl_client_ssl_context_factory` | `""` | Set to `pem` to enable `PEMBasedSslContextFactory` for client TLS |
 | `cassandra_ssl_client_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
-| `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key |
+| `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_client_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 
 #### Protocol, cipher suites and client certificates
