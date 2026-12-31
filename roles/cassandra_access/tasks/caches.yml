@@ -1,6 +1,8 @@
 ---
 # Clears the credentials, roles and permissions caches on each host of the group, one host at
-# a time, after a change of a password, a login right, a role grant or a permission.
+# a time, after a change of a password, a login right, a role grant or a permission. The change
+# writes cassandra_access_caches_marker first (caches_pending.yml), and the marker is removed
+# only when every host is cleared.
 - name: Clear the auth caches on each host
   ansible.builtin.include_tasks: nodetool.yml
   loop: "{{ groups[cassandra_access_group] }}"
@@ -11,3 +13,10 @@
       - [invalidatecredentialscache]
       - [invalidaterolescache]
       - [invalidatepermissionscache]
+
+- name: Remove the marker once the caches of every host are cleared
+  ansible.builtin.file:
+    path: "{{ cassandra_access_caches_marker }}"
+    state: absent
+  run_once: true
+  delegate_to: "{{ _cassandra_access_first_host }}"

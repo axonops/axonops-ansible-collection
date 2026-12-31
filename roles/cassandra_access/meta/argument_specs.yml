@@ -58,7 +58,9 @@ argument_specs:
       cassandra_access_system_auth_rf_max:
         type: int
         default: 3
-        description: Most copies of C(system_auth) in each datacenter. Each datacenter gets this or its number of nodes, whichever is lower.
+        description: >-
+          Most copies of C(system_auth) in each datacenter. Each datacenter gets this or its number of nodes, whichever
+          is lower. Must be 1 or more.
       cassandra_access_repair:
         type: bool
         default: true
@@ -70,7 +72,16 @@ argument_specs:
         default: /var/lib/cassandra-access/system_auth_repair_pending
         description: >-
           File on the first host of O(cassandra_access_group) that marks a repair of C(system_auth) as pending. The
-          role writes it before it changes the replication, and removes it once every host is repaired.
+          role writes it before it changes the replication, and removes it once every host is repaired. A folder
+          that does not exist is created with owner root and mode 0700. A folder that exists is left as it is.
+      cassandra_access_caches_marker:
+        type: path
+        default: /var/lib/cassandra-access/auth_caches_pending
+        description: >-
+          File on the first host of O(cassandra_access_group) that marks a clear of the auth caches as pending. The
+          role writes it before each change of a login, role or permission, and removes it once the caches of every
+          host are cleared. A run that finds it clears the caches on every host first. Must differ from
+          O(cassandra_access_repair_marker).
       cassandra_access_nodetool:
         type: str
         description: >-

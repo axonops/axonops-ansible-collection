@@ -1,8 +1,9 @@
 ---
 # Runs before any change. Removes the login folders of a killed run, checks cqlsh, the CQL port,
-# nodetool and the Cassandra version of each host, and runs a repair of system_auth that an
-# earlier run left pending. All of it runs before step 1, so a wrong path or an old node fails
-# before system_auth changes, and a pending repair runs even when no login works.
+# nodetool and the Cassandra version of each host, and runs a repair of system_auth and a clear
+# of the auth caches that an earlier run left pending. All of it runs before step 1, so a wrong
+# path or an old node fails before system_auth changes, and pending work runs even when no login
+# works.
 - name: Look for login folders that a killed run left on each host
   ansible.builtin.find:
     paths: [/tmp, /var/tmp]
@@ -112,3 +113,16 @@
         state: absent
       run_once: true
       delegate_to: "{{ _cassandra_access_host }}"
+
+# The marker is on the first host. See caches_pending.yml. It is never skipped: an earlier run
+# that stopped after a change could leave an old login usable on another node.
+- name: Look for the marker of a pending clear of the auth caches
+  ansible.builtin.stat:
+    path: "{{ cassandra_access_caches_marker }}"
+  register: _cassandra_access_caches_marker_stat
+  run_once: true
+  delegate_to: "{{ _cassandra_access_host }}"
+
+- name: Run the pending clear of the auth caches
+  ansible.builtin.include_tasks: caches.yml
+  when: _cassandra_access_caches_marker_stat.stat.exists

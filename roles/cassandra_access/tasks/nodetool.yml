@@ -12,6 +12,10 @@
     _cassandra_access_jmx_password: >-
       {{ hostvars[_cassandra_access_node].cassandra_jmx_password | default(cassandra_jmx_password | default('')) }}
     _cassandra_access_jmx_login: "{{ _cassandra_access_jmx_password | default('', true) | length > 0 }}"
+    # The value for that host: with run_once and delegate_to, cassandra_access_nodetool alone is the
+    # value of the play host.
+    _cassandra_access_node_nodetool: >-
+      {{ hostvars[_cassandra_access_node].cassandra_access_nodetool | default(cassandra_access_nodetool) }}
   block:
     - name: Write the JMX login to a file that only root can read
       ansible.builtin.include_tasks: jmx_login.yml
@@ -19,7 +23,7 @@
     - name: Run nodetool
       ansible.builtin.command:
         argv: >-
-          {{ [cassandra_access_nodetool]
+          {{ [_cassandra_access_node_nodetool]
              + (['-u', _cassandra_access_jmx_user, '-pwf', _cassandra_access_jmx_file.path]
                 if _cassandra_access_jmx_login | bool else [])
              + item }}
@@ -45,7 +49,7 @@
         msg: >-
           nodetool {{ _failed[0].item | join(' ') }} failed on {{ _cassandra_access_node }} with return code
           {{ _failed[0].rc | default(1) }}: {{ _failed[0].stderr | default(_failed[0].msg | default(''), true) | trim }}
-          Check cassandra_access_nodetool ({{ cassandra_access_nodetool }}) and the JMX login in
+          Check cassandra_access_nodetool ({{ _cassandra_access_node_nodetool }}) and the JMX login in
           cassandra_jmx_user and cassandra_jmx_password.
       vars:
         _results: "{{ _cassandra_access_nodetool_run.results }}"

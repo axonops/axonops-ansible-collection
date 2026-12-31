@@ -42,8 +42,15 @@ cassandra_access_repair: true
 
 # File on the first host of the group that marks a repair of system_auth as pending. The role
 # writes it before it changes the replication, and removes it once every node is repaired, so
-# a failed or interrupted repair runs again on the next run.
+# a failed or interrupted repair runs again on the next run. A folder that does not exist is
+# created with owner root and mode 0700. A folder that exists is left as it is.
 cassandra_access_repair_marker: /var/lib/cassandra-access/system_auth_repair_pending
+
+# File on the first host of the group that marks a clear of the auth caches as pending. The
+# role writes it before each change of a login, role or permission, and removes it once the
+# caches of every node are cleared, so an interrupted clear runs again first on the next run.
+# The folder is handled as for cassandra_access_repair_marker.
+cassandra_access_caches_marker: /var/lib/cassandra-access/auth_caches_pending
 
 # nodetool on each node. The cassandra role sets cassandra_home_dir in the same play. A
 # separate play against a tar install needs the full path, for example

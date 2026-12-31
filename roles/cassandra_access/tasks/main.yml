@@ -42,6 +42,10 @@
     _cassandra_access_phase: login
   when: not ansible_check_mode
 
+- name: Check that the granted keyspaces, tables and roles exist
+  ansible.builtin.include_tasks: targets.yml
+  when: not ansible_check_mode
+
 - name: Step 2, set the replication of system_auth
   ansible.builtin.include_tasks: system_auth.yml
   when: not ansible_check_mode

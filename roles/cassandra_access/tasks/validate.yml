@@ -169,6 +169,54 @@
         _names: "{{ cassandra_access_keyspaces | map('string') | list }}"
         _bad: "{{ _names | reject('match', _name) | list + _names | select('match', '^system') | list }}"
 
+    - name: system_auth gets at least one copy in each datacenter
+      ansible.builtin.assert:
+        that:
+          - cassandra_access_system_auth_rf_max | string is match('^[0-9]+\Z')
+          - cassandra_access_system_auth_rf_max | int >= 1
+        fail_msg: >-
+          cassandra_access_system_auth_rf_max must be a whole number of 1 or more. With 0, system_auth would
+          have no copy, and no login would work.
+        quiet: true
+
+    - name: The markers are files with a full path
+      ansible.builtin.assert:
+        that:
+          - _bad | length == 0
+        fail_msg: >-
+          cassandra_access_repair_marker and cassandra_access_caches_marker must each be a full path to a file,
+          without spaces, and must differ. Wrong: {{ _bad | join(', ') }}
+        quiet: true
+      vars:
+        _markers:
+          cassandra_access_repair_marker: "{{ cassandra_access_repair_marker | string }}"
+          cassandra_access_caches_marker: "{{ cassandra_access_caches_marker | string }}"
+        _bad: >-
+          {{ (_markers | dict2items | rejectattr('value', 'match', '^/[^\s]*[^/\s]\Z') | map(attribute='key') | list)
+             + ((_markers.cassandra_access_repair_marker == _markers.cassandra_access_caches_marker)
+                | ternary(['the same file for both'], [])) }}
+
+    # A role that is absent is dropped. Granting it as well would fail after the cluster changed.
+    - name: Granted roles are not marked absent
+      ansible.builtin.assert:
+        that: _bad | length == 0
+        fail_msg: >-
+          A role in cassandra_access_users roles, in cassandra_access_roles member_of, or in a ROLE resource
+          is marked state absent in cassandra_access_roles or cassandra_access_users. Wrong: {{ _bad | join(', ') }}
+        quiet: true
+      vars:
+        _absent: >-
+          {{ (cassandra_access_roles + cassandra_access_users) | selectattr('state', 'defined')
+             | selectattr('state', 'eq', 'absent') | map(attribute='name', default='') | map('string') | list }}
+        _roles_present: "{{ cassandra_access_roles | rejectattr('state', 'defined') | list + cassandra_access_roles | selectattr('state', 'defined') | selectattr('state', 'eq', 'present') | list }}"
+        _granted: >-
+          {{ (_users_present | map(attribute='roles', default=[]) | flatten | map('string') | list)
+             + (_roles_present | map(attribute='member_of', default=[]) | flatten | map('string') | list)
+             + (_roles_present | map(attribute='permissions', default=[]) | flatten
+                | map(attribute='resource', default='') | map('string') | select('match', '^ROLE ')
+                | map('regex_replace', '^ROLE ', '') | list) }}
+        _bad: "{{ _granted | select('in', _absent) | unique | list }}"
+
     - name: TLS has a CA file
       ansible.builtin.assert:
         that: not (cassandra_access_ssl | bool) or cassandra_access_ssl_ca_file | length > 0

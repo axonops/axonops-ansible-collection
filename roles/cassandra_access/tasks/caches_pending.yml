@@ -1,0 +1,10 @@
+---
+# Runs before each change that caches.yml follows. If the run stops before caches.yml ends, the
+# preflight of the next run finds the marker and clears the caches on every host first, so an
+# old login cannot stay usable on another node.
+- name: Mark the clearing of the auth caches as pending
+  ansible.builtin.include_tasks: marker.yml
+  vars:
+    _cassandra_access_marker: "{{ cassandra_access_caches_marker }}"
+    _cassandra_access_marker_text: >-
+      A login, role or permission changed. cassandra_access clears the auth caches on each node, then removes this file.
