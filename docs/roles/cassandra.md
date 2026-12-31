@@ -96,7 +96,7 @@ complete playbook including AxonOps agent.
 |----------|---------|-------------|
 | `cassandra_data_directory` | `/var/lib/cassandra/data` | Data (SSTable) directory |
 | `cassandra_data_directory_check` | `true` | Fail the play if `cassandra_data_directory` has no `system` keyspace but its parent does (unmigrated pre-0.6.0 layout) |
-| `cassandra_commitlog_directory` | `/var/lib/cassandra/commitlog` | Commit log directory |
+| `cassandra_commitlog_directory` | `/var/lib/cassandra/commitlog` | Commit log directory. The role creates it as `cassandra:cassandra` with mode `0750`, so that Cassandra does not create it with its own umask |
 | `cassandra_saved_caches_directory` | `/var/lib/cassandra/saved_caches` | Saved caches directory |
 | `cassandra_hints_directory` | `/var/lib/cassandra/hints` | Hints directory |
 | `cassandra_log_dir` | `/var/log/cassandra` | Log directory |
@@ -107,6 +107,9 @@ Point both at a directory on an `exec`-capable filesystem when `/tmp` is
 mounted `noexec` — Cassandra cannot unpack its native libraries otherwise.
 The role never touches `/tmp` itself: leave either variable at its default and
 no directory task runs for it.
+
+The role creates the data, commit log, saved caches, hints, log and GC log folders, and `cassandra_cdc_raw_directory`
+when `cassandra_cdc_enabled` is true, as `cassandra:cassandra` with mode `0750`.
 
 > **Behaviour change:** `cassandra_java_tmp_dir` was previously created with
 > mode `1777` (world-writable, sticky). It is now created with mode `0750`.
@@ -647,6 +650,20 @@ cassandra_jmx_access_file: "/opt/cassandra/conf/jmxremote.access"
 cassandra_jmx_access: |
   cassandra readwrite
 ```
+
+### File ownership
+
+| What | Owner and group | Mode |
+|---|---|---|
+| Program files of a tar install | `root:root` (`cassandra_binary_owner`, `cassandra_binary_group`) | as in the tar file |
+| Config files the role writes (`cassandra.yaml`, `cassandra-env.sh`, `cassandra-rackdc.properties`, `logback.xml`, the `jvm*.options` files) | `root:cassandra` | `0640` |
+| JMX password file and access file | `cassandra:cassandra` | `cassandra_jmx_password_file_mode` (`0640`) for the password file, `0640` for the access file |
+| SSL folder and the files copied from `cassandra_ssl_files` | `cassandra:cassandra` | `cassandra_ssl_path_mode` (`0700`), `cassandra_ssl_files_mode` (`0600`) |
+| Data, commit log, hints, saved caches, logs | `cassandra:cassandra` | `0750` |
+
+Cassandra only reads its config, and other users run the Cassandra tools that load it, so `root` owns it. A run over
+an install from an older version of the role changes the owner without a restart. See
+[Cassandra file ownership](cassandra-file-ownership.md) for the reasons, the attack paths and the common errors.
 
 ## Tags
 

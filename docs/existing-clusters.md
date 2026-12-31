@@ -154,9 +154,11 @@ Lines that start with `PROBLEM` must be fixed before going on:
 | Cassandra does not run as a systemd service | Not covered by these playbooks; contact AxonOps support |
 | Nodes are not up and normal | Repair the cluster first |
 
-`inspect_cluster` runs `nodetool status` without a JMX login. On a cluster where JMX needs a
-login, the `NOTE` that `nodetool status` failed is therefore expected. `rolling_restart` takes
-the login as described below.
+`inspect_cluster` runs `nodetool status` as the user that runs Cassandra, without a JMX login,
+or through the nodetool front door when it is installed (see
+[How the playbooks run nodetool](#how-the-playbooks-run-nodetool)). On a cluster where JMX needs
+a login and the front door is not installed, the `NOTE` that `nodetool status` failed is
+therefore expected. `rolling_restart` takes the login as described below.
 
 ## Step 2: Put the settings in the inventory
 
@@ -271,11 +273,34 @@ Without `cassandra_nodetool`, the playbook uses the `nodetool` that belongs to t
 Cassandra, so it also works where `nodetool` is not in the `PATH` of `sudo`, for example on a
 cluster built with the `axonops.axonops.cassandra` role.
 
-If JMX needs a login, set `cassandra_jmx_user` and `cassandra_jmx_password`. The playbook writes
-the login to a temporary file in `/tmp` that only root can read, passes it to `nodetool` with
-`-pwf`, and deletes the file at the end, also when a task fails. If the run is interrupted, for
-example with Ctrl-C or a lost connection, the file stays until it is deleted by hand. The
-password does not appear in the output.
+### How the playbooks run nodetool
+
+`rolling_restart`, `upgrade_agents` and `inspect_cluster` run with `become`, but they never run
+the `nodetool` of Cassandra as `root`. The `nodetool` script reads and runs files from the
+Cassandra folders, such as `cassandra.in.sh`, `cassandra-env.sh` on 3.11 and 4.1 and the
+`jvm*-clients.options` files on 4.1 and 5.0. Whoever can change those files would run code as
+`root` if `root` ran `nodetool`. See [Cassandra file ownership](roles/cassandra-file-ownership.md).
+
+- When the [nodetool role](roles/nodetool.md) has installed its front door
+  (`nodetool_wrapper_path`, default `/usr/local/bin/nodetool`), and `root` owns the front
+  door and its folder and nobody else can write them, the playbooks call the front door. It
+  runs `nodetool` as the Cassandra user and adds the JMX login from the password file of the
+  cassandra role. `cassandra_jmx_password` is then not used. See
+  [nodetool security](roles/nodetool-security.md).
+- Otherwise they run the `nodetool` of the running Cassandra as the user and group that run
+  Cassandra, with a clean environment: only `PATH`, `HOME`, `LANG` and the `JAVA_HOME` of the
+  running Cassandra.
+- `cassandra_nodetool_wrapper: false`, for a play or with `-e` for a run, skips the front door.
+  `nodetool` still runs as the Cassandra user.
+- When the front door exists but its owner or mode is wrong, the playbook says so and runs
+  `nodetool` as the Cassandra user.
+
+If JMX needs a login and the front door is not used, set `cassandra_jmx_user` and
+`cassandra_jmx_password`. The playbook writes the login to a temporary file in `/tmp` that
+belongs to the Cassandra user with mode `0600`, so only that user and `root` can read it. It
+passes the file to `nodetool` with `-pwf`, and deletes it at the end, also when a task fails.
+If the run is interrupted, for example with Ctrl-C or a lost connection, the file stays until
+it is deleted by hand. The password does not appear in the output.
 
 Each of the three waits, for client connections, for the client port and then for every node
 up, gets 600 seconds.

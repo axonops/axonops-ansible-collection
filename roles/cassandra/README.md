@@ -66,6 +66,18 @@ password from the `cassandra` group), `cassandra_jmx_access_file` and `cassandra
 password in Ansible Vault. The role does not show it in `--diff` or verbose output. See
 [JMX Authentication](../../docs/roles/cassandra.md#jmx-authentication).
 
+### File ownership
+
+Cassandra only reads its config, so the role writes the config files as `root:cassandra 0640`: Cassandra reads them
+through its group, and only `root` can change them. Other users run the scripts and tools of Cassandra, and those
+read these files, so a config file that the `cassandra` user could change would let that user run code as `root`.
+A run over an install made by an older version of the role changes the owner without a restart.
+
+The SSL folder is `cassandra:cassandra 0700` and the files copied from `cassandra_ssl_files` are `0600`
+(`cassandra_ssl_path_mode`, `cassandra_ssl_files_mode`; set `"0750"` and `"0640"` for the old modes). The data,
+commit log, hints, saved caches and log folders are `cassandra:cassandra 0750`. See
+[Cassandra file ownership](../../docs/roles/cassandra-file-ownership.md) for the reasons and the attack paths.
+
 ## cqlsh on modern Python (3.12+)
 
 The `cqlsh` shipped with Apache Cassandra relies on a Python driver that imports

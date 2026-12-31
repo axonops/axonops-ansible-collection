@@ -216,6 +216,8 @@ Between the run of the `cassandra` role and the run of this role, calls through 
 
 ## Limitations
 
+See [nodetool security](nodetool-security.md) for the security model and its known limits, including the JMX restart race (#338). The role also refuses to install its front door when `root` does not own the Cassandra install folder, `bin`, `lib`, the `conf` folder, or the files in `conf` that the tools run or load (`*.sh`, `*.options`, `*.xml`, `*.yaml`, `*.properties`), or when their group or other users can write them. See [The files the front door runs must belong to root](nodetool-security.md#the-files-the-front-door-runs-must-belong-to-root).
+
 - The role finds users by listing all users with `getent passwd`. Directory users from LDAP or SSSD are not listed when the directory does not allow enumeration, which is the SSSD default (`enumerate = false`). A directory user in `nodetool_users` then fails the check as a user that does not exist, and one in `nodetool_system_users` is skipped. With enumeration on, the check passes, but `usermod` cannot add a directory user to a local group. Add directory users to `nodetool_group` through the directory.
 - Completion of `removenode` runs `nodetool status`, so it writes a record for each completion.
 - The role does not remove old files or groups. After a change of `nodetool_wrapper_path`, `nodetool_conf_dir`, `nodetool_credentials_file` or `nodetool_group`, the old wrapper, folder, file or group stays. An old credentials file still holds the JMX password, and members of its group can still read it. Delete it by hand. A client options file that Cassandra no longer ships also stays in `nodetool_conf_dir`.

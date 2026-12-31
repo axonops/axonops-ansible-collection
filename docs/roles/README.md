@@ -65,6 +65,8 @@ Installs and configures Apache Cassandra (versions 3.11, 4.x, and 5.x).
 
 **Use when**: You need to deploy new Cassandra nodes or manage existing installations.
 
+Why `root` owns the files Cassandra only reads, and what each owner and mode is for: [Cassandra file ownership](cassandra-file-ownership.md).
+
 #### [kafka](kafka.md)
 Installs and configures Apache Kafka in KRaft mode (no ZooKeeper). Supports combined broker+controller nodes, dedicated broker-only nodes, and dedicated controller-only nodes.
 
@@ -93,7 +95,7 @@ Optional. Installs an OpenLDAP directory with users and groups, for people who h
 **Use when**: AxonOps users need to log in, and there is no LDAP server or Active Directory to connect to. With an existing directory, only the [server](server.md#ldap-configuration) role is needed.
 
 #### [nodetool](nodetool.md)
-Installs a `nodetool` wrapper that adds the JMX login from a password file and writes a log record for each call. Only members of the `nodetool` group can run it.
+Installs a `nodetool` front door that runs `nodetool` as the `cassandra` user through `sudo`, with its own command list for readers, operators and the AxonOps agent. It adds the JMX login itself and writes a log record for each call. See also [nodetool security](nodetool-security.md).
 
 **Use when**: Cassandra runs with `cassandra_jmx_password`, and people or services need `nodetool` without the password on the command line and without the `cassandra` group.
 

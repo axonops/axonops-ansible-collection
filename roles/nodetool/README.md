@@ -66,7 +66,7 @@ The records of the wrapper are a log, not a control. See [What the records prove
 
 ## Security
 
-Every member of `nodetool_group` can read the JMX password. Add only people who may run any `nodetool` command. Group membership takes effect at the next login.
+The front door runs `nodetool` as the `cassandra` user through `sudo`, and only the gatekeepers can read the JMX password. Before it installs anything, the role checks that `root` owns the Cassandra install folder, `bin`, `lib`, the `conf` folder and the files in `conf` that the tools run or load, and that nobody else can write them. The JMX password file, the JMX access file and the keystores in `conf` may belong to `cassandra`. The owner of a file can always change it, so a file that another user owns could make the front door run that user's code. See [nodetool security](../../docs/roles/nodetool-security.md) for the checks and the known limits, such as the JMX restart race (#338), and [Cassandra file ownership](../../docs/roles/cassandra-file-ownership.md).
 
 ## Testing
 
