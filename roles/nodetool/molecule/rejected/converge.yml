@@ -129,6 +129,48 @@
         loop_var: nodetool_rejected_case
         label: "{{ nodetool_rejected_case.name }}"
 
+    - name: Give the bin folder back its mode, and nodetool to cassandra
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        owner: "{{ item.owner }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - {path: "{{ nodetool_rejected_home }}/bin", owner: root, mode: "0755"}
+        - {path: "{{ nodetool_rejected_home }}/bin/nodetool", owner: cassandra, mode: "0755"}
+
+    - name: Run the role with the wrapper on and a nodetool that root does not own
+      ansible.builtin.include_tasks: tasks/reject.yml
+      loop:
+        - name: a nodetool that cassandra owns
+          vars: {nodetool_wrapper_enabled: true}
+          words: ["{{ nodetool_rejected_home }}/bin/nodetool (cassandra)", cassandra_binary_owner]
+      loop_control:
+        loop_var: nodetool_rejected_case
+        label: "{{ nodetool_rejected_case.name }}"
+
+    # The password file in conf belongs to cassandra and is allowed. A file the
+    # tools load is not.
+    - name: Give nodetool back to root, and write a client options file that cassandra owns
+      ansible.builtin.copy:
+        dest: "{{ item.dest }}"
+        content: "{{ item.content }}"
+        owner: "{{ item.owner }}"
+        group: "{{ item.owner }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - {dest: "{{ nodetool_rejected_home }}/bin/nodetool", content: "#!/bin/sh\nexit 0\n", owner: root, mode: "0755"}
+        - {dest: "{{ nodetool_rejected_home }}/conf/jvm-clients.options", content: "# molecule\n", owner: cassandra, mode: "0640"}
+
+    - name: Run the role with the wrapper on and a client options file that cassandra owns
+      ansible.builtin.include_tasks: tasks/reject.yml
+      loop:
+        - name: a client options file that cassandra owns
+          vars: {nodetool_wrapper_enabled: true}
+          words: ["{{ nodetool_rejected_home }}/conf/jvm-clients.options (cassandra)"]
+      loop_control:
+        loop_var: nodetool_rejected_case
+        label: "{{ nodetool_rejected_case.name }}"
+
     - name: Read the groups
       ansible.builtin.getent:
         database: group

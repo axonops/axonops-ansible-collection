@@ -62,10 +62,22 @@ jobs:
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
           MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
 
-      # converge runs prepare.yml again, so converge.log also holds its
-      # output. The checks below hold for both.
+      # create also runs prepare.yml. create.log, check.log and converge.log
+      # are all searched for secrets below.
       - name: Run Molecule create
-        run: molecule -v create -s ${{ matrix.scenario }}
+        shell: bash
+        run: molecule -v create -s ${{ matrix.scenario }} 2>&1 | tee create.log
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule converge in check mode on a new host
+        if: matrix.scenario == 'default'
+        shell: bash
+        run: molecule -v converge -s ${{ matrix.scenario }} -- --check 2>&1 | tee check.log
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
@@ -85,10 +97,10 @@ jobs:
           MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Check that converge did not print the JMX password
-        run: "test -s converge.log && ! grep -F molecule-jmx-password converge.log"
+        run: "test -s converge.log && ! grep -F molecule-jmx-password converge.log create.log $(ls check.log 2>/dev/null)"
 
       - name: Check that converge did not print a private key
-        run: "test -s converge.log && ! grep -F 'PRIVATE KEY' converge.log"
+        run: "test -s converge.log && ! grep -F 'PRIVATE KEY' converge.log create.log $(ls check.log 2>/dev/null)"
 
       - name: Run Molecule idempotence
         if: matrix.scenario == 'default' || matrix.scenario == 'bare-host'

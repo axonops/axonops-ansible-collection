@@ -249,17 +249,46 @@
       failed_when: false
       check_mode: false
 
+    # The owner of a file can change it whatever its mode. Root must own the
+    # code that the scripts run. In conf only the folders and the files that
+    # the tools run or load are checked: the JMX password and access files and
+    # the keystores there may belong to Cassandra.
+    - name: Find files of Cassandra that root does not own
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        { find -H {{ _tops }} -maxdepth 0 ! -user root -printf '%p (%u)\n';
+        find -H {{ _code }} ! -type l ! -user root -printf '%p (%u)\n';
+        find -H {{ _conf }} ! -type l ! -user root \( -type d -o -name '*.sh' -o -name '*.options' -o -name '*.xml' -o -name '*.yaml' -o -name '*.properties' \) -printf '%p (%u)\n'; } 2>/dev/null | head -20
+      args:
+        executable: /bin/bash
+      vars:
+        _java: "{{ [nodetool_java_home] if nodetool_java_home | length > 0 else [] }}"
+        _tops: "{{ ([_nodetool_install] + _java) | map('quote') | join(' ') }}"
+        _code: >-
+          {{ (['bin', 'lib'] | map('regex_replace', '^', _nodetool_install ~ '/') | list
+          + (_java | product(['/bin', '/lib']) | map('join') | list)) | map('quote') | join(' ') }}
+        _conf: "{{ (_nodetool_install ~ '/conf') | quote }}"
+      register: _nodetool_not_root
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
     - name: Fail when others can change the scripts or what they run
       ansible.builtin.fail:
         msg: >-
-          The nodetool wrapper would run files that others than root or
-          {{ nodetool_cassandra_user }} can change.
+          The nodetool wrapper would run files that others than root can change.
           {% for r in _nodetool_root_stat.results if r.stat.exists and (r.stat.pw_name != 'root' or r.stat.wgrp or r.stat.woth) %}
           {{ r.item }} is {{ r.stat.pw_name }}:{{ r.stat.gr_name }} with mode {{ r.stat.mode }}.
           {% endfor %}
           {% if _nodetool_writable.stdout | length > 0 %}
           These files of Cassandra are writable by their group or by others:
           {{ _nodetool_writable.stdout_lines | join(', ') }}.
+          {% endif %}
+          {% if _nodetool_not_root.stdout | length > 0 %}
+          These files of Cassandra do not belong to root:
+          {{ _nodetool_not_root.stdout_lines | join(', ') }}.
+          With a tar install, the cassandra role gives the program files to
+          cassandra_binary_owner, which must stay root.
           {% endif %}
           The role does not change these permissions. Fix them, or set
           nodetool_wrapper_enabled: false.
@@ -269,6 +298,7 @@
         or (_nodetool_root_stat.results | selectattr('stat.exists') | selectattr('stat.wgrp') | list | length > 0)
         or (_nodetool_root_stat.results | selectattr('stat.exists') | selectattr('stat.woth') | list | length > 0)
         or _nodetool_writable.stdout | length > 0
+        or _nodetool_not_root.stdout | length > 0
 
     - name: Read the link path
       ansible.builtin.stat:

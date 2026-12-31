@@ -1,40 +1,43 @@
 ---
-# A first run in check mode on a host where the groups do not exist yet must
-# not fail, and must create nothing. The idempotence run repeats this play
-# when the groups exist.
+# The workflow first runs this playbook with --check on a host where the groups
+# do not exist yet: the role must not fail, and must create nothing. The role
+# reads ansible_check_mode, which only --check sets (check_mode: true on a play
+# does not), so this play runs only then, and the next play only without it.
 - name: Converge in check mode first
   hosts: all
-  check_mode: true
   tasks:
-    - name: Read the groups before the check mode run
-      ansible.builtin.getent:
-        database: group
+    - name: Check mode run
+      when: ansible_check_mode
+      block:
+        - name: Read the groups before the check mode run
+          ansible.builtin.getent:
+            database: group
 
-    - name: Keep whether the groups existed
-      ansible.builtin.set_fact:
-        nodetool_converge_groups_before: "{{ ansible_facts.getent_group.keys() | list }}"
+        - name: Keep whether the groups existed
+          ansible.builtin.set_fact:
+            nodetool_converge_groups_before: "{{ ansible_facts.getent_group.keys() | list }}"
 
-    - name: Run the role in check mode
-      ansible.builtin.include_role:
-        name: axonops.axonops.nodetool
-      vars: &nodetool_vars
-        nodetool_wrapper_enabled: true
-        nodetool_auditd_enabled: true
-        nodetool_reader_users:
-          - molecule-reader
-          - molecule-nohome
-        nodetool_operator_users:
-          - molecule-operator
+        - name: Run the role in check mode
+          ansible.builtin.include_role:
+            name: axonops.axonops.nodetool
+          vars: &nodetool_vars
+            nodetool_wrapper_enabled: true
+            nodetool_auditd_enabled: true
+            nodetool_reader_users:
+              - molecule-reader
+              - molecule-nohome
+            nodetool_operator_users:
+              - molecule-operator
 
-    - name: Read the groups after the check mode run
-      ansible.builtin.getent:
-        database: group
+        - name: Read the groups after the check mode run
+          ansible.builtin.getent:
+            database: group
 
-    - name: Check mode created nothing
-      ansible.builtin.assert:
-        that:
-          - "'nodetool-readers' in nodetool_converge_groups_before or 'nodetool-readers' not in ansible_facts.getent_group"
-          - "'nodetool-operators' in nodetool_converge_groups_before or 'nodetool-operators' not in ansible_facts.getent_group"
+        - name: Check mode created nothing
+          ansible.builtin.assert:
+            that:
+              - "'nodetool-readers' in nodetool_converge_groups_before or 'nodetool-readers' not in ansible_facts.getent_group"
+              - "'nodetool-operators' in nodetool_converge_groups_before or 'nodetool-operators' not in ansible_facts.getent_group"
 
 - name: Converge
   hosts: all
@@ -43,3 +46,4 @@
       ansible.builtin.include_role:
         name: axonops.axonops.nodetool
       vars: *nodetool_vars
+      when: not ansible_check_mode

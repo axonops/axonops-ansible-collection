@@ -107,7 +107,7 @@
            words: [molecule-reader may not run snapshot, nodetool_reader_commands]}
         - {name: an operator runs snapshot, user: molecule-operator, cmd: nodetool snapshot -t molecule_snap system_distributed, ok: true}
         - {name: an operator runs clearsnapshot, user: molecule-operator, cmd: nodetool clearsnapshot -t molecule_snap -- system_distributed, ok: true}
-        - {name: an operator runs repair with -pr, user: molecule-operator, cmd: nodetool repair -pr system_distributed, ok: true}
+        - {name: an operator runs repair with -pr, user: molecule-operator, cmd: nodetool repair -pr system_auth, ok: true}
         - {name: the agent runs status, user: axonops, mode: service, cmd: nodetool status, ok: true, words: ['UN ']}
         - {name: the agent runs describecluster, user: axonops, mode: service, cmd: nodetool describecluster, ok: true}
         - {name: the agent may not run flush, user: axonops, mode: service, cmd: nodetool flush, ok: false,
@@ -154,7 +154,9 @@
            words: [the option --clear-history is for operators only]}
         - {name: arguments longer than 2000 characters, user: molecule-operator, cmd: "nodetool status {{ 'x' * 2100 }}", ok: false,
            words: [the arguments are longer than 2000 characters]}
-        - {name: a fake key=value in the arguments stays in the quoted args, user: molecule-reader, cmd: nodetool status caller=root, ok: true}
+        # The gatekeeper passes it on, and nodetool then finds no such keyspace.
+        - {name: a fake key=value in the arguments stays in the quoted args, user: molecule-reader, cmd: nodetool status caller=root, ok: false,
+           words: ['The keyspace caller=root, does not exist']}
         # root and cassandra
         - {name: root runs status, mode: root, cmd: nodetool status, ok: true, words: ['UN ']}
         - {name: root runs sudo nodetool status through the link, mode: root, cmd: sudo nodetool status, ok: true, words: ['UN ']}
@@ -304,10 +306,12 @@
         label: "{{ nodetool_case.name }}"
 
     # Another user listens on the JMX port: the gatekeepers must not connect.
+    # SO_REUSEADDR, as an attacker would use: the connections that Cassandra
+    # just closed leave the port in TIME_WAIT for up to a minute.
     - name: Listen on the JMX port as molecule-outsider
       ansible.builtin.shell: >-
         runuser -u molecule-outsider -- python3 -c
-        'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 7199)); s.listen(5); time.sleep(60)'
+        'import socket, time; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 7199)); s.listen(5); time.sleep(60)'
         >/dev/null 2>&1 &
       changed_when: false
 
