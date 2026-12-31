@@ -57,6 +57,9 @@
         cassandra_access_ssl_ca_file: "{{ verify_case.vars.cassandra_access_ssl_ca_file | default('') }}"
         cassandra_access_cqlsh: "{{ verify_case.vars.cassandra_access_cqlsh | default('/opt/cassandra-cqlsh-venv/bin/cqlsh') }}"
         cassandra_access_nodetool: "{{ verify_case.vars.cassandra_access_nodetool | default('/opt/cassandra/bin/nodetool') }}"
+        cassandra_access_system_auth_rf_max: "{{ verify_case.vars.cassandra_access_system_auth_rf_max | default(3) }}"
+        cassandra_access_caches_marker: >-
+          {{ verify_case.vars.cassandra_access_caches_marker | default('/var/lib/cassandra-access/auth_caches_pending') }}
         # The same value as in vars/main.yml, unless the case sets another one.
         _cassandra_access_min_version: "{{ verify_case.vars._cassandra_access_min_version | default('4.1') }}"
 

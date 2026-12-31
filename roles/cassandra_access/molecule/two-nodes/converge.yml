@@ -1,0 +1,18 @@
+---
+- name: Converge two nodes after a run that stopped before the auth caches were cleared
+  hosts: cassandra
+  vars:
+    # Only in play vars, so it is not in hostvars.
+    cassandra_dc: dc1
+    cassandra_access_superuser_name: molecule_admin
+    cassandra_access_superuser_password: molecule-admin-password
+    cassandra_access_keyspaces: [molecule_app]
+    cassandra_access_users:
+      - {name: molecule_ro, password: molecule-ro-password, roles: [readonly]}
+  pre_tasks:
+    # A host fact, so the role must read it from hostvars of each node.
+    - name: Use the nodetool path that only this host has
+      ansible.builtin.set_fact:
+        cassandra_access_nodetool: "/usr/local/bin/molecule-nodetool-{{ groups['cassandra'].index(inventory_hostname) + 1 }}"
+  roles:
+    - role: cassandra_access
