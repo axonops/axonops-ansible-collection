@@ -230,16 +230,20 @@
       register: _nodetool_root_stat
 
     - name: Find files of Cassandra that the group or others can change
+      # One line each: a more indented line in a folded block keeps its line
+      # break, which would cut the find command in two.
       ansible.builtin.shell: >-
         set -o pipefail;
-        { find -H {{ ([_nodetool_install] + ([nodetool_java_home] if nodetool_java_home | length > 0 else [])) | map('quote') | join(' ') }}
-        -maxdepth 0 -perm /022 -print;
-        find -H {{ ([_nodetool_install ~ '/bin', _nodetool_install ~ '/lib', _nodetool_install ~ '/conf']
-                    + ([nodetool_java_home ~ '/bin', nodetool_java_home ~ '/lib'] if nodetool_java_home | length > 0 else []))
-                   | map('quote') | join(' ') }}
-        -perm /022 ! -type l -print; } 2>/dev/null | head -20
+        { find -H {{ _tops }} -maxdepth 0 -perm /022 -print;
+        find -H {{ _trees }} -perm /022 ! -type l -print; } 2>/dev/null | head -20
       args:
         executable: /bin/bash
+      vars:
+        _java: "{{ [nodetool_java_home] if nodetool_java_home | length > 0 else [] }}"
+        _tops: "{{ ([_nodetool_install] + _java) | map('quote') | join(' ') }}"
+        _trees: >-
+          {{ (['bin', 'lib', 'conf'] | map('regex_replace', '^', _nodetool_install ~ '/') | list
+          + (_java | product(['/bin', '/lib']) | map('join') | list)) | map('quote') | join(' ') }}
       register: _nodetool_writable
       changed_when: false
       failed_when: false
