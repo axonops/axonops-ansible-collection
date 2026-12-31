@@ -38,7 +38,11 @@ provisioner:
         cassandra_seeds: "{{ ansible_default_ipv4.address }}"
         cassandra_cqlsh_venv_enabled: false
         cassandra_jmx_password: molecule-jmx-password
+        # Only cassandra and root can read the JMX password.
+        cassandra_jmx_password_file_mode: "0600"
         cassandra_bash_profile: false
+        # A custom install root: the nodetool role must follow it.
+        cassandra_install_root: /srv/cassandra
 scenario:
   test_sequence:
     - dependency

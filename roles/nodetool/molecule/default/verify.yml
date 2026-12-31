@@ -1,431 +1,366 @@
 ---
-# Checks acceptance criteria 1 to 13 of the nodetool role, then measures
-# whether a changed JMX password needs a Cassandra restart.
+# Checks the wrapper against a real Cassandra 5.0 with a JMX password in a
+# 0600 file: the tiers, the argument rules, the owner check of the JMX port,
+# the slots, the records, stopdaemon, the audit rules and the removal.
 - name: Verify the nodetool role
   hosts: all
   vars:
-    nodetool_verify_home: /opt/cassandra
-    nodetool_verify_cassandra_password_file: "/opt/apache-cassandra-{{ cassandra_version }}/conf/jmxremote.password"
-    nodetool_verify_journal: journalctl -t nodetool -o cat --no-pager
+    nodetool_verify_home: "{{ cassandra_install_root }}/cassandra"
+    nodetool_verify_install: "{{ cassandra_install_root }}/apache-cassandra-{{ cassandra_version }}"
+    nodetool_verify_pwfile: "{{ nodetool_verify_install }}/conf/jmxremote.password"
+    nodetool_verify_refused_host: the scripts set the JMX host, port and login
   tasks:
     - name: Wait until Cassandra answers on JMX
-      ansible.builtin.command: "{{ nodetool_verify_home }}/bin/nodetool -u cassandra -pwf {{ nodetool_verify_cassandra_password_file }} status"
+      ansible.builtin.command: "{{ nodetool_verify_home }}/bin/nodetool -u cassandra -pwf {{ nodetool_verify_pwfile }} status"
       register: nodetool_verify_ready
       changed_when: false
       until: nodetool_verify_ready.rc == 0 and 'UN ' in nodetool_verify_ready.stdout
       retries: 30
       delay: 5
 
-    # Criterion 1
-    - name: Read the groups of molecule-member
-      ansible.builtin.command: id -nG molecule-member
-      register: nodetool_verify_member_groups
+    - name: Read the uid of cassandra
+      ansible.builtin.command: id -u cassandra
+      register: nodetool_verify_cuid
       changed_when: false
 
-    - name: Molecule-member is in the nodetool group and not in the cassandra group
-      ansible.builtin.assert:
-        that:
-          - "'nodetool' in nodetool_verify_member_groups.stdout.split()"
-          - "'cassandra' not in nodetool_verify_member_groups.stdout.split()"
-
-    - name: Run nodetool status as molecule-member
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, nodetool status]
-      register: nodetool_verify_member_status
-      changed_when: false
-      failed_when: false
-
-    - name: Nodetool status works for a member without the cassandra group
-      ansible.builtin.assert:
-        that:
-          - nodetool_verify_member_status.rc == 0
-          - "'UN ' in nodetool_verify_member_status.stdout"
-        fail_msg: "rc={{ nodetool_verify_member_status.rc }} stdout={{ nodetool_verify_member_status.stdout }} stderr={{ nodetool_verify_member_status.stderr }}"
-
-    # Criterion 2
-    - name: Run the wrapper as molecule-outsider
-      ansible.builtin.command:
-        argv: [su, -l, molecule-outsider, -s, /bin/bash, -c, /usr/local/bin/nodetool status]
-      register: nodetool_verify_outsider
-      changed_when: false
-      failed_when: false
-
-    - name: The wrapper is closed to users outside the group
-      ansible.builtin.assert:
-        that:
-          - nodetool_verify_outsider.rc != 0
-          - "'Permission denied' in nodetool_verify_outsider.stdout ~ nodetool_verify_outsider.stderr"
-
-    # Criterion 3
-    - name: Run the real nodetool without credentials
-      ansible.builtin.command: "{{ nodetool_verify_home }}/bin/nodetool status"
-      register: nodetool_verify_no_credentials
-      changed_when: false
-      failed_when: false
-
-    - name: The real nodetool is refused without credentials
-      ansible.builtin.assert:
-        that: nodetool_verify_no_credentials.rc != 0
-
-    # Criterion 4
-    - name: Write credentials files that belong to molecule-member
-      ansible.builtin.copy:
-        dest: "/tmp/molecule-{{ item.name }}.credentials"
-        content: "cassandra {{ item.password }}\n"
-        owner: molecule-member
-        mode: "0600"
-      loop:
-        - name: other
-          password: "{{ cassandra_jmx_password }}"
-        - name: wrong
-          password: not-the-password
-      loop_control:
-        label: "{{ item.name }}"
-      no_log: true
-      diff: false
-
-    - name: Run nodetool with a credentials file of the caller
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, nodetool -u cassandra -pwf /tmp/molecule-other.credentials status]
-      register: nodetool_verify_own_file
-      changed_when: false
-      failed_when: false
-
-    - name: Read the record of that call
-      ansible.builtin.command: "{{ nodetool_verify_journal }}"
-      register: nodetool_verify_j
-      changed_when: false
-      until: nodetool_verify_j.stdout_lines | select('search', _own_args) | list | length > 0
-      retries: 5
-      delay: 1
-      vars:
-        _own_args: ' args=-u cassandra -pwf /tmp/molecule-other\.credentials status$'
-
-    - name: Keep the record of that call
-      ansible.builtin.set_fact:
-        nodetool_verify_own_file_record: "{{ nodetool_verify_j.stdout_lines | select('search', ' args=-u cassandra -pwf /tmp/molecule-other') | last }}"
-
-    - name: Run nodetool with a wrong credentials file of the caller
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, nodetool -u cassandra -pwf /tmp/molecule-wrong.credentials status]
-      register: nodetool_verify_wrong_file
-      changed_when: false
-      failed_when: false
-
-    - name: The wrapper passes the credentials of the caller and adds none
-      ansible.builtin.assert:
-        that:
-          - nodetool_verify_own_file.rc == 0
-          - "'UN ' in nodetool_verify_own_file.stdout"
-          - "' added_login=no ' in nodetool_verify_own_file_record"
-          - (nodetool_verify_own_file_record.split(' args=') | last).split() | select('equalto', '-u') | list | length == 1
-          # A wrong file fails, so the wrapper did not replace it with its own.
-          - nodetool_verify_wrong_file.rc != 0
-        fail_msg: "{{ nodetool_verify_own_file_record }} rc={{ nodetool_verify_own_file.rc }} wrong-file rc={{ nodetool_verify_wrong_file.rc }}"
-
-    # Criterion 5
-    - name: Run nodetool with the password on the command line
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, "nodetool {{ item }} status"]
-      loop:
-        - "-u cassandra -pw {{ cassandra_jmx_password }}"
-        - "-u cassandra --password={{ cassandra_jmx_password }}"
-        - "-Djavax.net.ssl.keyStorePassword={{ cassandra_jmx_password }}"
-      register: nodetool_verify_pw
-      changed_when: false
-      failed_when: false
-      no_log: true
-
-    - name: Read the records of those calls
-      ansible.builtin.command: "{{ nodetool_verify_journal }}"
-      register: nodetool_verify_j
-      changed_when: false
-      until:
-        - nodetool_verify_j.stdout_lines | select('search', ' args=-u cassandra -pw \*\*\* status$') | list | length > 0
-        - nodetool_verify_j.stdout_lines | select('search', ' args=-u cassandra --password=\*\*\* status$') | list | length > 0
-        - nodetool_verify_j.stdout_lines | select('search', ' args=-Djavax\.net\.ssl\.keyStorePassword=\*\*\* status$') | list | length > 0
-      retries: 5
-      delay: 1
-      failed_when: false
-      no_log: true
-
-    - name: The records hide the password
-      ansible.builtin.assert:
-        that:
-          - nodetool_verify_pw.results | map(attribute='rc') | list == [0, 0, 0]
-          - nodetool_verify_j.stdout_lines | select('search', ' args=-Djavax\.net\.ssl\.keyStorePassword=\*\*\* status$') | list | length > 0
-          - nodetool_verify_j.stdout_lines | select('search', ' args=-u cassandra -pw \*\*\* status$') | list | length > 0
-          - nodetool_verify_j.stdout_lines | select('search', ' args=-u cassandra --password=\*\*\* status$') | list | length > 0
-          - cassandra_jmx_password not in nodetool_verify_j.stdout
-        fail_msg: The records do not hide the password, or nodetool failed.
-      no_log: true
-
-    # Criterion 6
-    - name: Sample the process list while nodetool runs through the wrapper
-      ansible.builtin.shell: |
-        ( while :; do ps -eww -o args; echo ---; sleep 0.1; done ) > /tmp/molecule-ps.log 2>&1 &
-        sampler=$!
-        su -l molecule-member -s /bin/bash -c 'nodetool status' > /dev/null
-        rc=$?
-        kill "$sampler"
-        exit "$rc"
-      changed_when: false
-
-    - name: Read the samples
-      ansible.builtin.slurp:
-        src: /tmp/molecule-ps.log
-      register: nodetool_verify_ps
-      no_log: true
-
-    - name: The process list shows the file and never the password
-      ansible.builtin.assert:
-        that:
-          - _lines | select('search', 'org\.apache\.cassandra\.tools\.NodeTool .*-pwf /etc/nodetool/jmx\.credentials') | list | length >= 1
-          - cassandra_jmx_password not in _lines | join('\n')
-        fail_msg: No sample shows -pwf, or a sample holds the password.
-      vars:
-        _lines: "{{ (nodetool_verify_ps.content | b64decode).splitlines() }}"
-      no_log: true
-
-    # Criterion 7
-    - name: Remove the shell history of molecule-member
-      ansible.builtin.file:
-        path: /home/molecule-member/.bash_history
-        state: absent
-
-    - name: Run nodetool status in an interactive login shell
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, bash -li]
-        stdin: |
-          nodetool status
-          exit
-      changed_when: false
-
-    - name: Read the shell history
-      ansible.builtin.slurp:
-        src: /home/molecule-member/.bash_history
-      register: nodetool_verify_history
-
-    - name: The history holds the command and not the password
-      ansible.builtin.assert:
-        that:
-          - "'nodetool status' in _history"
-          - cassandra_jmx_password not in _history
-      vars:
-        _history: "{{ nodetool_verify_history.content | b64decode }}"
-
-    # Criterion 8
-    - name: Read the records before the call
-      ansible.builtin.command: "{{ nodetool_verify_journal }}"
-      register: nodetool_verify_before
-      changed_when: false
-
-    - name: Run nodetool status once as molecule-member
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, cd /tmp && nodetool status]
-      changed_when: false
-
-    - name: Read the records after the call
-      ansible.builtin.command: "{{ nodetool_verify_journal }}"
-      register: nodetool_verify_after
-      changed_when: false
-      until: nodetool_verify_after.stdout_lines | length > nodetool_verify_before.stdout_lines | length
-      retries: 5
-      delay: 1
-
-    - name: The call wrote one record with the user, the folder and the arguments
-      ansible.builtin.assert:
-        that:
-          - _new | length == 1
-          - _new[0] is match('user=molecule-member login=\S+ cwd=/tmp added_login=yes args=status$')
-        fail_msg: "{{ _new }}"
-      vars:
-        _new: "{{ nodetool_verify_after.stdout_lines[nodetool_verify_before.stdout_lines | length :] }}"
-
-    # A newline in an argument must not fake a second record.
-    - name: Read the records before a call with a newline in an argument
-      ansible.builtin.command: "{{ nodetool_verify_journal }}"
-      register: nodetool_verify_before
-      changed_when: false
-
-    - name: Run nodetool with a newline in an argument
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, "cd /tmp && nodetool version \"$(printf 'x\\nuser=forged')\""]
-      changed_when: false
-      failed_when: false
-
-    - name: Read the records after that call
-      ansible.builtin.command: "{{ nodetool_verify_journal }}"
-      register: nodetool_verify_after
-      changed_when: false
-      until: nodetool_verify_after.stdout_lines | length > nodetool_verify_before.stdout_lines | length
-      retries: 5
-      delay: 1
-
-    - name: The call wrote one record with the newline shown as ?
-      ansible.builtin.assert:
-        that:
-          - _new | length == 1
-          - _new[0] is search(' args=version x\?user=forged$')
-        fail_msg: "{{ _new }}"
-      vars:
-        _new: "{{ nodetool_verify_after.stdout_lines[nodetool_verify_before.stdout_lines | length :] }}"
-
-    - name: Read molecule-nohome
-      ansible.builtin.stat:
-        path: /home/molecule-nohome
-      register: nodetool_verify_nohome
-
-    - name: The role created no home folder for an existing user
-      ansible.builtin.assert:
-        that: not nodetool_verify_nohome.stat.exists
-
-    # Criterion 9
     - name: Read the files of the role
       ansible.builtin.stat:
         path: "{{ item }}"
+        follow: false
       loop:
         - /usr/local/bin/nodetool
-        - /etc/nodetool
-        - /etc/nodetool/jmx.credentials
+        - /usr/local/libexec/nodetool/agent
+        - /usr/local/libexec/nodetool/reader
+        - /usr/local/libexec/nodetool/operator
+        - /usr/local/libexec/nodetool/direct
+        - /etc/sudoers.d/nodetool
+        - /usr/bin/nodetool
+        - /etc/tmpfiles.d/nodetool.conf
+        - /run/nodetool
+        - "{{ nodetool_verify_pwfile }}"
+        - /etc/audit/rules.d/60-nodetool.rules
       register: nodetool_verify_files
 
-    - name: The files belong to root and the nodetool group
+    - name: The files have the right owner and mode
       ansible.builtin.assert:
         that:
-          - item.stat.exists
-          - item.stat.pw_name == 'root'
-          - item.stat.gr_name == 'nodetool'
-          - item.stat.mode == _modes[item.item]
-        fail_msg: "{{ item.item }}: {{ item.stat.pw_name | default('-') }}:{{ item.stat.gr_name | default('-') }} {{ item.stat.mode | default('-') }}"
-      loop: "{{ nodetool_verify_files.results }}"
-      loop_control:
-        label: "{{ item.item }}"
+          - _f['/usr/local/bin/nodetool'].pw_name == 'root' and _f['/usr/local/bin/nodetool'].mode == '0755'
+          - _f['/usr/local/libexec/nodetool/agent'].pw_name == 'root' and _f['/usr/local/libexec/nodetool/agent'].mode == '0755'
+          - _f['/usr/local/libexec/nodetool/reader'].mode == '0755'
+          - _f['/usr/local/libexec/nodetool/operator'].mode == '0755'
+          - _f['/usr/local/libexec/nodetool/direct'].mode == '0755'
+          - _f['/etc/sudoers.d/nodetool'].pw_name == 'root' and _f['/etc/sudoers.d/nodetool'].mode == '0440'
+          - _f['/usr/bin/nodetool'].islnk and _f['/usr/bin/nodetool'].lnk_target == '/usr/local/bin/nodetool'
+          - _f['/etc/tmpfiles.d/nodetool.conf'].exists
+          - _f['/run/nodetool'].pw_name == 'cassandra' and _f['/run/nodetool'].mode == '0700'
+          - _f[nodetool_verify_pwfile].mode == '0600' and _f[nodetool_verify_pwfile].pw_name == 'cassandra'
+          - _f['/etc/audit/rules.d/60-nodetool.rules'].mode == '0640'
+        fail_msg: "{{ _f | to_nice_json }}"
       vars:
-        _modes:
-          /usr/local/bin/nodetool: "0750"
-          /etc/nodetool: "0750"
-          /etc/nodetool/jmx.credentials: "0640"
+        _f: "{{ dict(nodetool_verify_files.results | map(attribute='item') | zip(nodetool_verify_files.results | map(attribute='stat'))) }}"
 
-    # Criterion 10
-    - name: Read the nodetool group and the users
-      ansible.builtin.getent:
-        database: "{{ item }}"
-      loop:
-        - group
-        - passwd
-
-    - name: The group lists the system users that exist and molecule-member
-      ansible.builtin.assert:
-        that:
-          - "'cassandra' in _members"
-          - "'molecule-member' in _members"
-          - "'molecule-outsider' not in _members"
-          - "'axonops' in _members or 'axonops' not in ansible_facts.getent_passwd"
-      vars:
-        _members: "{{ ansible_facts.getent_group['nodetool'][2].split(',') }}"
-
-    # Criterion 12
-    - name: Read the completion of nodetool in an interactive shell
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, bash -ic 'complete -p nodetool']
-      register: nodetool_verify_complete
-      changed_when: false
-      failed_when: false
-
-    - name: Read the completion file
+    - name: Read the audit rules
       ansible.builtin.slurp:
-        src: /etc/bash_completion.d/nodetool
-      register: nodetool_verify_completion_file
+        src: /etc/audit/rules.d/60-nodetool.rules
+      register: nodetool_verify_rules
 
-    - name: The completion is loaded and the file keeps the license header
+    - name: The audit rules cover the real nodetool, the scripts, the sudo rules and the password file
       ansible.builtin.assert:
         that:
-          - nodetool_verify_complete.rc == 0
-          - "'complete -F _nodetool nodetool' in nodetool_verify_complete.stdout"
-          - (nodetool_verify_completion_file.content | b64decode).startswith('# Licensed to the Apache Software Foundation (ASF) under one')
-        fail_msg: "rc={{ nodetool_verify_complete.rc }} stdout={{ nodetool_verify_complete.stdout }} stderr={{ nodetool_verify_complete.stderr }}"
+          - "('-w ' ~ nodetool_verify_install ~ '/bin/nodetool -p x -k nodetool') in _rules"
+          - "'-w /usr/local/bin/nodetool -p x -k nodetool' in _rules"
+          - "'-w /usr/local/libexec/nodetool/agent -p x -k nodetool' in _rules"
+          - "'-w /usr/local/libexec/nodetool/operator -p x -k nodetool' in _rules"
+          - "'-w /etc/sudoers.d/nodetool -p wa -k nodetool_changes' in _rules"
+          - "'-w /usr/bin/nodetool -p wa -k nodetool_changes' in _rules"
+          - "'-w /etc/profile.d/nodetool.sh -p wa -k nodetool_changes' in _rules"
+          - "('-w ' ~ nodetool_verify_pwfile ~ ' -p wa -k nodetool_changes') in _rules"
+          - "('-F path=' ~ nodetool_verify_pwfile ~ ' -F perm=r -F uid!=' ~ nodetool_verify_cuid.stdout ~ ' -k nodetool_secret_reads') in _rules"
+          - "('-F path=' ~ nodetool_verify_pwfile ~ ' -F perm=r -F auid!=unset -k nodetool_secret_reads') in _rules"
+          - "'/opt/' not in _rules"
+        fail_msg: "{{ _rules }}"
+      vars:
+        _rules: "{{ nodetool_verify_rules.content | b64decode }}"
 
-    # Criterion 13
-    - name: Read the tailcass alias in an interactive shell
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, bash -ic 'alias tailcass']
-      register: nodetool_verify_alias_ic
+    - name: Read the sudo rules
+      ansible.builtin.slurp:
+        src: /etc/sudoers.d/nodetool
+      register: nodetool_verify_sudoers
+
+    - name: Each tier may start only its own gatekeeper
+      ansible.builtin.assert:
+        that:
+          - "'axonops ALL=(cassandra) NOPASSWD: /usr/local/libexec/nodetool/agent' in _s"
+          - "'%nodetool-readers ALL=(cassandra) NOPASSWD: /usr/local/libexec/nodetool/reader' in _s"
+          - "'%nodetool-operators ALL=(cassandra) NOPASSWD: /usr/local/libexec/nodetool/operator' in _s"
+          - "'direct' not in _s"
+      vars:
+        _s: "{{ nodetool_verify_sudoers.content | b64decode }}"
+
+    - name: Run the calls that are allowed and the calls that are refused
+      ansible.builtin.include_tasks: tasks/case.yml
+      loop:
+        # Tiers
+        - {name: a reader runs status, user: molecule-reader, cmd: nodetool status, ok: true, words: ['UN ']}
+        - {name: a reader without a home folder runs info, user: molecule-nohome, cmd: nodetool info, ok: true, words: [Uptime]}
+        - {name: a reader may not run snapshot, user: molecule-reader, cmd: nodetool snapshot -t molecule system_distributed, ok: false,
+           words: [molecule-reader may not run snapshot, nodetool_reader_commands]}
+        - {name: an operator runs snapshot, user: molecule-operator, cmd: nodetool snapshot -t molecule_snap system_distributed, ok: true}
+        - {name: an operator runs clearsnapshot, user: molecule-operator, cmd: nodetool clearsnapshot -t molecule_snap -- system_distributed, ok: true}
+        - {name: an operator runs repair with -pr, user: molecule-operator, cmd: nodetool repair -pr system_distributed, ok: true}
+        - {name: the agent runs status, user: axonops, mode: service, cmd: nodetool status, ok: true, words: ['UN ']}
+        - {name: the agent runs describecluster, user: axonops, mode: service, cmd: nodetool describecluster, ok: true}
+        - {name: the agent may not run flush, user: axonops, mode: service, cmd: nodetool flush, ok: false,
+           words: [axonops may not run flush, nodetool_agent_commands]}
+        - {name: someone in no group is refused, user: molecule-outsider, cmd: nodetool status, ok: false,
+           words: [molecule-outsider is not in the nodetool-operators or nodetool-readers group]}
+        # sudo enforces the tiers
+        - {name: someone in no group cannot start a gatekeeper, user: molecule-outsider,
+           cmd: sudo -n -u cassandra /usr/local/libexec/nodetool/operator status, ok: false}
+        - {name: a reader cannot start the operator gatekeeper, user: molecule-reader,
+           cmd: sudo -n -u cassandra /usr/local/libexec/nodetool/operator snapshot, ok: false}
+        - {name: a gatekeeper run without sudo is refused, user: molecule-reader,
+           cmd: /usr/local/libexec/nodetool/reader status, ok: false, words: [runs only through sudo]}
+        - {name: the direct gatekeeper is not in the sudo rules, user: molecule-operator,
+           cmd: sudo -n -u cassandra /usr/local/libexec/nodetool/direct status, ok: false}
+        # Nobody but cassandra and root can read the password
+        - {name: an operator cannot read the password file, user: molecule-operator, cmd: "cat {{ nodetool_verify_pwfile }}", ok: false,
+           not_words: [molecule-jmx-password]}
+        - {name: the agent cannot read the password file, user: axonops, mode: service, cmd: "cat {{ nodetool_verify_pwfile }}", ok: false,
+           not_words: [molecule-jmx-password]}
+        - {name: the real nodetool without a login is refused, user: molecule-operator,
+           cmd: "{{ nodetool_verify_home }}/bin/nodetool status", ok: false}
+        # The JMX host, port and login are locked, in every form and place
+        - {name: -h before the command, user: molecule-operator, cmd: nodetool -h 127.0.0.2 status, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: -h after the command, user: molecule-operator, cmd: nodetool status -h 127.0.0.2, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: -h attached, user: molecule-operator, cmd: nodetool status -h127.0.0.2, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: -h grouped with -r, user: molecule-operator, cmd: nodetool ring -rh 127.0.0.2, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: --host=, user: molecule-operator, cmd: nodetool --host=127.0.0.2 status, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: an abbreviated --host, user: molecule-operator, cmd: nodetool status --ho 127.0.0.2, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: -p, user: molecule-operator, cmd: nodetool -p 7200 status, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: --port=, user: molecule-operator, cmd: nodetool status --port=7200, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: -u, user: molecule-operator, cmd: nodetool status -u cassandra, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: -pwf, user: molecule-operator, cmd: nodetool -pwf /tmp/x status, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: --password-file=, user: molecule-operator, cmd: nodetool status --password-file=/tmp/x, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: a host inside one argument, user: molecule-operator, cmd: "nodetool 'status -h 127.0.0.2'", ok: false, words: [characters that are not allowed]}
+        - {name: a wildcard, user: molecule-operator, cmd: "nodetool 'st*'", ok: false, words: [characters that are not allowed]}
+        - {name: an argument file, user: molecule-operator, cmd: nodetool @/tmp/args, ok: false, words: [characters that are not allowed]}
+        - {name: a -D option, user: molecule-operator, cmd: nodetool -Dlogback.configurationFile=/tmp/x.xml status, ok: false, words: [-D options are not allowed]}
+        - {name: --ssl, user: molecule-operator, cmd: nodetool --ssl status, ok: false, words: [it reads SSL settings]}
+        - {name: --archive-command, user: molecule-operator, cmd: nodetool enablefullquerylog --path /tmp/molecule-fql --archive-command /bin/true,
+           ok: false, words: [it makes Cassandra run a program]}
+        - {name: sjk, user: molecule-operator, cmd: nodetool sjk mx, ok: false, words: [the command sjk is not allowed in any tier]}
+        - {name: a reader may not clear the client history, user: molecule-reader, cmd: nodetool clientstats --clear-history, ok: false,
+           words: [the option --clear-history is for operators only]}
+        - {name: arguments longer than 2000 characters, user: molecule-operator, cmd: "nodetool status {{ 'x' * 2100 }}", ok: false,
+           words: [the arguments are longer than 2000 characters]}
+        - {name: a fake key=value in the arguments stays in the quoted args, user: molecule-reader, cmd: nodetool status caller=root, ok: true}
+        # root and cassandra
+        - {name: root runs status, mode: root, cmd: nodetool status, ok: true, words: ['UN ']}
+        - {name: root runs sudo nodetool status through the link, mode: root, cmd: sudo nodetool status, ok: true, words: ['UN ']}
+        - {name: root gives its own login, mode: root, cmd: "nodetool -u cassandra -pwf {{ nodetool_verify_pwfile }} status", ok: true, words: ['UN ']}
+        - {name: root may not send the password to another host, mode: root, cmd: nodetool -h 127.0.0.2 status, ok: false, words: ["{{ nodetool_verify_refused_host }}"]}
+        - {name: cassandra runs status, user: cassandra, mode: service, cmd: nodetool status, ok: true, words: ['UN ']}
+        - {name: cassandra runs the real nodetool, user: cassandra, mode: service,
+           cmd: "{{ nodetool_verify_home }}/bin/nodetool -u cassandra -pwf {{ nodetool_verify_pwfile }} status", ok: true, words: ['UN ']}
+      loop_control:
+        loop_var: nodetool_case
+        label: "{{ nodetool_case.name }}"
+
+    # Only records from cassandra (the sudo tiers) and root (the direct tier)
+    # count: anyone can write a record with the tag nodetool.
+    # Another user listens on the JMX port of another loopback address. A
+    # connection to 127.0.0.1 never reaches it, so it must not block anyone.
+    - name: Listen on 127.0.0.2:7199 as molecule-outsider
+      ansible.builtin.shell: >-
+        runuser -u molecule-outsider -- python3 -c
+        'import socket, time; s = socket.socket(); s.bind(("127.0.0.2", 7199)); s.listen(5); time.sleep(60)'
+        >/dev/null 2>&1 &
+      changed_when: false
+
+    - name: Wait for the listener on 127.0.0.2
+      ansible.builtin.wait_for:
+        host: 127.0.0.2
+        port: 7199
+        timeout: 30
+
+    - name: Run a call while another user listens on 127.0.0.2:7199
+      ansible.builtin.include_tasks: tasks/case.yml
+      loop:
+        - {name: a listener on another address does not block, user: molecule-reader, cmd: nodetool status, ok: true, words: ['UN ']}
+      loop_control:
+        loop_var: nodetool_case
+        label: "{{ nodetool_case.name }}"
+
+    - name: Stop the listener on 127.0.0.2
+      ansible.builtin.command: pkill -u molecule-outsider python3
       changed_when: false
       failed_when: false
 
-    - name: Read the tailcass alias in an interactive login shell
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, bash -lic 'alias tailcass']
-      register: nodetool_verify_alias_lic
+    - name: Read the records of the gatekeepers
+      ansible.builtin.command: "journalctl -t nodetool _UID={{ nodetool_verify_cuid.stdout }} _UID=0 -o cat --no-pager"
+      register: nodetool_verify_journal
+      changed_when: false
+
+    - name: The records name the caller, the tier and the result
+      ansible.builtin.assert:
+        that:
+          - "'caller=molecule-reader login=molecule-reader tier=reader result=allowed reason=status' in _j"
+          - "'caller=molecule-reader login=molecule-reader tier=reader result=refused' in _j"
+          - "'caller=axonops login=axonops tier=agent result=allowed reason=status' in _j"
+          - "'tier=agent result=selftest' in _j"
+          - "'caller=root login=root tier=direct result=allowed reason=status' in _j"
+          - "'tier=direct result=allowed reason=own_login' in _j"
+          - "'argc=2 args=\"status caller=root\"' in _j"
+          - "'molecule-jmx-password' not in _j"
+        fail_msg: "{{ _j }}"
+      vars:
+        _j: "{{ nodetool_verify_journal.stdout }}"
+
+    # All four slots of the readers are taken: a reader waits, then stops with
+    # a message. Operators and the agent have their own slots and still run.
+    # flock -o: the flock process holds the lock, so killing it frees the slot.
+    - name: Take the four slots of the readers
+      ansible.builtin.shell: >-
+        mkdir -p /run/nodetool/readers && chown cassandra /run/nodetool/readers;
+        for i in 1 2 3 4; do
+        runuser -u cassandra -- flock -o /run/nodetool/readers/slot.$i sleep 40 >/dev/null 2>&1 &
+        done; sleep 2
+      changed_when: false
+
+    - name: Run the calls while the slots are taken
+      ansible.builtin.include_tasks: tasks/case.yml
+      loop:
+        - {name: a reader finds no free slot, user: molecule-reader, cmd: nodetool status, ok: false,
+           words: [4 nodetool commands are already running on this host (nodetool_max_concurrent)]}
+        - {name: the agent still runs, user: axonops, mode: service, cmd: nodetool status, ok: true, words: ['UN ']}
+        - {name: an operator still runs, user: molecule-operator, cmd: nodetool status, ok: true, words: ['UN ']}
+      loop_control:
+        loop_var: nodetool_case
+        label: "{{ nodetool_case.name }}"
+
+    - name: Free the slots
+      ansible.builtin.command: pkill -f 'flock -o /run/nodetool/readers'
       changed_when: false
       failed_when: false
 
-    - name: Show where the alias is defined
-      ansible.builtin.debug:
-        msg: "bash -ic: rc={{ nodetool_verify_alias_ic.rc }} {{ nodetool_verify_alias_ic.stdout }}; bash -lic: rc={{ nodetool_verify_alias_lic.rc }} {{ nodetool_verify_alias_lic.stdout }}"
+    # With no system log, nothing runs (nodetool_require_log).
+    - name: Stop the journal
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+      loop: &nodetool_verify_journal_units
+        - systemd-journald-dev-log.socket
+        - systemd-journald.socket
+        - systemd-journald.service
 
-    - name: The alias follows the Cassandra log
-      ansible.builtin.assert:
-        that:
-          - nodetool_verify_alias_lic.rc == 0
-          - "'tail -100f /var/log/cassandra/system.log' in nodetool_verify_alias_lic.stdout"
+    - name: Run a call without a system log
+      ansible.builtin.include_tasks: tasks/case.yml
+      loop:
+        - {name: a call without a system log does not run, user: molecule-reader, cmd: nodetool status, ok: false,
+           words: [could not write the record to the system log, nodetool_require_log]}
+      loop_control:
+        loop_var: nodetool_case
+        label: "{{ nodetool_case.name }}"
 
-    # Not verified in the issue: does a changed JMX password need a restart?
-    - name: Read the process of Cassandra before the change
+    - name: Start the journal
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+      loop: *nodetool_verify_journal_units
+
+    # stopdaemon reads cassandra.yaml, so it needs the real conf folder.
+    - name: Stop Cassandra with stopdaemon as an operator
+      ansible.builtin.include_tasks: tasks/case.yml
+      loop:
+        - {name: an operator runs stopdaemon, user: molecule-operator, cmd: nodetool stopdaemon, ok: true}
+      loop_control:
+        loop_var: nodetool_case
+        label: "{{ nodetool_case.name }}"
+
+    - name: Wait until the JMX port is closed
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ cassandra_jmx_port | default(7199) }}"
+        state: stopped
+        timeout: 120
+
+    - name: Read the state of Cassandra
       ansible.builtin.systemd:
         name: cassandra
-      register: nodetool_verify_pid_before
+      register: nodetool_verify_active
 
-    - name: Change the JMX password with the cassandra role
-      ansible.builtin.include_role:
-        name: axonops.axonops.cassandra
-      vars:
-        cassandra_jmx_password: molecule-jmx-password-changed
+    - name: Cassandra is stopped
+      ansible.builtin.assert:
+        that: nodetool_verify_active.status.ActiveState != 'active'
 
-    - name: Give the new password to the nodetool role
+    - name: Run a call while nothing listens on the JMX port
+      ansible.builtin.include_tasks: tasks/case.yml
+      loop:
+        - {name: a call while Cassandra is down, user: molecule-reader, cmd: nodetool status, ok: false,
+           words: [nothing listens on JMX port 7199]}
+      loop_control:
+        loop_var: nodetool_case
+        label: "{{ nodetool_case.name }}"
+
+    # Another user listens on the JMX port: the gatekeepers must not connect.
+    - name: Listen on the JMX port as molecule-outsider
+      ansible.builtin.shell: >-
+        runuser -u molecule-outsider -- python3 -c
+        'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 7199)); s.listen(5); time.sleep(60)'
+        >/dev/null 2>&1 &
+      changed_when: false
+
+    - name: Wait for the fake JMX port
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 7199
+        timeout: 30
+
+    - name: Run calls while another user owns the JMX port
+      ansible.builtin.include_tasks: tasks/case.yml
+      loop:
+        - {name: the agent does not connect to the port of another user, user: axonops, mode: service, cmd: nodetool status, ok: false,
+           words: [a program that does not belong to cassandra listens on JMX port 7199]}
+        - {name: root does not connect to the port of another user, mode: root, cmd: nodetool status, ok: false,
+           words: [a program that does not belong to cassandra listens on JMX port 7199]}
+      loop_control:
+        loop_var: nodetool_case
+        label: "{{ nodetool_case.name }}"
+
+    - name: Stop the fake JMX port
+      ansible.builtin.command: pkill -u molecule-outsider python3
+      changed_when: false
+      failed_when: false
+
+    # Switching the wrapper off removes it and keeps the groups.
+    - name: Run the role with the wrapper off
       ansible.builtin.include_role:
         name: axonops.axonops.nodetool
       vars:
-        nodetool_users:
-          - molecule-member
-        nodetool_jmx_password: molecule-jmx-password-changed
+        nodetool_wrapper_enabled: false
 
-    - name: Read the process of Cassandra after the change
-      ansible.builtin.systemd:
-        name: cassandra
-      register: nodetool_verify_pid_after
+    - name: Read the files after the switch off
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+      loop:
+        - /usr/local/bin/nodetool
+        - /usr/bin/nodetool
+        - /usr/local/libexec/nodetool
+        - /etc/sudoers.d/nodetool
+        - /etc/tmpfiles.d/nodetool.conf
+        - /run/nodetool
+      register: nodetool_verify_removed
 
-    - name: Run nodetool status before a restart
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, nodetool status]
-      register: nodetool_verify_changed_before_restart
-      changed_when: false
-      failed_when: false
+    - name: Read the groups after the switch off
+      ansible.builtin.getent:
+        database: group
 
-    # /tmp/molecule-other.credentials holds the old password.
-    - name: Run nodetool with the old password before a restart
-      ansible.builtin.command:
-        argv: [su, -l, molecule-member, -s, /bin/bash, -c, nodetool -u cassandra -pwf /tmp/molecule-other.credentials status]
-      register: nodetool_verify_old_before_restart
-      changed_when: false
-      failed_when: false
-
-    - name: Record the result
-      ansible.builtin.debug:
-        msg: >-
-          Cassandra restarted by the cassandra role: {{ nodetool_verify_pid_before.status.MainPID != nodetool_verify_pid_after.status.MainPID }}.
-          New password works before a restart: {{ nodetool_verify_changed_before_restart.rc == 0 }}.
-          Old password works before a restart: {{ nodetool_verify_old_before_restart.rc == 0 }}.
-
-    - name: The cassandra role did not restart Cassandra
-      ansible.builtin.assert:
-        that: nodetool_verify_pid_before.status.MainPID == nodetool_verify_pid_after.status.MainPID
-
-    - name: The new password works and the old one is refused without a restart
+    - name: The wrapper is gone and the groups stay
       ansible.builtin.assert:
         that:
-          - nodetool_verify_changed_before_restart.rc == 0
-          - "'UN ' in nodetool_verify_changed_before_restart.stdout"
-          - nodetool_verify_old_before_restart.rc != 0
-        fail_msg: "rc={{ nodetool_verify_changed_before_restart.rc }} {{ nodetool_verify_changed_before_restart.stdout }} {{ nodetool_verify_changed_before_restart.stderr }}"
+          - nodetool_verify_removed.results | selectattr('stat.exists') | list | length == 0
+          - "'nodetool-readers' in ansible_facts.getent_group"
+          - "'nodetool-operators' in ansible_facts.getent_group"
+        fail_msg: "{{ nodetool_verify_removed.results | selectattr('stat.exists') | map(attribute='item') | list }}"

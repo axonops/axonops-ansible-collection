@@ -1,36 +1,30 @@
 ---
 # Each step reads the result of the steps before it, so the order matters.
+# The checks carry every tag of the role, so a run limited to one part still
+# checks first.
 - name: Checks
   ansible.builtin.import_tasks: validate.yml
-  tags: [nodetool, always]
+  tags: [nodetool, nodetool_wrapper, nodetool_shell, nodetool_auditd]
 
-- name: Group and users
-  ansible.builtin.import_tasks: users.yml
-  tags: [nodetool, nodetool_users]
-
-- name: Configuration folder and JMX credentials
-  ansible.builtin.import_tasks: config.yml
-  tags: [nodetool, nodetool_config]
-
-- name: Wrapper
-  ansible.builtin.import_tasks: wrapper.yml
-  tags: [nodetool, nodetool_wrapper]
-
-# bash-completion and auditd come from packages. On a Debian or Ubuntu host
-# whose apt cache was never updated, apt finds no package.
+# The packages of the role need it. On a Debian or Ubuntu host whose apt cache
+# was never updated, apt finds no package.
 - name: Update apt cache (Debian/Ubuntu)
   ansible.builtin.apt:
     update_cache: true
     cache_valid_time: 3600
   when:
     - ansible_facts['os_family'] == 'Debian'
-    - nodetool_completion_enabled or nodetool_auditd_enabled
-  tags: [nodetool, nodetool_shell, nodetool_auditd]
+    - nodetool_completion_enabled or nodetool_auditd_enabled or nodetool_wrapper_enabled
+  tags: [nodetool, nodetool_wrapper, nodetool_shell, nodetool_auditd]
+
+- name: Wrapper
+  ansible.builtin.import_tasks: wrapper.yml
+  tags: [nodetool, nodetool_wrapper]
 
 - name: Shell completion and profile
   ansible.builtin.import_tasks: shell.yml
   tags: [nodetool, nodetool_shell]
 
-- name: Audit rule
+- name: Audit rules
   ansible.builtin.import_tasks: auditd.yml
   tags: [nodetool, nodetool_auditd]

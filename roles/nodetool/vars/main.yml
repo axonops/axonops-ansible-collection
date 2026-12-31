@@ -1,0 +1,107 @@
+---
+# Read-only commands of Cassandra 5.0 nodetool. The agent and reader lists may
+# hold only these. Readers get all of them when nodetool_reader_commands is
+# empty. toppartitions and profileload are left out: they start sampling.
+_nodetool_read_only_commands:
+  - autorepairstatus
+  - cfhistograms
+  - cfstats
+  - cidrfilteringstats
+  - clientstats
+  - compactionhistory
+  - compactionstats
+  - datapaths
+  - describecluster
+  - describering
+  - failuredetector
+  - gcstats
+  - getauditlog
+  - getauthcacheconfig
+  - getautorepairconfig
+  - getbatchlogreplaythrottle
+  - getcidrgroupsofip
+  - getcolumnindexsize
+  - getcompactionthreshold
+  - getcompactionthroughput
+  - getconcurrency
+  - getconcurrentcompactors
+  - getconcurrentviewbuilders
+  - getdefaultrf
+  - getendpoints
+  - getfullquerylog
+  - getguardrailsconfig
+  - getinterdcstreamthroughput
+  - getlogginglevels
+  - getmaxhintwindow
+  - getseeds
+  - getsnapshotthrottle
+  - getsstables
+  - getstreamthroughput
+  - gettimeout
+  - gettraceprobability
+  - gossipinfo
+  - help
+  - info
+  - listpendinghints
+  - listsnapshots
+  - netstats
+  - proxyhistograms
+  - rangekeysample
+  - ring
+  - status
+  - statusautocompaction
+  - statusbackup
+  - statusbinary
+  - statusgossip
+  - statushandoff
+  - tablehistograms
+  - tablestats
+  - tpstats
+  - version
+  - viewbuildstatus
+
+# Commands that no tier may run. sjk can attach to Java processes of the
+# cassandra user and call any JMX operation.
+_nodetool_refused_commands:
+  - sjk
+
+# nodetool (airline) reads grouped short options: -rh is -r -h. So a short
+# option that holds h, p or u is refused unless it is one of these real
+# command options of Cassandra 5.0.
+_nodetool_safe_short_options:
+  - -dcpar
+  - -full
+  - -hf
+  - -hosts
+  - -iuk
+  - -paxos-only
+  - -pl
+  - -pr
+  - -prv
+  - -skip-paxos
+
+# Long options that are refused in every form and abbreviation: the JMX
+# host, port and login, SSL from a file in HOME, and a command for Cassandra
+# to run.
+_nodetool_refused_long_options:
+  - --host
+  - --port
+  - --username
+  - --password
+  - --password-file
+  - --print-port
+  - --ssl
+  - --archive-command
+
+# Options that only operators may use: --clear-history makes clientstats
+# wipe the record of the client connections.
+_nodetool_operator_only_options:
+  - --clear-history
+
+_nodetool_tiers:
+  - agent
+  - reader
+  - operator
+  - direct
+
+_nodetool_marker: "nodetool front door (axonops.axonops.nodetool)"

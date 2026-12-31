@@ -1,41 +1,85 @@
 ---
-- name: Remove the audit rule
+# The rules go in 60-nodetool.rules, so they load before a 99-finalize.rules
+# that locks the rules with -e 2. An earlier version of the role wrote
+# nodetool.rules.
+- name: Remove the rules file of earlier versions
   ansible.builtin.file:
     path: /etc/audit/rules.d/nodetool.rules
     state: absent
-  notify: Load the audit rules
-  when: not nodetool_auditd_enabled
+  register: _nodetool_audit_old
 
-- name: Add the audit rule
-  when: nodetool_auditd_enabled
+- name: Remove the audit rules
+  ansible.builtin.file:
+    path: /etc/audit/rules.d/60-nodetool.rules
+    state: absent
+  register: _nodetool_audit_removed
+  when: not nodetool_auditd_enabled | bool
+
+- name: Add the audit rules
+  when: nodetool_auditd_enabled | bool
   block:
     - name: Install auditd
       ansible.builtin.package:
         name: "{{ 'auditd' if ansible_facts['os_family'] == 'Debian' else 'audit' }}"
         state: present
+      register: _nodetool_auditd_package
 
+    # Never restarted: on RHEL the unit refuses a manual stop.
     - name: Start auditd
       ansible.builtin.service:
         name: auditd
         state: started
         enabled: true
+      # In check mode on a new host auditd is not installed yet.
+      when:
+        - not nodetool_running_in_container | bool
+        - not (ansible_check_mode and _nodetool_auditd_package is changed)
 
-    # The rule needs the real path: /opt/cassandra is a link to the folder of
-    # the installed version.
-    - name: Read the real path of nodetool
-      ansible.builtin.command:
-        argv: [readlink, -f, "{{ nodetool_cassandra_home }}/bin/nodetool"]
-      register: _nodetool_real_path
-      changed_when: false
-      check_mode: false
-
-    - name: Write the audit rule
+    - name: Write the audit rules
       ansible.builtin.template:
         src: auditd.rules.j2
-        dest: /etc/audit/rules.d/nodetool.rules
+        dest: /etc/audit/rules.d/60-nodetool.rules
         owner: root
         group: root
         mode: "0640"
-      vars:
-        nodetool_real_path: "{{ _nodetool_real_path.stdout }}"
-      notify: Load the audit rules
+      register: _nodetool_audit_rules
+      when: not (ansible_check_mode and _nodetool_auditd_package is changed)
+
+# Loaded right away, not from a handler, so that a later failure cannot leave
+# the rules written but not loaded.
+- name: Load the audit rules
+  when:
+    - (_nodetool_audit_old is changed) or (_nodetool_audit_removed is changed) or (_nodetool_audit_rules is changed)
+    - not ansible_check_mode
+  block:
+    - name: Say that the rules are not loaded in a container
+      ansible.builtin.debug:
+        msg: >-
+          The audit rules are written but not loaded: {{ inventory_hostname }}
+          is a container, and a container shares the kernel of the host.
+      when: nodetool_running_in_container | bool
+
+    - name: Read the audit status
+      ansible.builtin.command: auditctl -s
+      register: _nodetool_audit_status
+      changed_when: false
+      failed_when: false
+      when: not nodetool_running_in_container | bool
+
+    - name: Warn when the audit rules are locked
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: the audit rules of {{ inventory_hostname }} are locked
+          (enabled 2, usually -e 2 in 99-finalize.rules). The nodetool rules
+          take effect at the next reboot.
+      when:
+        - not nodetool_running_in_container | bool
+        - _nodetool_audit_status.stdout is search('(?m)^enabled 2')
+
+    - name: Load the rules with augenrules
+      ansible.builtin.command: augenrules --load
+      changed_when: true
+      when:
+        - not nodetool_running_in_container | bool
+        - _nodetool_audit_status.rc == 0
+        - _nodetool_audit_status.stdout is not search('(?m)^enabled 2')

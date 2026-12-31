@@ -362,7 +362,7 @@
           {{ cassandra_jmx_user | default('cassandra') }} {{ cassandra_jmx_password }}
         owner: cassandra
         group: cassandra
-        mode: "0640"
+        mode: "{{ cassandra_jmx_password_file_mode }}"
       # The file holds the password: keep it out of --diff and verbose output.
       no_log: true
       diff: false

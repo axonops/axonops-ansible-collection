@@ -488,6 +488,9 @@ cassandra_auto_snapshot_ttl: 30d
 cassandra_bash_profile: true
 
 cassandra_jmx_password_file: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/jmxremote.password"
+# Mode of the JMX password file. With 0640 the cassandra group can read the password.
+# Set "0600" so only cassandra and root can, for example with the nodetool wrapper.
+cassandra_jmx_password_file_mode: "0640"
 # Define the JMX user and password for Cassandra (optional). JMX needs a password only
 # when cassandra_jmx_password is set.
 # cassandra_jmx_user: "cassandra"

@@ -614,6 +614,7 @@ cassandra_jmx_password: "{{ vault_jmx_password }}"
 | `cassandra_jmx_password` | - | JMX password. Turns on JMX authentication |
 | `cassandra_jmx_user` | `cassandra` | JMX user |
 | `cassandra_jmx_password_file` | `jmxremote.password` in the Cassandra `conf` directory | File that holds the user and password |
+| `cassandra_jmx_password_file_mode` | `0640` | Mode of the password file. `0600` keeps the password from the `cassandra` group |
 | `cassandra_jmx_access_file` | - | File that limits what each user can do. On 4.1 and 5.0, used only together with `cassandra_jmx_access` |
 | `cassandra_jmx_access` | - | Content of the access file. If not set on 3.11, the file must already exist |
 
@@ -624,7 +625,10 @@ the user and password:
 nodetool -u cassandra -pwf /opt/cassandra/conf/jmxremote.password status
 ```
 
-Only `root` and the `cassandra` user and group can read the password file.
+With the default mode `0640`, `root`, the `cassandra` user and every member of the `cassandra` group can read the
+password file. The AxonOps agent is a member of that group. Set `cassandra_jmx_password_file_mode: "0600"` so that only
+`root` and `cassandra` can read it. The alias that `cassandra_bash_profile` writes then works only for them. The
+[nodetool role](nodetool.md) gives other people and the agent nodetool through `sudo`, without the password.
 
 Keep `cassandra_jmx_password` in Ansible Vault. The role does not show the password in `--diff` or verbose output.
 
