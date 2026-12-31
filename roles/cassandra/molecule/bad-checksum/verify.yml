@@ -1,0 +1,21 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check for the Cassandra install directory
+      ansible.builtin.stat:
+        path: /opt/apache-cassandra-5.0.9
+      register: install_dir
+
+    - name: Check for the Cassandra tarball
+      ansible.builtin.stat:
+        path: /opt/apache-cassandra-5.0.9-bin.tar.gz
+      register: tarball
+
+    - name: Assert nothing was extracted or left behind
+      ansible.builtin.assert:
+        that:
+          - not install_dir.stat.exists
+          - not tarball.stat.exists

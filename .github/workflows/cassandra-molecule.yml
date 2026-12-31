@@ -55,6 +55,7 @@ jobs:
           - pem-tls
           - pem-files
           - pem-files-4.1
+          - bad-checksum
           - pem-inline-password
           - pem-inline-password-4.1
           - diff-secrets
@@ -121,7 +122,7 @@ jobs:
         run: "grep -F 'before: /opt/apache-cassandra-5.0.9/conf/cassandra-env.sh' converge.log"
 
       - name: Run Molecule verify
-        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'shenandoah' || matrix.scenario == 'g1' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-') || matrix.scenario == 'diff-secrets'
+        if: contains(matrix.scenario, 'jks-') || matrix.scenario == 'cassandra-3.11' || matrix.scenario == 'cassandra-3.11-pkg' || matrix.scenario == 'default' || matrix.scenario == 'shenandoah' || matrix.scenario == 'g1' || matrix.scenario == 'with-agent' || startsWith(matrix.scenario, 'audit-') || matrix.scenario == 'tls-settings' || startsWith(matrix.scenario, 'pem-') || startsWith(matrix.scenario, 'jmx-') || matrix.scenario == 'diff-secrets' || matrix.scenario == 'bad-checksum'
         run: molecule -v verify -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'

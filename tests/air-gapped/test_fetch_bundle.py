@@ -214,8 +214,8 @@ def test_sha256sums_covers_signatures(run, site):
     cassandra = "apache-cassandra-%s-bin.tar.gz" % site.versions["cassandra"]
     opensearch = "opensearch-%s-linux-x64.tar.gz" % site.versions["opensearch"]
     expected = {
-        cassandra + ".asc", cassandra + ".sha256", "apache-cassandra-KEYS",
-        opensearch + ".sig", opensearch + ".sha512", "opensearch-release.pgp",
+        cassandra + ".asc", "apache-cassandra-KEYS",
+        opensearch + ".sig", "opensearch-release.pgp",
         "search-guard-tlstool-1.5.tar.gz.asc", "search-guard-tlstool-key.asc",
         "azul-repo.key",
     }
@@ -232,6 +232,11 @@ def test_sha256sums_covers_signatures(run, site):
     for path in (dists(site, "InRelease"), dists(site, "Release.gpg"),
                  "repo/repodata/repomd.xml.asc", "repo/repodata/repomd.xml.key"):
         assert path in sums
+    # The roles read the .sha512 files from next to the tarballs.
+    for name in (cassandra, opensearch):
+        digest = hashlib.sha512((bundle / name).read_bytes()).hexdigest()
+        assert (bundle / (name + ".sha512")).read_text().split()[0] == digest
+        assert name + ".sha512" in sums
     # Every file is listed, and every entry matches.
     files = {str(p.relative_to(bundle)) for p in bundle.rglob("*") if p.is_file()} - {"SHA256SUMS"}
     assert set(sums) == files

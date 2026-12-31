@@ -38,6 +38,7 @@ jobs:
           - snapshot
           - upgrade
           - interrupted-install
+          - bad-checksum
 
     steps:
       - name: Check out the codebase.

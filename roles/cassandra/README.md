@@ -53,6 +53,21 @@ cassandra_max_heap_size: 1G
 | `cassandra_start_on_install` | `false` | When `false`, the role installs and (per `cassandra_start_on_boot`) enables the `cassandra` service but does **not** start it on first install — the node is left for an external operator to bootstrap. When `true`, the role starts the service. A node that is already running is always (re)started so a config change takes effect, regardless of this flag. |
 | `cassandra_start_on_boot` | `false` | Controls boot-time enablement only (`systemctl enable`). Independent of `cassandra_start_on_install` — enabling at boot does not start the node during the play. |
 
+### Download verification
+
+The tar install checks the SHA-512 of the tarball before it is extracted. A corrupt, truncated or replaced tarball fails the role, and nothing is installed.
+
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `cassandra_download_url` | `downloads.apache.org` URL for `cassandra_version` | Tarball URL. The hash is read from the same URL with `.sha512` appended. |
+| `cassandra_archive_url` | `archive.apache.org` URL for `cassandra_version` | Used when the download from `cassandra_download_url` fails, for example after a version has moved to the archive. Its hash is read from its own `.sha512` file. |
+| `cassandra_checksum` | `""` | Checksum in `algorithm:value` form, for example `sha512:beaf3df6...`. Overrides the `.sha512` files and applies to both URLs. Set it when your mirror does not publish `.sha512` files. |
+
+```yaml
+cassandra_download_url: "https://mirror.example.com/cassandra/apache-cassandra-5.0.9-bin.tar.gz"
+cassandra_checksum: "sha512:beaf3df6342ef1a0ccc83fa80214f250b32c35cfbb1af591b00e3fd539eef0915bc3b89f0e7ae73f6d50cbb03f6075c4e4cf32d3c46ff9c33f745542fcc925df"
+```
+
 ### Audit logging
 
 Audit logging is off by default, and two variables turn it on. See
