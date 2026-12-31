@@ -659,17 +659,18 @@ cassandra_base=$APACHE_DOWNLOADS
 curl -fsI --proto "$curl_proto" --proto-redir "$curl_proto" \
   "$cassandra_base/$cassandra_version/$cassandra_tar" >/dev/null || cassandra_base=$APACHE_ARCHIVE
 cassandra_url=$cassandra_base/$cassandra_version/$cassandra_tar
-fetch "$cassandra_url.sha256" "$meta/sha256"
+fetch "$cassandra_url.sha512" "$meta/sha512"
 fetch "$cassandra_url.asc" "$meta/asc"
 # Any release manager in KEYS may sign a release, so KEYS has no pin and may
 # hold many keys. KEYS comes from the same server as the tarball, so this does
 # not protect against a compromise of that server.
 fetch "$cassandra_base/KEYS" "$meta/KEYS"
-fetch_checked "$cassandra_url" "$cassandra_tar" 256 "$(awk '{print $1; exit}' "$meta/sha256")"
+fetch_checked "$cassandra_url" "$cassandra_tar" 512 "$(awk '{print $1; exit}' "$meta/sha512")"
 load_keys signatures/apache-cassandra-KEYS "$meta/KEYS" cassandra any
 check_signature "$cassandra_tar" "$staged" "$meta/asc" "$tmp/keys/cassandra.gpg" any
 keep "$staged" "$cassandra_tar"
-keep "$meta/sha256" "signatures/$cassandra_tar.sha256"
+# The roles read the .sha512 files from next to the tarballs.
+keep "$meta/sha512" "$cassandra_tar.sha512"
 keep "$meta/asc" "signatures/$cassandra_tar.asc"
 keep "$meta/KEYS" signatures/apache-cassandra-KEYS
 
@@ -688,7 +689,7 @@ fetch_checked "$opensearch_url" "$opensearch_tar" 512 "$(awk '{print $1; exit}' 
 load_keys signatures/opensearch-release.pgp "$meta/opensearch-release.pgp" opensearch "$OPENSEARCH_KEY_FINGERPRINT"
 check_signature "$opensearch_tar" "$staged" "$meta/sig" "$tmp/keys/opensearch.gpg" "$OPENSEARCH_KEY_FINGERPRINT"
 keep "$staged" "$opensearch_tar"
-keep "$meta/sha512" "signatures/$opensearch_tar.sha512"
+keep "$meta/sha512" "$opensearch_tar.sha512"
 keep "$meta/sig" "signatures/$opensearch_tar.sig"
 keep "$meta/opensearch-release.pgp" signatures/opensearch-release.pgp
 

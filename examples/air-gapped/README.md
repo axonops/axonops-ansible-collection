@@ -185,8 +185,8 @@ Each OS family needs one more workaround:
 
 | Role | Online source | Offline approach |
 |------|---------------|------------------|
-| `cassandra` | `downloads.apache.org`, cqlai from GitHub, cqlsh virtualenv from PyPI | The tarball is copied to the host and `cassandra_download_url` points at it. `cassandra_cqlai_binary` points at the cqlai package in the bundle. `cassandra_cqlsh_venv_enabled: false` |
-| `opensearch` | `artifacts.opensearch.org`, tlstool from Maven Central | `opensearch_download_url: file://...` and `opensearch_tlstool_local_archive` |
+| `cassandra` | `downloads.apache.org`, cqlai from GitHub, cqlsh virtualenv from PyPI | The tarball and its `.sha512` are copied to the host and `cassandra_download_url: file://...` points at the tarball. `cassandra_cqlai_binary` points at the cqlai package in the bundle. `cassandra_cqlsh_venv_enabled: false` |
+| `opensearch` | `artifacts.opensearch.org`, tlstool from Maven Central | The tarball and its `.sha512` are copied to the host. `opensearch_download_url: file://...` and `opensearch_tlstool_local_archive` point at the copies |
 | `java` | OS repositories, or Zulu from Azul | The role always adds Azul's online repository on EL10, on Debian 13+ and on Ubuntu, so there the playbook skips it and installs the bundled Zulu 17 package. Debian 13 has no OpenJDK 17. EL8/9 and Debian 12 use the distro OpenJDK 17 through the role |
 | `openldap` | OS repositories (+ `epel-release` on RHEL) | `openldap_install_epel: false`. EPEL must already be configured on RHEL |
 
@@ -200,7 +200,7 @@ Each OS family needs one more workaround:
 | AxonOps yum metadata files and RPMs | sha256 from the signed `repomd.xml`, then from `primary.xml.gz` | None, the RPMs are not signed | Chain from the signed `repomd.xml` | As above |
 | AxonOps apt metadata (`Release`, `InRelease`) | Covered by the signatures | `Release.gpg`, and `InRelease` is signed inline | `repo-signing-key.gpg` in the repository | `35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3` |
 | AxonOps apt `Packages` indexes and debs | sha256 from the signed `Release`, then from `Packages` | None, apt checks the chain | Chain from the signed `Release` | As above |
-| Apache Cassandra tarball | `.sha256` from the Apache server | `.asc` from the Apache server | `KEYS` from the same base URL (`downloads.apache.org` or `archive.apache.org`) | None. Any key in `KEYS` is accepted, and the script logs the signer |
+| Apache Cassandra tarball | `.sha512` from the Apache server | `.asc` from the Apache server | `KEYS` from the same base URL (`downloads.apache.org` or `archive.apache.org`) | None. Any key in `KEYS` is accepted, and the script logs the signer |
 | OpenSearch tarball | `.sha512` from `artifacts.opensearch.org` | `.sig` from `artifacts.opensearch.org` | `https://artifacts.opensearch.org/publickeys/opensearch-release.pgp` | `A8B2D9E04CD51FEF6AA2DB53BA81D99981191457` |
 | Search Guard TLS tool | sha256 pinned in the script | `.asc` from Maven Central | [`keys/search-guard-31DD60A4C9762C29D2C85407750268B651EDB2FE.asc`](keys) in this directory | `31DD60A4C9762C29D2C85407750268B651EDB2FE` |
 | Zulu 17 JRE | sha256 from the Azul package metadata | `signatures[0].url` in the Azul package metadata | `https://repos.azul.com/azul-repo.key` | `27BC0C8CB3D81623F59BDADCB1998361219BD9C9` |
@@ -245,17 +245,19 @@ bundle/
 │   ├── repo-signing-key.gpg                    AxonOps repository key
 │   ├── dists/axonops-apt/                      InRelease, Release, Release.gpg, main/binary-{amd64,all}/Packages
 │   └── pool/axonops-apt/                       axon-server_2.1.0_amd64_<hash>.deb, ...
-├── signatures/                                 third-party signatures, keys and checksum files
-│   ├── apache-cassandra-5.0.9-bin.tar.gz.asc   signature; .sha256 next to it
+├── signatures/                                 third-party signatures and keys
+│   ├── apache-cassandra-5.0.9-bin.tar.gz.asc   signature
 │   ├── apache-cassandra-KEYS                   Apache Cassandra release keys
-│   ├── opensearch-3.8.0-linux-x64.tar.gz.sig   signature; .sha512 next to it
+│   ├── opensearch-3.8.0-linux-x64.tar.gz.sig   signature
 │   ├── opensearch-release.pgp                  OpenSearch release key
 │   ├── search-guard-tlstool-1.5.tar.gz.asc     signature
 │   ├── search-guard-tlstool-key.asc            Search Guard key
 │   ├── zulu17.<build>-...rpm.sig, .deb.sig     signatures; the Azul package metadata (.json) next to them
 │   └── azul-repo.key                           Azul key
 ├── apache-cassandra-5.0.9-bin.tar.gz
+├── apache-cassandra-5.0.9-bin.tar.gz.sha512     the roles check the tarballs against these
 ├── opensearch-3.8.0-linux-x64.tar.gz
+├── opensearch-3.8.0-linux-x64.tar.gz.sha512
 ├── search-guard-tlstool-1.5.tar.gz
 ├── zulu17.<build>-ca-jre17.<version>-linux.x86_64.rpm   --os el (skip with --no-zulu)
 └── zulu17.<build>-ca-jre17.<version>-linux_amd64.deb    --os debian (skip with --no-zulu)

@@ -47,6 +47,10 @@ cassandra_install_format: tar
 cassandra_install_root: /opt
 cassandra_download_url: "https://downloads.apache.org/cassandra/{{ cassandra_version }}/apache-cassandra-{{ cassandra_version }}-bin.tar.gz"
 cassandra_archive_url: "https://archive.apache.org/dist/cassandra/{{ cassandra_version }}/apache-cassandra-{{ cassandra_version }}-bin.tar.gz"
+# Checksum of the tarball in algorithm:value form, e.g. sha512:beaf3df6...
+# When empty, the SHA-512 is read from the .sha512 file next to the tarball.
+# Set it when the mirror in cassandra_download_url has no .sha512 files.
+cassandra_checksum: ""
 
 cassandra_system_log_level: INFO
 

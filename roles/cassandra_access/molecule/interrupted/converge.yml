@@ -1,0 +1,9 @@
+---
+- name: Converge after an interrupted run
+  hosts: cassandra
+  vars:
+    cassandra_access_superuser_name: molecule_admin
+    cassandra_access_superuser_password: molecule-admin-password
+    cassandra_access_nodetool: /opt/cassandra/bin/nodetool
+  roles:
+    - role: cassandra_access

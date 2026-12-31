@@ -1,0 +1,36 @@
+---
+# Negative test: a wrong cassandra_checksum must fail the install before the
+# tarball is extracted, from both the primary and the archive URL.
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    cassandra_version: "5.0.9"
+    cassandra_install_format: tar
+    cassandra_checksum: "sha512:{{ '0' * 128 }}"
+  pre_tasks:
+    # The images ship without apt lists; the java role refreshes them in the other scenarios.
+    - name: Update the apt cache
+      ansible.builtin.apt:
+        update_cache: true
+      when: ansible_facts['os_family'] == 'Debian'
+  tasks:
+    - name: Install Cassandra with a wrong checksum
+      block:
+        - name: Include the tar install tasks
+          ansible.builtin.include_role:
+            name: cassandra
+            tasks_from: install-tar.yml
+        - name: Fail if the install passed
+          ansible.builtin.fail:
+            msg: "Cassandra was installed with a wrong checksum"
+      rescue:
+        - name: Record the failure message
+          ansible.builtin.set_fact:
+            bad_checksum_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: Assert the checksum mismatch failed the install
+      ansible.builtin.assert:
+        that:
+          - bad_checksum_msg is defined
+          - "'did not match' in bad_checksum_msg"

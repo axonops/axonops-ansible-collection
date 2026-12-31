@@ -1,0 +1,25 @@
+---
+- name: Verify that the wrong settings changed nothing
+  hosts: cassandra
+  gather_facts: true
+  tasks:
+    - name: Read the roles and the replication of system_auth as cassandra
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: cassandra
+        _cassandra_access_cql_password: cassandra
+        _cassandra_access_cql: |
+          SELECT JSON role FROM system_auth.roles;
+          SELECT JSON replication FROM system_schema.keyspaces WHERE keyspace_name = 'system_auth';
+        _cassandra_access_cql_secret: false
+
+    - name: Only cassandra exists, and system_auth was not changed
+      ansible.builtin.assert:
+        that:
+          - _cassandra_access_cql_result.rows | selectattr('role', 'defined') | map(attribute='role') | list == ['cassandra']
+          - (_cassandra_access_cql_result.rows | selectattr('replication', 'defined') | first).replication['class'] is search('SimpleStrategy$')
+
+    - name: Check that no login file is left
+      ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml

@@ -99,6 +99,11 @@ Installs a `nodetool` front door that runs `nodetool` as the `cassandra` user th
 
 **Use when**: Cassandra runs with `cassandra_jmx_password`, and people or services need `nodetool` without the password on the command line and without the `cassandra` group.
 
+#### [cassandra_access](cassandra_access.md)
+Replaces the default Cassandra superuser, sets the replication of `system_auth`, and creates database roles and users. Runs once, on the first Cassandra node.
+
+**Use when**: A Cassandra cluster with `PasswordAuthenticator` still has the default login `cassandra`, or needs roles and users managed from the inventory.
+
 ### Security Roles (continued)
 
 #### [pki_agent](pki_agent.md)
@@ -144,8 +149,9 @@ Deploys an AxonOps stack (OpenSearch, axon-server, axon-dash, one to three Cassa
 | **elastic** | Elasticsearch installation (legacy / existing deployments) | Server |
 | **java** | Java installation | Cassandra, Elastic |
 | **openldap** | LDAP directory for people who have none (optional) | Server |
-| **nodetool** | nodetool wrapper, JMX login and records | Cassandra nodes |
+| **nodetool** | nodetool front door, tiers and records | Cassandra nodes |
 | **pki_agent** | OpenBao-managed certificates | Cassandra, OpenSearch nodes |
+| **cassandra_access** | Superuser, database roles and users | Cassandra nodes (runs once) |
 | **preflight** | System validation | Before any installation |
 | **docker** | Docker CE and Compose plugin | Devcluster |
 | **devcluster** | Docker Compose dev/demo stack (not for production) | Docker |

@@ -59,8 +59,8 @@
     cassandra_dc: default
     cassandra_rack: rack1
     cassandra_install_format: tar
-    # unarchive runs with remote_src, so a path on the target works as the URL.
-    cassandra_download_url: "{{ offline_target_dir }}/apache-cassandra-{{ cassandra_version }}-bin.tar.gz"
+    # The role checks the tarball against the .sha512 file copied next to it.
+    cassandra_download_url: "file://{{ offline_target_dir }}/apache-cassandra-{{ cassandra_version }}-bin.tar.gz"
     cassandra_archive_url: "{{ cassandra_download_url }}"
     # The cqlsh virtualenv is built with pip from PyPI.
     cassandra_cqlsh_venv_enabled: false
@@ -197,7 +197,9 @@
         {{ _offline_bundle_files
            + [
                offline_bundle_dir ~ '/apache-cassandra-' ~ cassandra_version ~ '-bin.tar.gz',
+               offline_bundle_dir ~ '/apache-cassandra-' ~ cassandra_version ~ '-bin.tar.gz.sha512',
                offline_bundle_dir ~ '/opensearch-' ~ opensearch_version ~ '-linux-x64.tar.gz',
+               offline_bundle_dir ~ '/opensearch-' ~ opensearch_version ~ '-linux-x64.tar.gz.sha512',
                opensearch_tlstool_local_archive
              ]
            + ([offline_zulu_pkg | default('Zulu 17 JRE package', true)] if _offline_use_bundled_java | bool else []) }}
@@ -308,22 +310,28 @@
             state: present
             update_cache: true
 
-    - name: Copy the Cassandra tarball
+    - name: Copy the Cassandra tarball and its checksum
       ansible.builtin.copy:
-        src: "{{ offline_bundle_dir }}/apache-cassandra-{{ cassandra_version }}-bin.tar.gz"
-        dest: "{{ cassandra_download_url }}"
+        src: "{{ offline_bundle_dir }}/{{ item }}"
+        dest: "{{ offline_target_dir }}/"
         owner: root
         group: root
         mode: "0644"
+      loop:
+        - "apache-cassandra-{{ cassandra_version }}-bin.tar.gz"
+        - "apache-cassandra-{{ cassandra_version }}-bin.tar.gz.sha512"
       when: install_cassandra | bool
 
-    - name: Copy the OpenSearch tarball
+    - name: Copy the OpenSearch tarball and its checksum
       ansible.builtin.copy:
-        src: "{{ offline_bundle_dir }}/opensearch-{{ opensearch_version }}-linux-x64.tar.gz"
+        src: "{{ offline_bundle_dir }}/{{ item }}"
         dest: "{{ offline_target_dir }}/opensearch/{{ opensearch_version }}/"
         owner: root
         group: root
         mode: "0644"
+      loop:
+        - "opensearch-{{ opensearch_version }}-linux-x64.tar.gz"
+        - "opensearch-{{ opensearch_version }}-linux-x64.tar.gz.sha512"
       when: install_opensearch | bool
 
     - name: Install Zulu 17 from the bundle
