@@ -18,6 +18,8 @@
   ansible.builtin.systemd:
     state: restarted
     name: cassandra
+  # The last role in a play that defines this handler wins, so follow the setting of the cassandra role.
+  when: cassandra_restart_on_change | default(true) | bool
 
 - name: Reload systemd
   ansible.builtin.systemd:

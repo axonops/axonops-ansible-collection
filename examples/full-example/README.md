@@ -115,6 +115,9 @@ This example is pre-configured for a `dev-001` environment. To deploy it:
     # Deploy Cassandra and the AxonOps agent
     make cassandra
 
+    # New nodes are installed but not started. On each node, one at a time, seeds first, run:
+    # sudo systemctl start cassandra
+
     # Get the token from https://console.axonops.cloud/
     export AXONOPS_TOKEN=yDATnYwCxxxx
     # Configure AxonOps alerts, integrations, etc.
@@ -226,7 +229,7 @@ make cassandra ENVIRONMENT=stg-01 EXTRA="--check --diff"
 **Main Makefile Targets:**
 -   `make prep`: Installs Ansible collections and Python dependencies
 -   `make common`: Applies OS hardening and base system configuration
--   `make cassandra`: Deploys Java, Apache Cassandra, and the AxonOps agent
+-   `make cassandra`: Deploys Java, Apache Cassandra, and the AxonOps agent. With `cassandra_restart_on_change: false`, as set in this example, it does not start new nodes or restart running ones
 -   `make alerts`: Configures alerts, dashboards, backups, and integrations in AxonOps
 -   `make rolling-restart`: Performs a safe, zero-downtime restart of the Cassandra cluster
 
@@ -333,7 +336,17 @@ make alerts ENVIRONMENT=stg-01
 
 ### Applying Configuration-Only Changes
 
-To update Cassandra configuration files (`cassandra.yaml`, etc.) without reinstalling or immediately restarting the service, use the `config` tag. This is ideal for tuning production systems.
+To update Cassandra configuration files (`cassandra.yaml`, etc.) without reinstalling, use the `config` tag.
+
+Whether `make cassandra` restarts running nodes depends on `cassandra_restart_on_change`, not on the tag:
+
+| `cassandra_restart_on_change` | `make cassandra`, with or without `--tags config` |
+|-------------------------------|---------------------------------------------------|
+| `false` (set in [group_vars/all/cassandra.yml](group_vars/all/cassandra.yml)) | Never restarts Cassandra. Changes wait for the next restart |
+| `true` (role default) | Restarts every node whose configuration changed, **all at the same time** and without a drain. This can take the cluster offline |
+
+> [!WARNING]
+> If you copied this example before `cassandra_restart_on_change` was added, add it to your `group_vars` and update the collection before you change the configuration of a running cluster. Older versions of the collection ignore the variable and restart the nodes. To update, run `ansible-galaxy collection install -r requirements.yml -p collections --force`.
 
 1.  **Apply Configuration**:
     ```bash

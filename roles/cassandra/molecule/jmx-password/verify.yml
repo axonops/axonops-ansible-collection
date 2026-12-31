@@ -90,3 +90,83 @@
             that:
               - verify_without_password.rc != 0
               - "'Credentials required' in verify_without_password.stdout ~ verify_without_password.stderr"
+
+# The heap changes with the restart turned off and changes back with it turned on, so
+# that idempotence finds the node as converge left it.
+- name: Verify cassandra_restart_on_change on a running node
+  hosts: all
+  vars:
+    cassandra_cluster_name: jmx-password
+    cassandra_dc: dc1
+    cassandra_rack: rack1
+    cassandra_install_format: tar
+    cassandra_start_on_install: true
+    cassandra_seeds: "{{ ansible_default_ipv4.address }}"
+    cassandra_cqlsh_venv_enabled: false
+    cassandra_jmx_password: molecule-jmx-password
+    verify_home: "/opt/apache-cassandra-{{ cassandra_version }}"
+  tasks:
+    - name: Skip 4.1, where new nodes do not start yet (see issue 200)
+      ansible.builtin.meta: end_host
+      when: cassandra_version.startswith('4.1')
+
+    - name: Read when Cassandra was started
+      ansible.builtin.command: systemctl show cassandra --property=ActiveEnterTimestampMonotonic --value
+      register: verify_start_before
+      changed_when: false
+
+    # Handlers do not see the vars of include_role, so set a fact.
+    - name: Turn the restart off
+      ansible.builtin.set_fact:
+        cassandra_restart_on_change: false
+
+    - name: Change the heap size with the restart turned off
+      ansible.builtin.include_role:
+        name: cassandra
+      vars:
+        cassandra_max_heap_size: 600M
+
+    - name: Run the handlers with the restart turned off
+      ansible.builtin.meta: flush_handlers
+
+    - name: Read the new heap size
+      ansible.builtin.command: "grep -rF -- -Xmx600M {{ verify_home }}/conf"
+      register: verify_heap
+      changed_when: false
+      failed_when: false
+
+    - name: Read when Cassandra was started, after the change
+      ansible.builtin.command: systemctl show cassandra --property=ActiveEnterTimestampMonotonic --value
+      register: verify_start_off
+      changed_when: false
+
+    - name: The configuration changed but Cassandra did not restart
+      ansible.builtin.assert:
+        that:
+          - verify_heap.rc == 0
+          - verify_start_before.stdout | int > 0
+          - verify_start_off.stdout == verify_start_before.stdout
+        fail_msg: "heap: {{ verify_heap.stdout }}, started at {{ verify_start_before.stdout }}, now {{ verify_start_off.stdout }}"
+
+    - name: Turn the restart on
+      ansible.builtin.set_fact:
+        cassandra_restart_on_change: true
+
+    - name: Change the heap size back with the restart turned on
+      ansible.builtin.include_role:
+        name: cassandra
+      vars:
+        cassandra_max_heap_size: 512M
+
+    - name: Run the handlers with the restart turned on
+      ansible.builtin.meta: flush_handlers
+
+    - name: Read when Cassandra was restarted
+      ansible.builtin.command: systemctl show cassandra --property=ActiveEnterTimestampMonotonic --value
+      register: verify_start_on
+      changed_when: false
+
+    - name: Cassandra restarted
+      ansible.builtin.assert:
+        that: verify_start_on.stdout | int > verify_start_off.stdout | int
+        fail_msg: "Cassandra did not restart: started at {{ verify_start_off.stdout }}, now {{ verify_start_on.stdout }}"

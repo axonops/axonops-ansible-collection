@@ -71,6 +71,7 @@ complete playbook including AxonOps agent.
 | `cassandra_cqlsh_venv_path` | `/opt/cassandra-cqlsh-venv` | cqlsh venv location |
 | `cassandra_cqlsh_wrapper_path` | `/usr/local/bin/cqlsh` | cqlsh wrapper script path |
 | `cassandra_start_on_boot` | `false` | Enable Cassandra to start on boot |
+| `cassandra_restart_on_change` | `true` | Restart Cassandra when its configuration changes. All changed nodes of a play restart together unless the play sets `serial`. When `false`, the change takes effect at the next restart. See [Restart Cassandra one node at a time](../existing-clusters.md#step-4-restart-cassandra-one-node-at-a-time) |
 
 ### Memory Configuration
 
@@ -146,7 +147,7 @@ cassandra_audit_logging_options:
 The events are in `{{ cassandra_log_dir }}/audit/audit.log`, by default `/var/log/cassandra/audit/audit.log`.
 Without `cassandra_audit_log_enabled`, `FileAuditLogger` writes them to `system.log`. Setting
 `cassandra_audit_logging_options` replaces all of its default values, so list every option that is needed. A change
-restarts Cassandra.
+restarts Cassandra, unless `cassandra_restart_on_change` is `false`.
 
 ### Performance Tuning
 
@@ -619,7 +620,7 @@ cassandra_jmx_password: "{{ vault_jmx_password }}"
 | `cassandra_jmx_access_file` | - | File that limits what each user can do. On 4.1 and 5.0, used only together with `cassandra_jmx_access` |
 | `cassandra_jmx_access` | - | Content of the access file. If not set on 3.11, the file must already exist |
 
-Turning on JMX authentication restarts Cassandra. After that, `nodetool` and every other tool that connects to JMX need
+Turning on JMX authentication restarts Cassandra, unless `cassandra_restart_on_change` is `false`. After the restart, `nodetool` and every other tool that connects to JMX need
 the user and password:
 
 ```bash
