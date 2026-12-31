@@ -230,6 +230,12 @@
         that:
           - (refuse_states.stdout | from_json).before == (refuse_states.stdout | from_json).after
 
+    # The last check compares the server with its state before the tests.
+    - name: Remove the nodetool stand-ins
+      ansible.builtin.file:
+        path: /usr/local/lib/nodetool-test
+        state: absent
+
     - name: Check the sudo rule
       ansible.builtin.command:
         argv: [visudo, -c, -f, /etc/sudoers.d/axonops]
