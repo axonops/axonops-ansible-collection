@@ -206,6 +206,8 @@ Read-ahead is **not** configured by this role. If you tune it, note that
 
 ### SSL/TLS Configuration
 
+The task that copies `cassandra_ssl_files` and the task that renders `cassandra.yaml` set `diff: false`, because these files hold private keys and keystore passwords. A play run with `--diff` (or `--check --diff`) shows no diff for them. The tasks still report `changed` when the content changes, but print no content. The other configuration files, such as `cassandra-env.sh` and `jvm-server.options`, still show their diffs.
+
 #### JKS (default)
 
 | Variable | Default | Description |
@@ -245,7 +247,7 @@ Cassandra 4.1 introduced `PEMBasedSslContextFactory`, which accepts PEM-encoded 
 | `cassandra_ssl_client_keystore_file` | Key and certificates for client connections |
 | `cassandra_ssl_client_truststore_file` | Trusted client certificates, needed only with `cassandra_ssl_client_require_client_auth: true` |
 
-`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. Do not use `--diff` when the role copies a PEM key, because the diff shows the key.
+`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. A play run with `--diff` does not show the content of these files.
 
 Cassandra also reads the files when TLS is off: if the key file exists, it accepts both encrypted and unencrypted connections.
 
@@ -288,10 +290,10 @@ Store the resulting PEM content in Ansible Vault.
 |----------|---------|-------------|
 | `cassandra_ssl_internode_ssl_context_factory` | `""` | Set to `pem` to enable `PEMBasedSslContextFactory` for internode TLS |
 | `cassandra_ssl_internode_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
-| `cassandra_ssl_internode_pem_private_key_password` | `""` | Password for an encrypted private key. Leave empty for unencrypted keys |
+| `cassandra_ssl_internode_pem_private_key_password` | `""` | Password for an encrypted private key. Leave empty for unencrypted keys. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_internode_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 | `cassandra_ssl_internode_pem_outbound_private_key` | `""` | Optional separate identity for outbound internode connections (mTLS) |
-| `cassandra_ssl_internode_pem_outbound_private_key_password` | `""` | Password for the outbound private key |
+| `cassandra_ssl_internode_pem_outbound_private_key_password` | `""` | Password for the outbound private key. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_internode_pem_outbound_trusted_certificates` | `""` | CA certificate(s) for validating outbound connections |
 
 **Client (client_encryption_options) PEM variables:**
@@ -300,7 +302,7 @@ Store the resulting PEM content in Ansible Vault.
 |----------|---------|-------------|
 | `cassandra_ssl_client_ssl_context_factory` | `""` | Set to `pem` to enable `PEMBasedSslContextFactory` for client TLS |
 | `cassandra_ssl_client_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
-| `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key |
+| `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_client_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 
 #### Protocol, cipher suites and client certificates

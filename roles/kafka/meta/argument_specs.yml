@@ -306,7 +306,7 @@ argument_specs:
       kafka_start_on_install:
         type: bool
         default: false
-        description: Start the Kafka service during the play. Leaving this V(false) and starting Kafka manually after validating the cluster is recommended. SCRAM users, ACLs and topics are only applied when this is V(true).
+        description: Start the Kafka service during the play. Leaving this V(false) and starting Kafka manually after validating the cluster is recommended. When V(false), a running node still restarts on a configuration change, and a stopped node stays stopped. SCRAM users, ACLs and topics are only applied when this is V(true).
       kafka_start_on_boot:
         type: bool
         default: false

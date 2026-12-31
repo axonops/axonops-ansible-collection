@@ -7,12 +7,14 @@ on:
       - main
     paths:
       - 'plugins/**'
+      - 'playbooks/**'
       - 'roles/configurations/**'
       - 'tests/unit/**'
       - '.github/workflows/unit-tests.yml'
   pull_request:
     paths:
       - 'plugins/**'
+      - 'playbooks/**'
       - 'roles/configurations/**'
       - 'tests/unit/**'
       - '.github/workflows/unit-tests.yml'

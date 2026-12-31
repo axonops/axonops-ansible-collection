@@ -1,0 +1,93 @@
+---
+# Runs upgrade_agents with case.extra on top of the inventory values and checks the result,
+# like refuse.yml in the existing-cluster scenario. The run must fail and print case.message
+# (a text or a list of texts); with case.ok it must succeed and print it. It must not print
+# case.absent (a text or a list of texts). The json callback also prints the task names,
+# so case.absent must be text that only a message holds. With case.check it runs with --check.
+# The inventory values, which hold the test JMX password, go in a vars file that only the
+# user can read, not on the command line.
+# The state of the server before and after the run is compared: only the agent's data and
+# logs, and what case.allowed adds (a dict of lists as in compare.py), may change.
+# Sets case_before and case_after to the Cassandra process and the AxonOps package versions
+# of the two states.
+- name: "Record the state before the case {{ case.name }}"
+  ansible.builtin.script:
+    cmd: ../existing-cluster/files/snapshot.py /root/case-before.json
+    executable: python3
+  changed_when: false
+
+- name: "Run upgrade_agents for the case {{ case.name }}"
+  delegate_to: localhost
+  become: false
+  block:
+    - name: Create a file for the inventory values
+      ansible.builtin.tempfile:
+        suffix: .json
+      register: case_vars
+
+    - name: Write the inventory values
+      ansible.builtin.copy:
+        dest: "{{ case_vars.path }}"
+        content: "{{ settings | to_json }}"
+        mode: "0600"
+      no_log: true
+      diff: false
+
+    - name: "Run upgrade_agents with {{ case.extra | to_json }}"
+      ansible.builtin.command:
+        argv: >-
+          {{ ['ansible-playbook', '-i', inventory_dir,
+              playbook_dir ~ '/../../../playbooks/upgrade_agents.yml',
+              '-e', '@' ~ case_vars.path, '-e', case.extra | to_json]
+             + (['--check'] if case.check | default(false) else []) }}
+      environment:
+        # Plain output, with each message on one line.
+        ANSIBLE_STDOUT_CALLBACK: ansible.builtin.json
+        ANSIBLE_NOCOLOR: "1"
+        ANSIBLE_FORCE_COLOR: "0"
+      register: case_run
+      changed_when: false
+      failed_when: >-
+        (case_run.rc == 0) != (case.ok | default(false))
+        or ([case.message] if case.message is string else case.message)
+           | reject('in', case_run.stdout ~ case_run.stderr) | list | length > 0
+        or ([case.absent] if case.absent | default([]) is string else case.absent | default([]))
+           | select('in', case_run.stdout ~ case_run.stderr) | list | length > 0
+  always:
+    - name: Delete the file with the inventory values
+      ansible.builtin.file:
+        path: "{{ case_vars.path }}"
+        state: absent
+      when: case_vars.path is defined
+
+- name: "Record the state after the case {{ case.name }}"
+  ansible.builtin.script:
+    cmd: ../existing-cluster/files/snapshot.py /root/case-after.json
+    executable: python3
+  changed_when: false
+
+- name: Write the list of allowed changes
+  ansible.builtin.copy:
+    dest: /root/allowed-case.json
+    mode: "0600"
+    content: >-
+      {{ {'files': ['/var/lib/axonops/*', '/var/log/axonops/*'] + (case.allowed | default({})).files | default([]),
+          'packages': (case.allowed | default({})).packages | default([])} | to_json }}
+
+- name: "Compare the states for the case {{ case.name }}"
+  ansible.builtin.script:
+    cmd: ../existing-cluster/files/compare.py /root/case-before.json /root/case-after.json /root/allowed-case.json
+    executable: python3
+  changed_when: false
+
+- name: Read the Cassandra process and the agent versions before and after
+  ansible.builtin.script:
+    cmd: files/states.py /root/case-before.json /root/case-after.json
+    executable: python3
+  register: case_states
+  changed_when: false
+
+- name: Keep the states for the checks of the case
+  ansible.builtin.set_fact:
+    case_before: "{{ (case_states.stdout | from_json).before }}"
+    case_after: "{{ (case_states.stdout | from_json).after }}"
