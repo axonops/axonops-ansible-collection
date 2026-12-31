@@ -52,6 +52,19 @@ jobs:
       - name: Install test dependencies.
         run: pip3 install ansible molecule molecule-plugins[docker] docker
 
+      # Tasks in a file pulled in with include_tasks do not get the tags of the
+      # include, so a run with --tags nodetool_wrapper would skip them.
+      - name: Check that a run limited to nodetool_wrapper still sets up the groups
+        if: matrix.scenario == 'default'
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/coll/ansible_collections/axonops"
+          ln -sfn "$GITHUB_WORKSPACE" "$RUNNER_TEMP/coll/ansible_collections/axonops/axonops"
+          printf -- '- hosts: localhost\n  gather_facts: false\n  roles: [axonops.axonops.nodetool]\n' > "$RUNNER_TEMP/tags.yml"
+          ANSIBLE_COLLECTIONS_PATH="$RUNNER_TEMP/coll" ansible-playbook -i localhost, --tags nodetool_wrapper \
+            --list-tasks "$RUNNER_TEMP/tags.yml" | tee tags.log
+          grep -F 'Create the reader and operator groups' tags.log
+
       - name: Run Molecule destroy (ignore failures)
         run: molecule -v destroy -s ${{ matrix.scenario }}
         continue-on-error: true

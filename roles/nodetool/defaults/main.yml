@@ -93,9 +93,9 @@ nodetool_operator_commands:
   - upgradesstables
   - verify
 
-# How many nodetool commands may run at once through the gatekeepers. People
-# (readers and operators) and the agent have separate slots, so people cannot
-# block the service checks. A call waits up to nodetool_max_concurrent_wait
+# How many nodetool commands may run at once through the gatekeepers. Readers,
+# operators and the agent each have slots of their own, so one tier cannot
+# block another, and people cannot block the service checks. A call waits up to nodetool_max_concurrent_wait
 # seconds for a free slot.
 nodetool_max_concurrent: 4
 nodetool_agent_max_concurrent: 6

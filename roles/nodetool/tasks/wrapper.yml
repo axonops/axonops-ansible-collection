@@ -3,7 +3,7 @@
   when: nodetool_wrapper_enabled | bool
   block:
     - name: Groups and users
-      ansible.builtin.include_tasks: users.yml
+      ansible.builtin.import_tasks: users.yml
 
     # ss shows the owner of the JMX port. setpriv, flock, logger and timeout
     # come with util-linux and coreutils.

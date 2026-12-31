@@ -109,4 +109,6 @@ With `nodetool_operator_allow_all: true` (the default), operators may run every 
 ### Callers with their own login
 
 In the direct tier, `root` or `cassandra` can give their own JMX login (`-u`, `-pw`, `-pwf`). The gatekeeper then
-adds nothing and does not check the command. The sudo tiers refuse a login.
+adds nothing and checks nothing: not the arguments and not the owner of the JMX listener. The login is the caller's
+own, and both users can read the JMX password file anyway. The run still drops from `root` to `cassandra`. The sudo
+tiers refuse a login.
