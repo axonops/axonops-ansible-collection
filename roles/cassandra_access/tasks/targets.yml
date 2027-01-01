@@ -1,0 +1,86 @@
+---
+# Runs after step 1 and before step 2, so that a grant that Cassandra would refuse stops the run
+# before system_auth changes and before cassandra is disabled. Cassandra refuses a grant on a
+# keyspace, table or role that does not exist.
+- name: List the keyspaces, tables and roles that the grants name
+  ansible.builtin.set_fact:
+    _cassandra_access_target_keyspaces: >-
+      {{ (cassandra_access_keyspaces | map('string') | list
+          + _resources | select('match', '^(KEYSPACE|ALL FUNCTIONS IN KEYSPACE) ')
+            | map('regex_replace', '^.* ', '') | list
+          + _resources | select('match', '^TABLE ') | map('regex_replace', '^TABLE ', '') | map('split', '.') | map('first') | list)
+         | unique }}
+    _cassandra_access_target_tables: >-
+      {{ _resources | select('match', '^TABLE ') | map('regex_replace', '^TABLE ', '') | unique }}
+    # roles.yml runs before users.yml, so member_of and ROLE resources cannot name a user that is
+    # not created yet. users.yml creates every user before it grants roles.
+    _cassandra_access_target_roles: >-
+      {{ (_roles_present | map(attribute='member_of', default=[]) | flatten | map('string') | list
+          + _resources | select('match', '^ROLE ') | map('regex_replace', '^ROLE ', '') | list)
+         | unique }}
+    _cassandra_access_target_user_roles: >-
+      {{ _users_present | map(attribute='roles', default=[]) | flatten | map('string') | unique }}
+    _cassandra_access_new_roles: "{{ _roles_present | map(attribute='name') | list }}"
+    _cassandra_access_new_users: "{{ _users_present | map(attribute='name') | list }}"
+  run_once: true
+  vars:
+    _roles_present: >-
+      {{ cassandra_access_roles | rejectattr('state', 'defined') | list
+         + cassandra_access_roles | selectattr('state', 'defined') | selectattr('state', 'eq', 'present') | list }}
+    _users_present: >-
+      {{ cassandra_access_users | rejectattr('state', 'defined') | list
+         + cassandra_access_users | selectattr('state', 'defined') | selectattr('state', 'eq', 'present') | list }}
+    _resources: >-
+      {{ _roles_present | map(attribute='permissions', default=[]) | flatten
+         | map(attribute='resource', default='') | map('string') | list }}
+
+# QUORUM, because step 2 has not run yet. See superuser.yml.
+- name: Read the roles, the keyspaces and the tables that the grants name
+  ansible.builtin.include_tasks: cql.yml
+  vars:
+    _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
+    _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
+    _cassandra_access_cql: |
+      CONSISTENCY QUORUM;
+      SELECT JSON role FROM system_auth.roles;
+      SELECT JSON keyspace_name FROM system_schema.keyspaces;
+      {% for table in _cassandra_access_target_tables %}
+      SELECT JSON keyspace_name, table_name FROM system_schema.tables WHERE keyspace_name = '{{ table.split('.')[0] }}' AND table_name = '{{ table.split('.')[1] }}';
+      {% endfor %}
+    _cassandra_access_cql_secret: false
+
+- name: Stop when a granted keyspace, table or role does not exist
+  ansible.builtin.fail:
+    msg: "{{ _messages | join(' ') }}"
+  run_once: true
+  when: _messages | length > 0
+  vars:
+    _rows: "{{ _cassandra_access_cql_result.rows }}"
+    _table_rows: "{{ _rows | selectattr('table_name', 'defined') | list }}"
+    _existing_roles: "{{ _rows | selectattr('role', 'defined') | map(attribute='role') | list }}"
+    _existing_keyspaces: >-
+      {{ _rows | selectattr('keyspace_name', 'defined') | rejectattr('table_name', 'defined')
+         | map(attribute='keyspace_name') | list }}
+    _existing_tables: >-
+      {{ _table_rows | map(attribute='keyspace_name') | zip(_table_rows | map(attribute='table_name'))
+         | map('join', '.') | list }}
+    _missing_keyspaces: "{{ _cassandra_access_target_keyspaces | reject('in', _existing_keyspaces) | list }}"
+    _missing_tables: "{{ _cassandra_access_target_tables | reject('in', _existing_tables) | list }}"
+    _missing_roles: >-
+      {{ ((_cassandra_access_target_roles | reject('in', _existing_roles + _cassandra_access_new_roles) | list)
+          + (_cassandra_access_target_user_roles
+             | reject('in', _existing_roles + _cassandra_access_new_roles + _cassandra_access_new_users) | list))
+         | unique }}
+    _keyspaces_text: >-
+      Keyspaces that do not exist: {{ _missing_keyspaces | join(', ') }}. Create them before the role runs, or
+      remove them from cassandra_access_keyspaces and from the resources in cassandra_access_roles.
+    _tables_text: >-
+      Tables that do not exist: {{ _missing_tables | join(', ') }}. Create them before the role runs, or remove
+      them from the TABLE resources in cassandra_access_roles.
+    _roles_text: >-
+      Roles that neither exist nor are in cassandra_access_roles: {{ _missing_roles | join(', ') }}. Check roles
+      in cassandra_access_users, and member_of and the ROLE resources in cassandra_access_roles.
+    _messages: >-
+      {{ ([_keyspaces_text] if _missing_keyspaces | length > 0 else [])
+         + ([_tables_text] if _missing_tables | length > 0 else [])
+         + ([_roles_text] if _missing_roles | length > 0 else []) }}

@@ -1,0 +1,87 @@
+---
+# Acceptance criterion 9, and the TLS questions of the issue.
+- name: Verify the role over client TLS
+  hosts: cassandra
+  gather_facts: true
+  vars:
+    verify_login: "SELECT release_version FROM system.local;"
+    verify_address: "{{ ansible_default_ipv4.address }}"
+  tasks:
+    - name: The login molecule_admin logs in over TLS, and the default login is refused
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      loop:
+        - {user: molecule_admin, password: molecule-admin-password, cql: "LIST ROLES;", allowed: true}
+        - {user: cassandra, password: cassandra, cql: "{{ verify_login }}", allowed: false, error: AuthenticationFailed}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.user }}: {{ verify_case.cql }}"
+
+    - name: Try cqlsh without TLS
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        cassandra_access_ssl: false
+        _cassandra_access_cql_user: molecule_admin
+        _cassandra_access_cql_password: molecule-admin-password
+        _cassandra_access_cql: "{{ verify_login }}"
+        _cassandra_access_cql_check: true
+        _cassandra_access_cql_secret: false
+
+    - name: A connection without TLS is refused
+      ansible.builtin.assert:
+        that: _cassandra_access_cql_result.ok is false
+
+    # The certificate names cassandra-access-tls and the IP address. This name points to the
+    # same address, but is not in the certificate.
+    - name: Add a name that is not in the certificate
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "{{ verify_address }} molecule-wrong-name"
+        unsafe_writes: true
+
+    - name: Connect with validate = true by the name that is not in the certificate
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        cassandra_access_address: molecule-wrong-name
+        _cassandra_access_cql_user: molecule_admin
+        _cassandra_access_cql_password: molecule-admin-password
+        _cassandra_access_cql: "{{ verify_login }}"
+        _cassandra_access_cql_check: true
+        _cassandra_access_cql_secret: false
+
+    - name: Keep the result
+      ansible.builtin.set_fact:
+        cassandra_access_test_wrong_name_connects: "{{ _cassandra_access_cql_result.ok }}"
+
+    - name: Try TLS 1.3 with P-384, TLS 1.3 with P-256, and TLS 1.2
+      ansible.builtin.command:
+        argv: "{{ ['openssl', 's_client', '-connect', verify_address ~ ':9042', '-CAfile', '/opt/ssl/ca.pem'] + item }}"
+        stdin: ""
+      loop:
+        - [-tls1_3, -groups, secp384r1]
+        - [-tls1_3, -groups, prime256v1]
+        - [-tls1_2]
+      register: cassandra_access_test_s_client
+      changed_when: false
+      failed_when: false
+
+    - name: Show the results
+      ansible.builtin.debug:
+        msg:
+          - "validate = true connects by a name that is not in the certificate: {{ cassandra_access_test_wrong_name_connects }}"
+          - "openssl s_client return codes, 0 is a connection: TLS 1.3 with P-384 {{ _rc[0] }}, TLS 1.3 with P-256 {{ _rc[1] }}, TLS 1.2 {{ _rc[2] }}"
+      vars:
+        _rc: "{{ cassandra_access_test_s_client.results | map(attribute='rc') | list }}"
+
+    - name: Only TLS 1.3 with P-384 is accepted
+      ansible.builtin.assert:
+        that:
+          - "'New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384' in cassandra_access_test_s_client.results[0].stdout"
+          - cassandra_access_test_s_client.results[1].rc != 0
+          - cassandra_access_test_s_client.results[2].rc != 0
+
+    - name: Check that no login file is left
+      ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml

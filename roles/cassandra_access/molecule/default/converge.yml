@@ -1,0 +1,10 @@
+---
+- name: Converge
+  hosts: cassandra
+  vars_files:
+    - vars/main.yml
+  # Not in vars/main.yml: vars_files win over play vars, and side_effect.yml sets other users.
+  vars:
+    cassandra_access_users: "{{ cassandra_access_test_users }}"
+  roles:
+    - role: cassandra_access

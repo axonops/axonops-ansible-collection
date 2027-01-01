@@ -1,0 +1,29 @@
+---
+# Writes a marker file on the first host of the group. Needs _cassandra_access_marker (the path)
+# and _cassandra_access_marker_text. The folder gets owner root and mode 0700 only when the role
+# creates it. A folder that already exists, such as /var/lib/cassandra or /tmp, is left as it is.
+- name: Look for the folder of {{ _cassandra_access_marker }}
+  ansible.builtin.stat:
+    path: "{{ _cassandra_access_marker | dirname }}"
+  register: _cassandra_access_marker_dir
+  run_once: true
+  delegate_to: "{{ _cassandra_access_first_host }}"
+
+- name: Create the folder of {{ _cassandra_access_marker }}
+  ansible.builtin.file:
+    path: "{{ _cassandra_access_marker | dirname }}"
+    state: directory
+    owner: root
+    mode: "0700"
+  run_once: true
+  delegate_to: "{{ _cassandra_access_first_host }}"
+  when: not _cassandra_access_marker_dir.stat.exists
+
+- name: Write {{ _cassandra_access_marker }}
+  ansible.builtin.copy:
+    dest: "{{ _cassandra_access_marker }}"
+    content: "{{ _cassandra_access_marker_text }}\n"
+    owner: root
+    mode: "0600"
+  run_once: true
+  delegate_to: "{{ _cassandra_access_first_host }}"

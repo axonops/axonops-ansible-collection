@@ -53,3 +53,20 @@
           - cassandra_yaml is not search('(?m)^\s+keystore_password_file:\s')
           - cassandra_yaml is not search('(?m)^\s+truststore_password_file:\s')
         fail_msg: "cassandra.yaml references a password file that was not written"
+
+    - name: GIVEN — parse cassandra.yaml
+      ansible.builtin.set_fact:
+        cassandra_config: "{{ cassandra_yaml | from_yaml }}"
+
+    # An empty password leaves the server keystore_password out, writes the other two
+    # keys with no value, and writes the client truststore_password as ''.
+    - name: THEN — empty passwords are written as before
+      ansible.builtin.assert:
+        that:
+          - "'keystore_password' not in cassandra_config.server_encryption_options"
+          - "'truststore_password' in cassandra_config.server_encryption_options"
+          - cassandra_config.server_encryption_options.truststore_password is none
+          - "'keystore_password' in cassandra_config.client_encryption_options"
+          - cassandra_config.client_encryption_options.keystore_password is none
+          - cassandra_config.client_encryption_options.truststore_password == ''
+        fail_msg: "empty passwords are not rendered as before"

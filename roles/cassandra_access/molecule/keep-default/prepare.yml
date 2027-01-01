@@ -1,0 +1,3 @@
+---
+- name: Install Cassandra and create the test keyspaces
+  ansible.builtin.import_playbook: ../resources/prepare.yml

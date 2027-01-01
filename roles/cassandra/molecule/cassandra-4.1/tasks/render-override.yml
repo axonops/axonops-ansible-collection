@@ -1,0 +1,23 @@
+---
+# When the setting "<variable>" is set to "<value>"
+# set_fact outranks include_vars, so the override wins over the role default.
+- name: "Set the override of {{ verify_example.variable }}"
+  ansible.builtin.set_fact:
+    cassandra_version: "4.1.10"
+    "{{ verify_example.variable }}": "{{ verify_example.value }}"
+
+- name: Render cassandra.yaml with the override
+  ansible.builtin.template:
+    src: "{{ verify_role }}/templates/4.1.x/cassandra.yaml.j2"
+    dest: /tmp/cassandra-override.yaml
+    mode: "0600"
+
+- name: Read the override render
+  ansible.builtin.slurp:
+    src: /tmp/cassandra-override.yaml
+  register: verify_override
+
+# Then cassandra.yaml has "<setting>" set to "<rendered>"
+- name: "Assert the rendered value of {{ verify_example.setting }}"
+  ansible.builtin.assert:
+    that: (verify_override.content | b64decode | from_yaml)[verify_example.setting] == verify_example.rendered

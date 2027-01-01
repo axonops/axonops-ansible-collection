@@ -1,0 +1,12 @@
+---
+# Inline PEM values for the template checks in verify.yml. They are loaded after
+# defaults/main.yml, as play vars would lose to it.
+cassandra_dc: dc1
+cassandra_ssl_internode_ssl_context_factory: pem
+cassandra_ssl_internode_pem_private_key: KEY
+cassandra_ssl_internode_pem_trusted_certificates: CA
+cassandra_ssl_internode_pem_outbound_private_key: OUTKEY
+cassandra_ssl_internode_pem_outbound_trusted_certificates: OUTCA
+cassandra_ssl_client_ssl_context_factory: pem
+cassandra_ssl_client_pem_private_key: KEY
+cassandra_ssl_client_pem_trusted_certificates: CA

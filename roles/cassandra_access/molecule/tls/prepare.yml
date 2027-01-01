@@ -1,0 +1,69 @@
+---
+# A self-signed ECDSA P-384 certificate, made on the control node. node.pem holds the key and
+# the certificate, as PEMBasedSslContextFactory reads them from one file.
+- name: Create the test certificate
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: Create the certificate on the control node  # noqa: run-once[task]
+      delegate_to: localhost
+      run_once: true
+      block:
+        - name: Create the folder for the files
+          ansible.builtin.file:
+            path: "{{ molecule_tls_dir }}"
+            state: directory
+            mode: "0700"
+
+        - name: Create the private key
+          community.crypto.openssl_privatekey:
+            path: "{{ molecule_tls_dir }}/node.key"
+            type: ECC
+            curve: secp384r1
+            format: pkcs8
+            mode: "0600"
+
+        - name: Create the signing request
+          community.crypto.openssl_csr:
+            path: "{{ molecule_tls_dir }}/node.csr"
+            privatekey_path: "{{ molecule_tls_dir }}/node.key"
+            common_name: cassandra-access-tls
+            subject_alt_name:
+              - "IP:{{ ansible_default_ipv4.address }}"
+              - DNS:cassandra-access-tls
+            basic_constraints: ["CA:TRUE"]
+            basic_constraints_critical: true
+            key_usage: [digitalSignature, keyCertSign]
+            key_usage_critical: true
+            extended_key_usage: [serverAuth, clientAuth]
+            mode: "0600"
+
+        - name: Create the self-signed certificate
+          community.crypto.x509_certificate:
+            path: "{{ molecule_tls_dir }}/node.crt"
+            csr_path: "{{ molecule_tls_dir }}/node.csr"
+            privatekey_path: "{{ molecule_tls_dir }}/node.key"
+            provider: selfsigned
+            selfsigned_not_after: "+2d"
+            mode: "0600"
+
+        - name: Put the key and the certificate in node.pem
+          ansible.builtin.copy:
+            dest: "{{ molecule_tls_dir }}/node.pem"
+            content: "{{ lookup('ansible.builtin.file', molecule_tls_dir ~ '/node.key') }}\n{{ lookup('ansible.builtin.file', molecule_tls_dir ~ '/node.crt') }}\n"
+            mode: "0600"
+          no_log: true
+
+        - name: Use the certificate as the CA file
+          ansible.builtin.copy:
+            src: "{{ molecule_tls_dir }}/node.crt"
+            dest: "{{ molecule_tls_dir }}/ca.pem"
+            mode: "0600"
+
+    - name: Install openssl for the checks in verify.yml
+      ansible.builtin.package:
+        name: openssl
+        state: present
+
+- name: Install Cassandra with client TLS and create the test keyspaces
+  ansible.builtin.import_playbook: ../resources/prepare.yml

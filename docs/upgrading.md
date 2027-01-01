@@ -134,6 +134,7 @@ Use `http://` and drop the credentials when `opensearch_security_enabled` is `fa
 - Third-party plugins are removed with `plugins/` and must be reinstalled. If you use `opensearch_snapshot_plugin_local_archive`, it must match the new `opensearch_version`.
 - Single-node clusters have no replicas to fall back on, so the node is offline while the upgrade runs.
 - Security certificates, internal users and the security index are kept. The role does not re-run `securityadmin` for an upgrade.
+- The archive is checked against the `.sha512` file next to it. If `opensearch_download_url` points to a mirror without `.sha512` files, set `opensearch_checksum` to the hash of the new version and architecture, or the download fails.
 
 ## Cassandra
 
@@ -203,19 +204,21 @@ nodetool upgradesstables
   - `cassandra_ssl_internode_require_client_auth` no longer has a default, and the unused
     variable `cassandra_server_encryption_options_require_client_auth` was removed. Playbooks
     that read them need their own default.
+- The tarball is checked against the `.sha512` file next to it. If `cassandra_download_url` points to a mirror without `.sha512` files, set `cassandra_checksum` to the hash of the new version, or the install fails.
 - For the `cassandra_data_directory` default change in 0.6.0, see "Upgrade Notes" in the [cassandra role README](../roles/cassandra/README.md).
 
 ## Kafka
 
 ### What the role does
 
-The tar install extracts the new `kafka_version` to its own directory and updates the home symlink. The service is restarted through the handler. The role does not check broker or controller health between nodes.
+The tar install extracts the new `kafka_version` to its own directory and updates the home symlink. The service is restarted through the handler. With `kafka_start_on_install: false`, a stopped node stays stopped, so start it yourself after the upgrade. The role does not check broker or controller health between nodes.
 
 ### What you must do
 
 - Upgrade one broker at a time and wait until there are no under-replicated partitions before moving on.
 - For KRaft clusters, upgrade the controllers first, then the brokers, and finalise the metadata version at the end with `kafka-features.sh`.
 - Follow the upgrade notes in the Apache Kafka documentation for the target version.
+- The tarball is checked against the `.sha512` file next to it on `archive.apache.org`. When the hosts cannot reach it, set `kafka_checksum` to the hash of the new version.
 
 ## AxonOps dashboard
 
@@ -387,6 +390,14 @@ After the role, unless the run is in check mode:
 
 With `any_errors_fatal: true`, a failure on one host stops the run before the next host. A
 second run with the same inventory changes nothing.
+
+### Configuration file mode
+
+The `server` role now writes `/etc/axonops/axon-server.yml` with mode `0640`, owner and group `axonops`. Older releases of the collection wrote it with mode `0644`. The file holds the search database, CQL and LDAP passwords and the license key.
+
+- On the first run after the upgrade, the template task reports a change on every host whose file still has mode `0644`, and the handler restarts `axon-server`. Agents lose their connection for a short time and reconnect. Run that first play at a quiet time, or with `serial` when there is more than one server.
+- Scripts or tools that read `axon-server.yml` as a user outside the `axonops` group (for example backup or health check scripts) can no longer read it. Add that user to the `axonops` group, or read the file as root.
+- The template task has `diff: false`, so `--check --diff` no longer shows any change to `axon-server.yml`, not only the secrets. Review changes to TLS, retention or other settings in the inventory instead.
 
 ## AxonOps agents
 

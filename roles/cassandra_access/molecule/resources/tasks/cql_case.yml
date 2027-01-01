@@ -1,0 +1,23 @@
+---
+# Runs one CQL batch as a test login with the role's tasks/cql.yml, and checks that it was
+# allowed or refused. Needs verify_case: {user, password, cql, allowed, error (optional)}.
+- name: Run the CQL as the test login
+  ansible.builtin.include_role:
+    name: cassandra_access
+    tasks_from: cql
+  vars:
+    _cassandra_access_cql_user: "{{ verify_case.user }}"
+    _cassandra_access_cql_password: "{{ verify_case.password }}"
+    _cassandra_access_cql: "{{ verify_case.cql }}"
+    _cassandra_access_cql_check: true
+    _cassandra_access_cql_secret: false
+
+- name: The CQL was allowed or refused as expected
+  ansible.builtin.assert:
+    that:
+      - _cassandra_access_cql_result.ok == verify_case.allowed
+      - verify_case.error is not defined or verify_case.error in _cassandra_access_cql_result.stderr
+    fail_msg: >-
+      {{ verify_case.user }}: {{ verify_case.cql }} gave return code {{ _cassandra_access_cql_result.rc }}
+      and {{ _cassandra_access_cql_result.stderr }}
+    quiet: true

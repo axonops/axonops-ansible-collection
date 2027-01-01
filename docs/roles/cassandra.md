@@ -25,6 +25,43 @@ dynamic_snitch_reset_interval: 600000ms
 
 Before running this playbook for Cassandra 5.0, review the variables in [roles/cassandra/defaults/main.yml](../../roles/cassandra/defaults/main.yml) and compare them against the appropriate template.
 
+## Durations and sizes
+
+Set durations and sizes either with a unit or as a plain number:
+
+```yaml
+cassandra_read_request_timeout: "5s"      # with a unit
+cassandra_read_request_timeout: 5000      # plain number, in the unit below
+cassandra_memtable_heap_space: "2GiB"
+```
+
+On 4.1 the role converts a value with a unit to the unit the template writes.
+A plain number is taken to be in that unit already. 3.11 uses the same
+conversion, except that stream throughput is in megabits per second:
+
+| Kind of setting | Plain number means (4.1) | Examples |
+| --- | --- | --- |
+| Timeouts, validity and update intervals | milliseconds | `cassandra_read_request_timeout`, `cassandra_roles_validity`, `cassandra_commitlog_sync_period` |
+| Counter cache save period | seconds | `cassandra_counter_cache_save_period` |
+| Index summary resize interval | minutes | `cassandra_index_summary_resize_interval` |
+| Small sizes and throttles | KiB | `cassandra_trickle_fsync_interval`, `cassandra_batch_size_warn_threshold` |
+| Cache, memtable and commit log sizes | MiB | `cassandra_memtable_heap_space`, `cassandra_key_cache_size` |
+| Throughput | MiB/s | `cassandra_compaction_throughput`, `cassandra_stream_throughput_outbound` |
+
+Accepted units are `ms`, `s`, `m`, `h`, `d` for durations and `KiB`, `MiB`,
+`GiB` (or `K`/`KB`, `M`/`MB`, `G`/`GB`) for sizes. Size units are
+case-sensitive. On 4.1 an unknown unit, such as `500us` or `mib`, stops the
+play with an error. Results are rounded down to a whole number: `1.5GiB` becomes `1536MiB`,
+but `512KiB` written as MiB becomes `0`, which turns a cache off. The sign of a
+negative number is dropped.
+
+Leave `cassandra_counter_cache_size` empty (the default) to let Cassandra size
+the counter cache. Earlier versions of the role wrote an invalid value here
+instead; see the upgrade notes in the role README.
+
+On 5.0 the values are written unchanged, so give each one a unit Cassandra
+accepts.
+
 ## Cassandra 3.11 support
 
 Cassandra 3.11.x is supported via the dedicated `templates/3.11.x/` set and the
@@ -65,8 +102,9 @@ complete playbook including AxonOps agent.
 | `cassandra_rack` | `rack1` | Rack name |
 | `cassandra_install_format` | `tar` | Installation format: `tar` or `pkg` |
 | `cassandra_install_root` | `/opt` | Install root for the tar format |
-| `cassandra_download_url` | Apache mirror URL for `cassandra_version` | Tarball URL (tar format) |
+| `cassandra_download_url` | `downloads.apache.org` URL for `cassandra_version` | Tarball URL (tar format) |
 | `cassandra_archive_url` | `archive.apache.org` URL for `cassandra_version` | Fallback URL used when the primary download fails (any error) |
+| `cassandra_checksum` | `""` | Tarball checksum in `algorithm:value` form (`sha512:...`). When empty, the SHA-512 is read from the `.sha512` file next to the tarball that is downloaded. Applies to both `cassandra_download_url` and `cassandra_archive_url`. Set it when your mirror has no `.sha512` files. A mismatch fails the role before anything is extracted |
 | `cassandra_cqlsh_venv_enabled` | `true` | Install `cqlsh` into a Python venv and expose it through a wrapper |
 | `cassandra_cqlsh_venv_path` | `/opt/cassandra-cqlsh-venv` | cqlsh venv location |
 | `cassandra_cqlsh_wrapper_path` | `/usr/local/bin/cqlsh` | cqlsh wrapper script path |
@@ -205,6 +243,8 @@ Read-ahead is **not** configured by this role. If you tune it, note that
 
 ### SSL/TLS Configuration
 
+The task that copies `cassandra_ssl_files` and the task that renders `cassandra.yaml` set `diff: false`, because these files hold private keys and keystore passwords. A play run with `--diff` (or `--check --diff`) shows no diff for them. The tasks still report `changed` when the content changes, but print no content. The other configuration files, such as `cassandra-env.sh` and `jvm-server.options`, still show their diffs.
+
 #### JKS (default)
 
 | Variable | Default | Description |
@@ -212,9 +252,13 @@ Read-ahead is **not** configured by this role. If you tune it, note that
 | `cassandra_ssl_internode_encryption` | `none` | Internode encryption: `none`, `all`, `dc`, or `rack` |
 | `cassandra_ssl_client_encryption_enabled` | `false` | Enable client-to-node encryption |
 | `cassandra_ssl_internode_keystore_file` | `conf/.keystore` | Keystore file path |
-| `cassandra_ssl_internode_keystore_pass` | `cassandra` | Keystore password. Read by the role to write the password file or render the inline value. Alias `cassandra_ssl_keystore_pass` is also accepted. |
+| `cassandra_ssl_internode_keystore_pass` | `cassandra` | Keystore password. Read by the role to write the password file or render the inline value. Alias `cassandra_ssl_keystore_pass` is also accepted. Any characters. The role quotes the value. |
 | `cassandra_ssl_truststore_file` | `conf/.truststore` | Truststore file path |
-| `cassandra_ssl_truststore_pass` | `cassandra` | Truststore password |
+| `cassandra_ssl_truststore_pass` | `cassandra` | Truststore password. Any characters. The role quotes the value. |
+| `cassandra_ssl_client_keystore_pass` | `cassandra` | Client keystore password. Any characters. The role quotes the value. |
+| `cassandra_ssl_client_truststore_pass` | not set | Client truststore password, written on 5.0 when `cassandra_ssl_client_truststore_file` is set. When it is not set, the role writes `cassandra`. Any characters. The role quotes the value. |
+
+The role writes these passwords as quoted strings. Quotes or escapes added to the value become part of the password. Quote values that YAML reads as a number or boolean, such as `012345` or `yes`, so they reach the role as written.
 
 ##### Password files (not supported on Cassandra 4.1 / 5.0)
 
@@ -244,7 +288,7 @@ Cassandra 4.1 introduced `PEMBasedSslContextFactory`, which accepts PEM-encoded 
 | `cassandra_ssl_client_keystore_file` | Key and certificates for client connections |
 | `cassandra_ssl_client_truststore_file` | Trusted client certificates, needed only with `cassandra_ssl_client_require_client_auth: true` |
 
-`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. Do not use `--diff` when the role copies a PEM key, because the diff shows the key.
+`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. A play run with `--diff` does not show the content of these files.
 
 Cassandra also reads the files when TLS is off: if the key file exists, it accepts both encrypted and unencrypted connections.
 
@@ -287,10 +331,10 @@ Store the resulting PEM content in Ansible Vault.
 |----------|---------|-------------|
 | `cassandra_ssl_internode_ssl_context_factory` | `""` | Set to `pem` to enable `PEMBasedSslContextFactory` for internode TLS |
 | `cassandra_ssl_internode_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
-| `cassandra_ssl_internode_pem_private_key_password` | `""` | Password for an encrypted private key. Leave empty for unencrypted keys |
+| `cassandra_ssl_internode_pem_private_key_password` | `""` | Password for an encrypted private key. Leave empty for unencrypted keys. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_internode_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 | `cassandra_ssl_internode_pem_outbound_private_key` | `""` | Optional separate identity for outbound internode connections (mTLS) |
-| `cassandra_ssl_internode_pem_outbound_private_key_password` | `""` | Password for the outbound private key |
+| `cassandra_ssl_internode_pem_outbound_private_key_password` | `""` | Password for the outbound private key. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_internode_pem_outbound_trusted_certificates` | `""` | CA certificate(s) for validating outbound connections |
 
 **Client (client_encryption_options) PEM variables:**
@@ -299,7 +343,7 @@ Store the resulting PEM content in Ansible Vault.
 |----------|---------|-------------|
 | `cassandra_ssl_client_ssl_context_factory` | `""` | Set to `pem` to enable `PEMBasedSslContextFactory` for client TLS |
 | `cassandra_ssl_client_pem_private_key` | `""` | Inline PEM: private key + certificate chain concatenated. Leave empty for file mode |
-| `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key |
+| `cassandra_ssl_client_pem_private_key_password` | `""` | Password for an encrypted private key. Any characters: the role quotes the value. Quote it in the inventory too, so YAML keeps it as a string |
 | `cassandra_ssl_client_pem_trusted_certificates` | `""` | Inline PEM: CA certificate(s) used as the trust store |
 
 #### Protocol, cipher suites and client certificates
