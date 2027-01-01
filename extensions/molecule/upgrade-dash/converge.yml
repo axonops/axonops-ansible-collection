@@ -1,0 +1,7 @@
+---
+# Case "upgrade to latest": an empty axon_dash_version upgrades to the newest version in the
+# repository.
+- name: Upgrade axon-dash to the newest version
+  ansible.builtin.import_playbook: ../../../playbooks/upgrade_dash.yml
+  vars:
+    axon_dash_version: ""

@@ -1,0 +1,68 @@
+---
+# Case "upgrade to latest": upgrade_dash first, as docs/upgrading.md says, then upgrade_server
+# with axon_server_version: latest. In between, case "dry run": upgrade_server with --check.
+- name: Upgrade axon-dash to the newest version
+  ansible.builtin.import_playbook: ../../../playbooks/upgrade_dash.yml
+  vars:
+    axon_dash_version: ""
+
+# --check must print the plan, change nothing and skip the checks after the upgrade.
+- name: Run upgrade_server with --check
+  hosts: axonops_server
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Read the process of axon-server
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=MainPID, --value, axon-server]
+      register: pid_before
+      changed_when: false
+
+    - name: Remember the installed version
+      ansible.builtin.set_fact:
+        installed: "{{ ansible_facts.packages['axon-server'][0].version }}"
+
+    - name: Run upgrade_server with --check
+      ansible.builtin.include_tasks: run_playbook.yml
+      vars:
+        case:
+          inventory: {axon_server_version: latest}
+          check: true
+          ok: true
+          messages:
+            - "axon-server {{ installed | split('-') | first }} -> "
+
+    - name: Read the results of the dry run
+      ansible.builtin.set_fact:
+        dry_run: >-
+          {{ dict((run.stdout | from_json).plays | map(attribute='tasks') | flatten
+                  | map(attribute='task.name') | map('regex_replace', '^.* : ', '')
+                  | zip((run.stdout | from_json).plays | map(attribute='tasks') | flatten
+                        | map(attribute='hosts') | map(attribute=inventory_hostname, default={}))) }}
+
+    - name: Read the installed packages again
+      ansible.builtin.package_facts:
+
+    - name: Read the process of axon-server again
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=MainPID, --value, axon-server]
+      register: pid_after
+      changed_when: false
+
+    - name: Check that the dry run changed nothing
+      ansible.builtin.assert:
+        that:
+          - dry_run['Print the versions before and after'].skipped | default(false)
+          - ansible_facts.packages['axon-server'][0].version == installed
+          - pid_after.stdout == pid_before.stdout
+        fail_msg: >-
+          The dry run ran the checks after the upgrade, or changed axon-server: version {{ installed }} -> {{ ansible_facts.packages['axon-server'][0].version }},
+          process {{ pid_before.stdout }} -> {{ pid_after.stdout }}.
+
+- name: Upgrade axon-server to the newest version
+  ansible.builtin.import_playbook: ../../../playbooks/upgrade_server.yml
+  vars:
+    axon_server_version: latest

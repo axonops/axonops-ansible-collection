@@ -521,6 +521,8 @@ The role automatically detects the server version and applies the appropriate co
 - **Version >= 2.0.4** (or `latest`): Uses the `search_db.hosts` array format. Supports both OpenSearch and Elasticsearch. Set `axon_server_searchdb_hosts` to a list of host URLs
 - **Version < 2.0.4**: Uses the legacy `elastic_host` and `elastic_port` format. Only Elasticsearch is supported with these older server versions
 
+To upgrade an installed server, use the `upgrade_server` playbook described in [Upgrading Existing Deployments](../upgrading.md#axonops-server).
+
 ## Tags
 
 | Tag | Tasks |
