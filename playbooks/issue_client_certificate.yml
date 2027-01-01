@@ -1,0 +1,55 @@
+---
+# Creates the CA files and the truststores for one application, under
+# <pki_dir>/clients/<pki_client_name>/ on the CA host of the pki role.
+#
+#   ansible-playbook -i inventory axonops.axonops.issue_client_certificate -e pki_client_name=<name>
+#
+# pki_dir and pki_client_truststore_password must be set in the inventory or with -e. The
+# password needs at least 6 characters. Keep it in Ansible Vault.
+#
+# keytool runs on the first host of the inventory group "cassandra", in a temporary folder that
+# is removed at the end. No other file on a Cassandra node changes. -e cassandra_hosts=<group>
+# picks another group, and -e pki_keytool_host=<host> picks one host. These two variables are
+# read from -e only. The hosts line of a play is set before any host is known, so a value in the
+# inventory is not seen. See docs/roles/pki.md#files-for-an-application.
+
+# Without this play a wrong group or host name would end with no host and no error.
+- name: Check the host that runs keytool
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check that the keytool host is in the inventory
+      ansible.builtin.assert:
+        that: _pki_pb_host in groups['all']
+        fail_msg: >-
+          {% if pki_keytool_host is defined %}pki_keytool_host is {{ pki_keytool_host }}, which is not a
+          host of the inventory.{% else %}The inventory group {{ cassandra_hosts | default('cassandra') }}
+          (cassandra_hosts) has no host.{% endif %} Set -e cassandra_hosts=<group> or
+          -e pki_keytool_host=<host> to a host of the inventory with Java.
+        quiet: true
+      vars:
+        _pki_pb_host: "{{ pki_keytool_host | default((groups[cassandra_hosts | default('cassandra')] | default([]) + ['']) | first) }}"
+
+- name: Create the files for one application
+  # <group>[0] is the first host of the group.
+  hosts: "{{ pki_keytool_host | default((cassandra_hosts | default('cassandra')) ~ '[0]') }}"
+  gather_facts: false
+  become: true
+  tasks:
+    # Without pki_dir the role default would point into the installed collection.
+    - name: Check that pki_client_name and pki_dir are set
+      ansible.builtin.assert:
+        that:
+          - pki_client_name | default('', true) | length > 0
+          - pki_dir | default('', true) | length > 0
+        fail_msg: >-
+          Set pki_client_name and pki_dir in the inventory or with -e. The default pki_dir of the
+          pki role would point into the installed collection.
+        quiet: true
+
+    - name: Create the files with the pki role
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+        tasks_from: client
+      vars:
+        pki_keytool_host: "{{ inventory_hostname }}"

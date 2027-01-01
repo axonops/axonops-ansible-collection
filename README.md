@@ -70,6 +70,7 @@ This collection provides the following Ansible roles. Click on each role for det
 
 ### Security
 
+- **[pki](docs/roles/pki.md)** - Private CA and Cassandra node certificates, created and renewed by Ansible
 - **[pki_agent](docs/roles/pki_agent.md)** - Automated PKI certificate management using OpenBao Agent
 - **[openldap](docs/roles/openldap.md)** - Optional OpenLDAP directory, for people who have no LDAP server or Active Directory to connect AxonOps Server to
 - **[cassandra_access](docs/roles/cassandra_access.md)** - Replace the default Cassandra superuser, set system_auth replication, and manage database roles and users
@@ -143,6 +144,14 @@ You may also use this short script to download and install the latest version:
 LATEST=$(curl -s https://api.github.com/repos/axonops/axonops-ansible-collection/releases/latest | jq -r '.assets[0].browser_download_url')
 ansible-galaxy collection install $LATEST
 ```
+
+### Collection playbooks
+
+Run a playbook of the collection by its full name, for example `ansible-playbook -i inventory axonops.axonops.issue_client_certificate -e pki_client_name=orders`. This playbook also needs `pki_dir` and `pki_client_truststore_password` in the inventory or with `-e`. Keep the password in Ansible Vault.
+
+| Playbook | Purpose |
+|----------|---------|
+| axonops.axonops.issue_client_certificate | Create the CA files and truststores for one application. Changes no Cassandra node. See [pki](docs/roles/pki.md#files-for-an-application) |
 
 ### Inventory
 

@@ -1,0 +1,125 @@
+---
+# Creates the CAs that have no ca.crt on the CA host. An existing CA file is never replaced.
+# validate.yml has set _pki_ca_crt_missing, and _pki_ca_key_missing for the CAs that need a new key.
+- name: Create the CA folders
+  ansible.builtin.file:
+    path: "{{ pki_dir }}/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: "{{ [''] + _pki_all_cas }}"
+  delegate_to: "{{ pki_ca_host }}"
+  run_once: true
+  become: "{{ pki_ca_become }}"
+
+- name: Create the root CA key
+  community.crypto.openssl_privatekey:
+    path: "{{ pki_dir }}/root/ca.key"
+    type: ECC
+    curve: "{{ pki_key_curve }}"
+    format: pkcs8
+    cipher: auto
+    passphrase: "{{ pki_root_ca_passphrase }}"
+    regenerate: never
+    mode: "0600"
+  when: "'root' in _pki_ca_key_missing"
+  delegate_to: "{{ pki_ca_host }}"
+  run_once: true
+  become: "{{ pki_ca_become }}"
+  no_log: true
+  diff: false
+
+# In check mode a missing key is not written, so the tasks that read it are skipped.
+- name: Create the CSR of the root CA
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ pki_dir }}/root/ca.key"
+    privatekey_passphrase: "{{ pki_root_ca_passphrase }}"
+    common_name: "{{ pki_root_ca_common_name }}"
+    use_common_name_for_san: false
+    basic_constraints: ["CA:TRUE", "pathlen:1"]
+    basic_constraints_critical: true
+    key_usage: [keyCertSign, cRLSign]
+    key_usage_critical: true
+    create_subject_key_identifier: true
+    digest: "{{ pki_digest }}"
+  when:
+    - "'root' in _pki_ca_crt_missing"
+    - not ansible_check_mode or 'root' not in _pki_ca_key_missing
+  delegate_to: "{{ pki_ca_host }}"
+  run_once: true
+  become: "{{ pki_ca_become }}"
+  register: _pki_root_csr
+  no_log: true
+  diff: false
+
+- name: Create the root CA certificate
+  community.crypto.x509_certificate:
+    path: "{{ pki_dir }}/root/ca.crt"
+    provider: selfsigned
+    csr_content: "{{ _pki_root_csr.csr }}"
+    privatekey_path: "{{ pki_dir }}/root/ca.key"
+    privatekey_passphrase: "{{ pki_root_ca_passphrase }}"
+    selfsigned_digest: "{{ pki_digest }}"
+    selfsigned_not_after: "+{{ pki_root_ca_days }}d"
+    mode: "0644"
+  when: _pki_root_csr is not skipped
+  delegate_to: "{{ pki_ca_host }}"
+  run_once: true
+  become: "{{ pki_ca_become }}"
+  no_log: true
+  diff: false
+
+- name: Create the lower CA keys
+  community.crypto.openssl_privatekey:
+    path: "{{ pki_dir }}/{{ item }}/ca.key"
+    type: ECC
+    curve: "{{ pki_key_curve }}"
+    format: pkcs8
+    cipher: auto
+    passphrase: "{{ lookup('vars', 'pki_' ~ item ~ '_ca_passphrase') }}"
+    regenerate: never
+    mode: "0600"
+  loop: "{{ _pki_lower_cas | select('in', _pki_ca_key_missing) | list }}"
+  delegate_to: "{{ pki_ca_host }}"
+  run_once: true
+  become: "{{ pki_ca_become }}"
+  no_log: true
+  diff: false
+
+- name: Create the CSRs of the lower CAs
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ pki_dir }}/{{ item }}/ca.key"
+    privatekey_passphrase: "{{ lookup('vars', 'pki_' ~ item ~ '_ca_passphrase') }}"
+    common_name: "{{ lookup('vars', 'pki_' ~ item ~ '_ca_common_name') }}"
+    use_common_name_for_san: false
+    basic_constraints: ["CA:TRUE", "pathlen:0"]
+    basic_constraints_critical: true
+    key_usage: [keyCertSign, cRLSign]
+    key_usage_critical: true
+    create_subject_key_identifier: true
+    digest: "{{ pki_digest }}"
+  loop: "{{ _pki_lower_cas | select('in', _pki_ca_crt_missing) | list }}"
+  when: not ansible_check_mode or (item not in _pki_ca_key_missing and 'root' not in _pki_ca_crt_missing)
+  delegate_to: "{{ pki_ca_host }}"
+  run_once: true
+  become: "{{ pki_ca_become }}"
+  register: _pki_lower_csr
+  no_log: true
+  diff: false
+
+- name: Sign the lower CA certificates with the root CA
+  community.crypto.x509_certificate:
+    path: "{{ pki_dir }}/{{ item.item }}/ca.crt"
+    provider: ownca
+    csr_content: "{{ item.csr }}"
+    ownca_path: "{{ pki_dir }}/root/ca.crt"
+    ownca_privatekey_path: "{{ pki_dir }}/root/ca.key"
+    ownca_privatekey_passphrase: "{{ pki_root_ca_passphrase }}"
+    ownca_digest: "{{ pki_digest }}"
+    ownca_not_after: "+{{ pki_lower_ca_days }}d"
+    mode: "0644"
+  loop: "{{ _pki_lower_csr.results | selectattr('csr', 'defined') | list }}"
+  delegate_to: "{{ pki_ca_host }}"
+  run_once: true
+  become: "{{ pki_ca_become }}"
+  no_log: true
+  diff: false
