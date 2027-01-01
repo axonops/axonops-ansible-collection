@@ -38,7 +38,7 @@ None
 - Checks installation only, not that the service is running or synchronised
 
 ### OS Check
-- Fails unless `ansible_distribution` is one of Ubuntu, Debian, CentOS, RedHat, Rocky or Amazon
+- Fails unless `ansible_distribution` is one of Ubuntu, Debian, CentOS, RedHat, Rocky, AlmaLinux or Amazon
 - Does not check the OS version
 
 ### Cassandra Data Directory Check
