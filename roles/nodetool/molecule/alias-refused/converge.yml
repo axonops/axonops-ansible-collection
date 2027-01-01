@@ -13,7 +13,7 @@
           words: [needs cassandra_bash_profile, "false"]
         - name: cassandra_bash_profile is false but the alias is still in the file
           bash_profile: false
-          words: [still has the nodetool alias, /etc/profile.d/cassandra.sh]
+          words: [still has the nodetool alias, /etc/profile.d/cassandra.sh, "Remove only the alias nodetool= line", keep the file]
       loop_control:
         loop_var: nodetool_alias_case
         label: "{{ nodetool_alias_case.name }}"

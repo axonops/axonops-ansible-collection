@@ -41,7 +41,7 @@ Why the Cassandra files must belong to `root` is in [Cassandra file ownership](c
   - `root` must own the Cassandra program and config files, and nobody else may be able to write them (see
     [Checks before any change](#checks-before-any-change));
   - `cassandra_bash_profile: false` for the cassandra role, and no `alias nodetool=` line in
-    `/etc/profile.d/cassandra.sh`;
+    `/etc/profile.d/cassandra.sh`. Remove only that line: the file also adds Cassandra to the `PATH`;
   - `cassandra_jmx_password` set for the cassandra role. Without a JMX password the role still installs the front
     door, and prints a warning: anyone on the host can then reach JMX with any client.
 - The role installs `iproute2` (`iproute` on Rocky Linux and RHEL) and `util-linux` for the gatekeepers, and then

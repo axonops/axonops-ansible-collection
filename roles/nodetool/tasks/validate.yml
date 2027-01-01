@@ -185,8 +185,10 @@
         msg: >-
           {{ inventory_hostname }} still has the nodetool alias of the
           cassandra role in /etc/profile.d/cassandra.sh. Set
-          cassandra_bash_profile: false for the cassandra role and delete
-          /etc/profile.d/cassandra.sh, then run again.
+          cassandra_bash_profile: false for the cassandra role. Remove only the
+          alias nodetool= line, for example with
+          sed -i '/^[[:space:]]*alias[[:space:]]*nodetool=/d' /etc/profile.d/cassandra.sh,
+          and keep the file: it also adds Cassandra to the PATH. Then run again.
       when: _nodetool_cassandra_alias.rc == 0
 
     - name: Find sudo and visudo
