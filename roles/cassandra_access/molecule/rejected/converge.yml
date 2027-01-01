@@ -100,6 +100,9 @@
         - name: cassandra_access_caches_marker
           case: not a full path
           vars: {cassandra_access_caches_marker: auth_caches_pending}
+        - name: cassandra_access_nodetool_wrapper_path
+          case: not a full path
+          vars: {cassandra_access_nodetool_wrapper_path: usr/local/bin/nodetool}
         - name: cassandra_access_roles
           case: a user gets a role that is marked absent
           vars:

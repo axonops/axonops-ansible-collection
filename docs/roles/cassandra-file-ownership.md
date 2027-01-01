@@ -87,7 +87,7 @@ flowchart LR
 | JMX access file (`cassandra_jmx_access_file`) | `cassandra:cassandra` | `0640` | none | As for the password file |
 | SSL folder (`cassandra_ssl_path`, default `/opt/ssl`) | `cassandra:cassandra` | `0700` | `cassandra_ssl_path_mode` (`0700` or `0750`) | Only Cassandra needs the keys |
 | Files copied from `cassandra_ssl_files` | `cassandra:cassandra` | `0600` | `cassandra_ssl_files_mode` (`0600` or `0640`) | The private key of the node. The AxonOps agent is in the `cassandra` group and does not need it |
-| Data, commit log, hints, saved caches, logs, GC logs, and `cdc_raw` when CDC is on | `cassandra:cassandra` | `0750` | the `*_directory` and `*_dir` variables | Cassandra writes them. The role makes the commit log and `cdc_raw` folders too, so that Cassandra does not make them with its own umask, which can let other users read them |
+| Data, commit log, hints, saved caches, logs, GC logs, and `cdc_raw` when CDC is on | `cassandra:cassandra` | `0750` | the `*_directory` and `*_dir` variables | Cassandra writes them. The role makes the commit log and `cdc_raw` folders too, so that Cassandra does not make them with its own umask, which can let other users read them. It sets `cdc_raw` only when it creates it: an existing `cdc_raw` keeps its owner and mode, for a CDC consumer that needs group write |
 
 The modes must be quoted strings, such as `"0600"`. The role refuses other values.
 

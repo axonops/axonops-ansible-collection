@@ -184,8 +184,11 @@ goes through `sudo -n -u cassandra` to the gatekeeper of their tier. The gatekee
 2. refuses the options that set the JMX host, port or login (`-h`, `-p`, `-u`, `-pw`, `-pwf` and the long forms, also
    abbreviated or grouped), `--ssl` and `--archive-command`. Readers and the agent may not use `--clear-history`.
    A short option with `h`, `p` or `u` in it is allowed only with the command that has it, for example `-pr` and
-   `-hosts` with `repair` and `-hf` with `getsstables`: with another command, nodetool reads `-hosts` as `-h osts`;
-3. checks the command against the list of the tier. `sjk` is refused in every tier;
+   `-hosts` with `repair` and `-hf` with `getsstables`: the `bin/nodetool` script reads `-p` and `--port` from any
+   position, so no other short option may carry one;
+3. checks the command against the list of the tier. `sjk` is refused in every tier. Readers and the agent may run
+   `repair_admin` only as `repair_admin list`, `repair_admin summarize-pending` or `repair_admin summarize-repaired`:
+   `cancel` and `cleanup` change state (`_nodetool_read_only_subcommands` in `vars/main.yml`);
 4. checks with `ss` that the program on the JMX port belongs to `cassandra`;
 5. takes a slot. Readers, operators and the agent each have their own slots: `nodetool_max_concurrent` for readers,
    the same number for operators, and `nodetool_agent_max_concurrent` for the agent. A call waits up to
@@ -224,6 +227,10 @@ The playbooks of the collection find the front door by themselves. See
 With `nodetool_completion_enabled: true` (default), the role installs `bash-completion` and the completion script of
 Apache Cassandra (`debian/nodetool-completion`, tag `cassandra-5.0.9`). The changes to the script are listed at its
 top.
+
+The completion is for the command name `nodetool`, so it also works with the front door. It offers every command to
+everyone, also the commands that the tier of that person may not run: the gatekeeper refuses those when they run, and
+the list shows what exists. Completing `removenode` runs `nodetool status`, so it writes a record.
 
 Keyspace and table completion runs `cqlsh`, which can be slow or ask for a login. It runs only with
 `NODETOOL_COMPLETE_KEYSPACES=1`. `nodetool_completion_keyspaces: true` sets this variable in
@@ -304,23 +311,6 @@ role at each call, so this role needs no new run.
 Run the role again after a Cassandra upgrade. The gatekeepers and the auditd rules hold paths of the install, and the
 checks run again against the files of the new version.
 
-## Upgrade from earlier versions of the role
-
-Earlier versions of this role, before its first release, used another design: a `nodetool` group whose members could
-read a copy of the JMX password in `/etc/nodetool/jmx.credentials`, and a wrapper at `/usr/local/bin/nodetool`
-without the marker. The variables `nodetool_group`, `nodetool_users`, `nodetool_system_users`, `nodetool_conf_dir`,
-`nodetool_credentials_file` and `nodetool_jmx_password` no longer exist.
-
-The role does not remove what those versions left:
-
-- `/etc/nodetool` with `jmx.credentials`, which still holds the JMX password;
-- the `nodetool` group and its members, who can still read that file;
-- the old wrapper at `/usr/local/bin/nodetool`. With `nodetool_wrapper_enabled: true` the front door replaces it.
-  With `false` it stays, because it has no marker.
-
-Delete them by hand, then change the JMX password, because the members of the old group could read it. The role does
-remove the old auditd rules file `/etc/audit/rules.d/nodetool.rules`.
-
 ## Limitations
 
 See [nodetool security](nodetool-security.md#known-limits) for the known limits of the security model, including the
@@ -334,8 +324,24 @@ JMX restart race (#338) and operators who may run every command.
   local group. Add directory users to the groups through the directory.
 - The role does not remove old groups or files after a change of `nodetool_reader_group`, `nodetool_operator_group`,
   `nodetool_wrapper_path`, `nodetool_libexec_dir`, `nodetool_sudoers_file` or `nodetool_slots_dir`.
-- The read-only set and the safe short options of each command in `vars/main.yml` follow Cassandra 5.0.9. On other versions a read-only
-  command that 5.0 does not have is refused for readers and the agent.
+- The read-only set and the safe short options of each command in `vars/main.yml` were checked in the source of Cassandra 3.11.19,
+  4.0.21, 4.1.12 and 5.0.9. Not every version has every command: `cfstats` and `cfhistograms` are gone in 5.0, and many
+  `get*` commands exist only in 4.0 or later. A command that a version does not have fails in nodetool itself.
+  `repair_admin` is not in 3.11.
+- `gcstats` is in the read-only set, but it resets the GC counters that it reports, so the next call shows only the time
+  since the last one. It changes no data.
+- Some calls work with the real `nodetool` but are refused by the front door, in every tier, operators included:
+  - arguments with characters other than letters, digits and `. _ , : = / + -`, for example a partition key such as
+    `alice@example.com` or `o'brien` for `getendpoints`, a role name with `@` for `invalidatecredentialscache`, a logger
+    name with `$` for `setlogginglevel`, `setguardrailsconfig <setter> []`, or an IPv6 address in brackets;
+  - arguments longer than 2000 characters in total, for example `repair -hosts` with many addresses;
+  - options before the command, such as `nodetool -pp status`; `-pp` and `--print-port` are refused in any position;
+  - an argument value that starts with `-` and holds `h`, `p` or `u`, such as a partition key `-phone`;
+  - JMX over TLS (`--ssl`, `-Dssl.enable=true`), so the front door does not work on a node whose JMX needs TLS (#338);
+  - `sjk`, and `--archive-command`, which Cassandra also refuses unless `allow_nodetool_archive_command` is on;
+  - `nodetool help` while Cassandra is down, because the front door checks the JMX listener first.
+
+  The real `nodetool` stays at `$CASSANDRA_HOME/bin/nodetool` for these cases.
 - Completion of `removenode` runs `nodetool status`, so it writes a record for each completion.
 
 ## Compatibility

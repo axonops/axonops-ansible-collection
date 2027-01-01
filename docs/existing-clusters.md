@@ -283,7 +283,8 @@ Cassandra folders, such as `cassandra.in.sh`, `cassandra-env.sh` on 3.11 and 4.1
 
 - When the [nodetool role](roles/nodetool.md) has installed its front door
   (`nodetool_wrapper_path`, default `/usr/local/bin/nodetool`), and `root` owns the front
-  door and its folder and nobody else can write them, the playbooks call the front door. It
+  door, its direct gatekeeper and every folder above them and nobody else can write them,
+  the playbooks call the front door. It
   runs `nodetool` as the Cassandra user and adds the JMX login from the password file of the
   cassandra role. `cassandra_jmx_password` is then not used. See
   [nodetool security](roles/nodetool-security.md).

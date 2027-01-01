@@ -1,0 +1,136 @@
+---
+# Decides once for each node whether the role runs nodetool through the front door of the
+# nodetool role, and keeps the answer in _cassandra_access_frontdoor. Runs in the block of
+# nodetool.yml, on _cassandra_access_node.
+#
+# The front door runs nodetool as the Cassandra user and adds the JMX login itself. root then
+# never runs the scripts of nodetool, which read files that the Cassandra user can change. The
+# role uses it when the switch is on, the file is the front door, and only root can change it,
+# its direct gatekeeper and every folder above them. That decision is final: when a command
+# fails through the front door, the role stops. It never goes back to root for that node,
+# because the Cassandra user, or any user that listens on the JMX port while Cassandra is down,
+# could make the front door fail on purpose.
+#
+# Without a trusted front door, the role runs cassandra_access_nodetool as root, as before. It
+# stops when that path leads to the front door itself.
+- name: Read the nodetool front door
+  ansible.builtin.stat:
+    path: "{{ _cassandra_access_node_wrapper_path }}"
+    get_checksum: false
+  register: _cassandra_access_frontdoor_stat
+  when: _cassandra_access_node_wrapper | bool
+
+- name: Read the content of the front door
+  ansible.builtin.slurp:
+    src: "{{ _cassandra_access_node_wrapper_path }}"
+  register: _cassandra_access_frontdoor_content
+  when:
+    - _cassandra_access_node_wrapper | bool
+    - _cassandra_access_frontdoor_stat.stat.isreg | default(false)
+
+# For root, the front door runs the direct gatekeeper, as root until it drops to the Cassandra
+# user. The nodetool role writes LIBEXEC= with the quote filter, and the folder has no spaces.
+- name: Keep whether the file is the front door, and the folder of its gatekeepers
+  ansible.builtin.set_fact:
+    _cassandra_access_frontdoor_marker: "{{ 'nodetool front door (axonops.axonops.nodetool)' in _text }}"
+    _cassandra_access_frontdoor_libexec: >-
+      {{ _text | regex_search('^LIBEXEC=(\S+)$', '\1', multiline=True) | default([''], true) | first
+         | replace("'", '') }}
+  vars:
+    _text: >-
+      {{ (_cassandra_access_frontdoor_content.content | b64decode)
+         if _cassandra_access_frontdoor_content.content is defined else '' }}
+
+# One line for the file, then one for each folder above it, up to /: owner, mode and type.
+- name: Read the owners and modes of the front door, the direct gatekeeper and the folders above them
+  ansible.builtin.command:
+    argv:
+      - sh
+      - -c
+      - |
+        p=$1
+        stat -c '%U %a %F' -- "$p" || exit 1
+        while [ "$p" != / ]; do
+          p=$(dirname -- "$p")
+          stat -c '%U %a %F' -- "$p" || exit 1
+        done
+      - sh
+      - "{{ item }}"
+  loop: "{{ [_cassandra_access_node_wrapper_path, _cassandra_access_frontdoor_libexec ~ '/direct'] }}"
+  register: _cassandra_access_frontdoor_tree
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - _cassandra_access_frontdoor_marker | bool
+    - _cassandra_access_frontdoor_libexec is match('/')
+
+# Trusted: both files are regular files and every folder above them is a folder, all owned by
+# root, with no write bit for the group or for others. A link fails the check.
+- name: Keep whether to run nodetool through the front door on {{ _cassandra_access_node }}
+  ansible.builtin.set_fact:
+    _cassandra_access_frontdoor: >-
+      {{ _cassandra_access_frontdoor | default({}) | combine({_cassandra_access_node: _trusted | trim | bool}) }}
+  vars:
+    _file: '^root [0-7]?[0-7][0145][0145] regular file$'
+    _folder: '^root [0-7]?[0-7][0145][0145] directory$'
+    _results: "{{ _cassandra_access_frontdoor_tree.results | default([]) }}"
+    _trusted: >-
+      {% set ns = namespace(ok=(_cassandra_access_frontdoor_marker | bool) and (_results | length) == 2) %}
+      {%- for r in _results -%}
+      {%- set lines = r.stdout_lines | default([]) -%}
+      {%- if (r.rc | default(1)) != 0 or (lines | length) < 2 or lines[0] is not match(_file) -%}
+      {%- set ns.ok = false -%}
+      {%- endif -%}
+      {%- for line in lines[1:] if line is not match(_folder) -%}{%- set ns.ok = false -%}{%- endfor -%}
+      {%- endfor -%}
+      {{ ns.ok }}
+
+- name: Say why the front door is not used on {{ _cassandra_access_node }}
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: {{ _cassandra_access_node_wrapper_path }} on {{ _cassandra_access_node }} is the nodetool
+      front door, but it, its direct gatekeeper or a folder above them is missing, is a link, is not
+      owned by root, or can be changed by the group or by others. The role runs
+      {{ _cassandra_access_node_nodetool }} as root instead.
+  when:
+    - _cassandra_access_frontdoor_marker | bool
+    - not _cassandra_access_frontdoor[_cassandra_access_node]
+
+# cassandra_access_nodetool defaults to nodetool, and the PATH or the /usr/bin/nodetool link of
+# the nodetool role can lead to the front door. That is not the real nodetool, and a front door
+# that the role does not trust must not run as root.
+- name: Find the nodetool that the role runs as root on {{ _cassandra_access_node }}
+  ansible.builtin.command:
+    argv:
+      - sh
+      - -c
+      - 'p=$(command -v -- "$1") && readlink -f -- "$p"'
+      - sh
+      - "{{ _cassandra_access_node_nodetool }}"
+  register: _cassandra_access_fallback_path
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: not _cassandra_access_frontdoor[_cassandra_access_node]
+
+- name: Read the nodetool that the role runs as root on {{ _cassandra_access_node }}
+  ansible.builtin.slurp:
+    src: "{{ _cassandra_access_fallback_path.stdout | trim }}"
+  register: _cassandra_access_fallback_content
+  when:
+    - not _cassandra_access_frontdoor[_cassandra_access_node]
+    - (_cassandra_access_fallback_path.rc | default(1)) == 0
+    - (_cassandra_access_fallback_path.stdout | default('') | trim) is match('/')
+
+- name: Stop when the nodetool to run as root is the front door
+  ansible.builtin.fail:
+    msg: >-
+      {{ _cassandra_access_node_nodetool }} on {{ _cassandra_access_node }} leads to
+      {{ _cassandra_access_fallback_path.stdout | trim }}, the nodetool front door, and the role does not
+      use the front door on this host. Set cassandra_access_nodetool to the nodetool of Cassandra, for
+      example /opt/cassandra/bin/nodetool, or run the nodetool role again.
+  when:
+    - not _cassandra_access_frontdoor[_cassandra_access_node]
+    - _cassandra_access_fallback_content.content is defined
+    - "'nodetool front door (axonops.axonops.nodetool)' in (_cassandra_access_fallback_content.content | b64decode)"

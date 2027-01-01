@@ -11,72 +11,86 @@
 #   with a clean environment.
 # cassandra_nodetool_wrapper: false skips the front door, for a play or a run. nodetool
 # then still runs as the Cassandra user.
-- name: Read the nodetool front door and its folder
+- name: Read the nodetool front door
   ansible.builtin.stat:
-    path: "{{ item }}"
+    path: "{{ _wrapper_path }}"
     get_checksum: false
-  loop: "{{ [_wrapper_path, _wrapper_path | dirname] }}"
   register: _frontdoor_stat
   when: cassandra_nodetool_wrapper | default(true) | bool
 
-- name: Look for the marker of the nodetool role in the front door
+- name: Read the content of the front door
+  ansible.builtin.slurp:
+    src: "{{ _wrapper_path }}"
+  register: _frontdoor_content
+  when:
+    - cassandra_nodetool_wrapper | default(true) | bool
+    - _frontdoor_stat.stat.isreg | default(false)
+
+# For root, the front door runs the direct gatekeeper, as root until it drops to the
+# Cassandra user. The nodetool role writes LIBEXEC= with the quote filter, and the folder has
+# no spaces.
+- name: Keep whether the file is the front door, and the folder of its gatekeepers
+  ansible.builtin.set_fact:
+    _frontdoor_marker: "{{ 'nodetool front door (axonops.axonops.nodetool)' in _text }}"
+    _frontdoor_libexec: >-
+      {{ _text | regex_search('^LIBEXEC=(\S+)$', '\1', multiline=True) | default([''], true) | first
+         | replace("'", '') }}
+  vars:
+    _text: "{{ (_frontdoor_content.content | b64decode) if _frontdoor_content.content is defined else '' }}"
+
+# One line for the file, then one for each folder above it, up to /: owner, mode and type.
+- name: Read the owners and modes of the front door, the direct gatekeeper and the folders above them
   ansible.builtin.command:
-    argv: [grep, -qsF, "nodetool front door (axonops.axonops.nodetool)", "{{ _wrapper_path }}"]
-  register: _frontdoor
+    argv:
+      - sh
+      - -c
+      - |
+        p=$1
+        stat -c '%U %a %F' -- "$p" || exit 1
+        while [ "$p" != / ]; do
+          p=$(dirname -- "$p")
+          stat -c '%U %a %F' -- "$p" || exit 1
+        done
+      - sh
+      - "{{ item }}"
+  loop: "{{ [_wrapper_path, _frontdoor_libexec ~ '/direct'] }}"
+  register: _frontdoor_tree
   changed_when: false
   failed_when: false
   check_mode: false
   when:
-    - cassandra_nodetool_wrapper | default(true) | bool
-    - _frontdoor_stat.results[0].stat.exists
+    - _frontdoor_marker | bool
+    - _frontdoor_libexec is match('/')
 
-# For root, the front door runs the direct gatekeeper, as root until it drops to the
-# Cassandra user.
-- name: Read the folder of the gatekeepers from the front door
-  ansible.builtin.command:
-    argv: [sed, -n, "s/^LIBEXEC=//p", "{{ _wrapper_path }}"]
-  register: _frontdoor_libexec
-  changed_when: false
-  check_mode: false
-  when:
-    - cassandra_nodetool_wrapper | default(true) | bool
-    - (_frontdoor.rc | default(1)) == 0
-
-- name: Read the direct gatekeeper and its folder
-  ansible.builtin.stat:
-    path: "{{ item }}"
-    get_checksum: false
-  loop: >-
-    {{ [_libexec ~ '/direct', _libexec] if (_libexec is match('/') and ' ' not in _libexec) else [] }}
-  register: _gatekeeper_stat
-  vars:
-    # The role writes the folder with the quote filter, and it has no spaces.
-    _libexec: >-
-      {{ (_frontdoor_libexec.stdout | default('')) | trim | replace("'", '') }}
-
-# root runs the front door and the direct gatekeeper, so only root may be able to change
-# them or replace them.
+# root runs the front door and the direct gatekeeper, so only root may be able to change them
+# or replace them: both are regular files and every folder above them is a folder, all owned
+# by root, with no write bit for the group or for others. A link fails the check.
 - name: Keep whether to call the front door
   ansible.builtin.set_fact:
-    _use_wrapper: >-
-      {{ (cassandra_nodetool_wrapper | default(true) | bool)
-         and (_frontdoor.rc | default(1)) == 0
-         and (_gatekeeper_stat.results | default([]) | length) == 2
-         and (_gatekeeper_stat.results | rejectattr('stat.exists') | list | length) == 0
-         and (_files | selectattr('stat.exists') | rejectattr('stat.pw_name', 'eq', 'root') | list | length) == 0
-         and (_files | selectattr('stat.exists') | selectattr('stat.wgrp') | list | length) == 0
-         and (_files | selectattr('stat.exists') | selectattr('stat.woth') | list | length) == 0 }}
+    _use_wrapper: "{{ _trusted | trim | bool }}"
   vars:
-    _files: "{{ (_frontdoor_stat.results | default([])) + (_gatekeeper_stat.results | default([])) }}"
+    _file: '^root [0-7]?[0-7][0145][0145] regular file$'
+    _folder: '^root [0-7]?[0-7][0145][0145] directory$'
+    _results: "{{ _frontdoor_tree.results | default([]) }}"
+    _trusted: >-
+      {% set ns = namespace(ok=(_frontdoor_marker | bool) and (_results | length) == 2) %}
+      {%- for r in _results -%}
+      {%- set lines = r.stdout_lines | default([]) -%}
+      {%- if (r.rc | default(1)) != 0 or (lines | length) < 2 or lines[0] is not match(_file) -%}
+      {%- set ns.ok = false -%}
+      {%- endif -%}
+      {%- for line in lines[1:] if line is not match(_folder) -%}{%- set ns.ok = false -%}{%- endfor -%}
+      {%- endfor -%}
+      {{ ns.ok }}
 
 - name: Say why the front door is not used
   ansible.builtin.debug:
     msg: >-
-      {{ _wrapper_path }} is the nodetool front door, but it, its direct gatekeeper or their
-      folders can be changed by anyone other than root, or the gatekeeper is missing, so the
-      playbook runs nodetool as {{ _run_as }} without it.
+      {{ _wrapper_path }} is the nodetool front door, but it, its direct gatekeeper or a folder
+      above them is missing, is a link, is not owned by root, or can be changed by the group or
+      by others, so the playbook runs nodetool as {{ _run_as }} without it.
   when:
-    - (_frontdoor.rc | default(1)) == 0
+    - _frontdoor_marker | bool
     - not _use_wrapper | bool
 
 - name: Read the home folder of the Cassandra user

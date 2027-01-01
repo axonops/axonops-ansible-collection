@@ -67,7 +67,7 @@ as `cassandra_binary_owner` (default `root`), and the config files are `root:cas
 ## The playbooks
 
 The `rolling_restart`, `upgrade_agents` and `inspect_cluster` playbooks call the front door when it is installed and
-only `root` can change it and its folder. Otherwise they run `nodetool` as the user that runs Cassandra, never as
+only `root` can change it, its direct gatekeeper and every folder above them. Otherwise they run `nodetool` as the user that runs Cassandra, never as
 `root`. See [Connecting an Existing Cassandra Cluster](../existing-clusters.md).
 
 ## Known limits

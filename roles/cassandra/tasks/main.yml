@@ -215,13 +215,19 @@
     owner: "cassandra"
     group: "cassandra"
     state: directory
-  # The commit log and cdc_raw folders are made here too. Cassandra makes them
-  # itself if they are missing, with the mode its umask gives, which other
-  # users can often read. The commit log holds every recent write.
-  loop: >-
-    {{ [cassandra_log_dir, cassandra_hints_directory, cassandra_gc_log_dir,
-        cassandra_saved_caches_directory, cassandra_data_directory, cassandra_commitlog_directory]
-       + ([cassandra_cdc_raw_directory] if cassandra_cdc_enabled | bool else []) }}
+  # The commit log folder is made here too. Cassandra makes it itself if it is
+  # missing, with the mode its umask gives, which other users can often read.
+  # The commit log holds every recent write.
+  loop:
+    - "{{ cassandra_log_dir }}"
+    - "{{ cassandra_hints_directory }}"
+    - "{{ cassandra_gc_log_dir }}"
+    - "{{ cassandra_saved_caches_directory }}"
+    - "{{ cassandra_data_directory }}"
+    - "{{ cassandra_commitlog_directory }}"
+
+- name: The cdc_raw folder
+  ansible.builtin.import_tasks: cdc-raw-dir.yml
 
 - name: Copy over keystores
   tags: ssl

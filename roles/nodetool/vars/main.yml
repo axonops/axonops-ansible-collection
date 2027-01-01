@@ -1,11 +1,16 @@
 ---
-# Read-only commands of Cassandra 5.0 nodetool. The agent and reader lists may
-# hold only these. Readers get all of them when nodetool_reader_commands is
-# empty. toppartitions and profileload are left out: they start sampling.
+# Read-only commands of nodetool in Cassandra 3.11, 4.0, 4.1 and 5.0 (checked
+# in the source of 3.11.19, 4.0.21, 4.1.12 and 5.0.9). Not every version has
+# every command, for example cfstats and cfhistograms are gone in 5.0 (use
+# tablestats and tablehistograms). A command that a version does not have fails
+# in nodetool itself. The agent and reader lists may hold only these. Readers
+# get all of them when nodetool_reader_commands is empty. toppartitions and
+# profileload are left out: they start sampling.
 _nodetool_read_only_commands:
   - autorepairstatus
   - cfhistograms
   - cfstats
+  - checktokenmetadata
   - cidrfilteringstats
   - clientstats
   - compactionhistory
@@ -14,6 +19,9 @@ _nodetool_read_only_commands:
   - describecluster
   - describering
   - failuredetector
+  # gcstats changes no data, but it resets the GC counters that it reports
+  # (getAndResetGCStats), so the next call, by anyone, shows only the time
+  # since this one. Kept as read-only on purpose: it is rarely used.
   - gcstats
   - getauditlog
   - getauthcacheconfig
@@ -43,10 +51,13 @@ _nodetool_read_only_commands:
   - help
   - info
   - listpendinghints
+  - listcidrgroups
   - listsnapshots
   - netstats
   - proxyhistograms
   - rangekeysample
+  # Only its read-only subcommands, see _nodetool_read_only_subcommands.
+  - repair_admin
   - ring
   - status
   - statusautocompaction
@@ -54,22 +65,32 @@ _nodetool_read_only_commands:
   - statusbinary
   - statusgossip
   - statushandoff
+  - statusthrift
   - tablehistograms
   - tablestats
   - tpstats
   - version
   - viewbuildstatus
 
+# Commands of the read-only set that have subcommands that change state. The
+# agent and readers may run them only with one of these subcommands, given
+# right after the command (repair_admin cancel and cleanup change state).
+# Operators run every subcommand.
+_nodetool_read_only_subcommands:
+  repair_admin: [list, summarize-pending, summarize-repaired]
+
 # Commands that no tier may run. sjk can attach to Java processes of the
 # cassandra user and call any JMX operation.
 _nodetool_refused_commands:
   - sjk
 
-# nodetool (airline) reads grouped short options: -rh is -r -h. With a
-# command that does not have the option, -hosts is -h osts, and the last -h
-# wins over the one the gatekeeper adds. So a short option that holds h, p or
-# u is refused unless the command has it (Cassandra 5.0.9): each command here
-# lists the ones it has.
+# A short option that holds h, p or u is refused unless the command has it:
+# each command here lists the ones it has (the same in 3.11.19, 4.0.21, 4.1.12
+# and 5.0.9; an option an older version lacks only makes nodetool fail). The
+# parser of nodetool (airline) reads -h, -p and -u only before the command
+# word, but bin/nodetool takes -p, --port and --port= from any position and
+# puts its own -p in front, so a second port from the caller would win. The
+# rule also keeps grouped short options (-rp is -r -p) from carrying one.
 _nodetool_safe_short_options:
   repair: [-dcpar, -full, -hosts, -iuk, -paxos-only, -pl, -pr, -prv, -skip-paxos]
   getsstables: [-hf]

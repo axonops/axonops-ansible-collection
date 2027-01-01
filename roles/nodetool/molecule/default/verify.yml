@@ -127,6 +127,24 @@
       ansible.builtin.assert:
         that: not _use_wrapper | bool
 
+    - name: Let others change a folder above the direct gatekeeper
+      ansible.builtin.file:
+        path: /usr/local/libexec
+        mode: "0777"
+
+    - name: Decide how the playbooks run nodetool with that folder
+      ansible.builtin.include_tasks: ../../../../playbooks/tasks/find_nodetool.yml
+      vars: *nodetool_verify_playbook_vars
+
+    - name: Give the folder back its mode
+      ansible.builtin.file:
+        path: /usr/local/libexec
+        mode: "0755"
+
+    - name: The playbooks do not use a front door below a folder that others can change
+      ansible.builtin.assert:
+        that: not _use_wrapper | bool
+
     - name: Run the calls that are allowed and the calls that are refused
       ansible.builtin.include_tasks: tasks/case.yml
       loop:
@@ -135,6 +153,13 @@
         - {name: a reader without a home folder runs info, user: molecule-nohome, cmd: nodetool info, ok: true, words: [Uptime]}
         - {name: a reader may not run snapshot, user: molecule-reader, cmd: nodetool snapshot -t molecule system_distributed, ok: false,
            words: [molecule-reader may not run snapshot, nodetool_reader_commands]}
+        - {name: a reader runs repair_admin list, user: molecule-reader, cmd: nodetool repair_admin list, ok: true}
+        - {name: a reader runs repair_admin summarize-repaired, user: molecule-reader, cmd: nodetool repair_admin summarize-repaired, ok: true}
+        - {name: a reader may not run repair_admin cancel, user: molecule-reader, cmd: nodetool repair_admin cancel -s 00000000-0000-0000-0000-000000000000, ok: false,
+           words: [molecule-reader may run repair_admin only with a read-only subcommand]}
+        - {name: a reader may not run repair_admin without a subcommand, user: molecule-reader, cmd: nodetool repair_admin, ok: false,
+           words: [molecule-reader may run repair_admin only with a read-only subcommand]}
+        - {name: an operator runs repair_admin cleanup, user: molecule-operator, cmd: nodetool repair_admin cleanup, ok: true}
         - {name: an operator runs snapshot, user: molecule-operator, cmd: nodetool snapshot -t molecule_snap system_distributed, ok: true}
         - {name: an operator runs clearsnapshot, user: molecule-operator, cmd: nodetool clearsnapshot -t molecule_snap -- system_distributed, ok: true}
         - {name: an operator runs repair with -pr, user: molecule-operator, cmd: nodetool repair -pr system_auth, ok: true}
@@ -204,6 +229,40 @@
       loop_control:
         loop_var: nodetool_case
         label: "{{ nodetool_case.name }}"
+
+    # The completion is for the command name nodetool, which is the front door
+    # on the PATH of people. Completing removenode runs nodetool status, so it
+    # goes through the front door too.
+    - name: Complete nodetool commands and removenode through the front door
+      ansible.builtin.command:
+        argv:
+          - su
+          - -l
+          - "{{ item.user }}"
+          - -s
+          - /bin/bash
+          - -c
+          - >-
+            [ "$(command -v nodetool)" = /usr/local/bin/nodetool ] || exit 3;
+            . /etc/bash_completion.d/nodetool; COMP_WORDS=({{ item.words }}); COMP_CWORD={{ item.cword }};
+            _nodetool; echo "${COMPREPLY[*]}"
+      loop:
+        - {user: molecule-reader, words: "nodetool statu", cword: 1}
+        - {user: molecule-operator, words: "nodetool removenode ''", cword: 2}
+      loop_control:
+        label: "{{ item.user }}: {{ item.words }}"
+      register: nodetool_verify_completion
+      changed_when: false
+
+    - name: The completion offers the commands and the host IDs
+      ansible.builtin.assert:
+        that:
+          - "'statusbinary' in _r[0].stdout and 'statusgossip' in _r[0].stdout"
+          - "'force' in _r[1].stdout"
+          - _r[1].stdout is search('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+        fail_msg: "{{ _r | map(attribute='stdout') | list }}"
+      vars:
+        _r: "{{ nodetool_verify_completion.results }}"
 
     # Only records from cassandra (the sudo tiers) and root (the direct tier)
     # count: anyone can write a record with the tag nodetool.

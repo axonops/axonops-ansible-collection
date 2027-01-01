@@ -38,6 +38,7 @@ MAX_VAR=nodetool_agent_max_concurrent
 ALLOW_ALL=no
 LIST_VAR=nodetool_agent_commands
 COMMANDS=' {{ nodetool_agent_commands | join(' ') }} '
+SUB_LIMITED=' {{ _nodetool_read_only_subcommands.keys() | list | intersect(nodetool_agent_commands) | join(' ') }} '
 {% elif _nodetool_tier == 'reader' %}
 SLOTS={{ (nodetool_slots_dir ~ '/readers') | quote }}
 MAX={{ nodetool_max_concurrent | int }}
@@ -45,6 +46,7 @@ MAX_VAR=nodetool_max_concurrent
 ALLOW_ALL=no
 LIST_VAR=nodetool_reader_commands
 COMMANDS=' {{ (nodetool_reader_commands if nodetool_reader_commands | length > 0 else _nodetool_read_only_commands) | join(' ') }} '
+SUB_LIMITED=' {{ _nodetool_read_only_subcommands.keys() | list | join(' ') }} '
 {% elif _nodetool_tier == 'operator' %}
 SLOTS={{ (nodetool_slots_dir ~ '/operators') | quote }}
 MAX={{ nodetool_max_concurrent | int }}
@@ -52,6 +54,8 @@ MAX_VAR=nodetool_max_concurrent
 ALLOW_ALL={{ 'yes' if nodetool_operator_allow_all | bool else 'no' }}
 LIST_VAR=nodetool_operator_commands
 COMMANDS=' {{ (nodetool_operator_commands + (nodetool_reader_commands if nodetool_reader_commands | length > 0 else _nodetool_read_only_commands)) | unique | join(' ') }} '
+# With a list, operators get every subcommand of the commands in nodetool_operator_commands.
+SUB_LIMITED=' {{ ([] if nodetool_operator_allow_all | bool else (_nodetool_read_only_subcommands.keys() | list | difference(nodetool_operator_commands))) | join(' ') }} '
 {% else %}
 SLOTS=''
 MAX=0
@@ -59,6 +63,7 @@ MAX_VAR=''
 ALLOW_ALL=yes
 LIST_VAR=''
 COMMANDS=''
+SUB_LIMITED=''
 {% endif %}
 MAX_WAIT={{ nodetool_max_concurrent_wait | int }}
 REFUSED_COMMANDS=' {{ _nodetool_refused_commands | join(' ') }} '
@@ -232,6 +237,19 @@ if [ "$ALLOW_ALL" = no ]; then
     *) refuse "$caller may not run $cmd ($LIST_VAR)" "$@" ;;
   esac
 fi
+# A read-only tier may run a command with subcommands only with a read-only
+# subcommand, right after the command. nodetool reads the word after the
+# group name as the subcommand.
+case $SUB_LIMITED in
+  *" $cmd "*)
+    case "$cmd:${2:-}" in
+{% for c, subs in _nodetool_read_only_subcommands.items() %}
+      {{ subs | map('regex_replace', '^', c ~ ':') | join('|') }}) ;;
+{% endfor %}
+      *) refuse "$caller may run $cmd only with a read-only subcommand ({{ _nodetool_read_only_subcommands.items() | map('last') | flatten | unique | join(', ') }})" "$@" ;;
+    esac
+    ;;
+esac
 
 add_login=no
 # Only connect when the JMX port belongs to Cassandra. Any other owner

@@ -1,0 +1,67 @@
+---
+# Runs the role with one new user, and checks whether it called the nodetool front door.
+# Needs verify_run: {name, user, frontdoor (true when the role must call it), switch (optional):
+# role for cassandra_access_nodetool_wrapper: false, shared for cassandra_nodetool_wrapper: false,
+# path for cassandra_access_nodetool_wrapper_path set to the real nodetool, a file without the
+# marker of the front door}.
+- name: Count the calls of root through the front door before the run
+  ansible.builtin.include_tasks: count.yml
+
+- name: Keep the count
+  ansible.builtin.set_fact:
+    verify_count_before: "{{ verify_count }}"
+
+- name: Run the role, {{ verify_run.name }}
+  ansible.builtin.include_role:
+    name: cassandra_access
+  vars:
+    cassandra_access_users: &verify_run_users
+      - {name: "{{ verify_run.user }}", password: "{{ verify_run.user | replace('_', '-') }}-password", roles: [readonly]}
+  when: verify_run.switch is not defined
+
+- name: Run the role with cassandra_access_nodetool_wrapper false, {{ verify_run.name }}
+  ansible.builtin.include_role:
+    name: cassandra_access
+  vars:
+    cassandra_access_users: *verify_run_users
+    cassandra_access_nodetool_wrapper: false
+  when: verify_run.switch | default('') == 'role'
+
+- name: Run the role with cassandra_nodetool_wrapper false, {{ verify_run.name }}
+  ansible.builtin.include_role:
+    name: cassandra_access
+  vars:
+    cassandra_access_users: *verify_run_users
+    cassandra_nodetool_wrapper: false
+  when: verify_run.switch | default('') == 'shared'
+
+- name: Run the role with the path of the front door on the real nodetool, {{ verify_run.name }}
+  ansible.builtin.include_role:
+    name: cassandra_access
+  vars:
+    cassandra_access_users: *verify_run_users
+    cassandra_access_nodetool_wrapper_path: /opt/cassandra/bin/nodetool
+  when: verify_run.switch | default('') == 'path'
+
+- name: Count the calls of root through the front door after the run
+  ansible.builtin.include_tasks: count.yml
+
+# The new user makes the role clear the three auth caches.
+- name: The role called the front door, or did not, as expected
+  ansible.builtin.assert:
+    that:
+      - (verify_count | int) == (verify_count_before | int) + (1 if verify_run.frontdoor else 0)
+      - _cassandra_access_frontdoor[inventory_hostname] == verify_run.frontdoor
+      # A file without the marker is not the front door, and gets no warning.
+      - verify_run.switch | default('') != 'path' or not _cassandra_access_frontdoor_marker
+    fail_msg: >-
+      {{ verify_run.name }}: {{ verify_count_before }} calls of invalidatecredentialscache through the
+      front door before, {{ verify_count }} after, decision {{ _cassandra_access_frontdoor | default('none') }}.
+
+- name: The new user logs in
+  ansible.builtin.include_tasks: ../../resources/tasks/cql_case.yml
+  vars:
+    verify_case: {user: "{{ verify_run.user }}", password: "{{ verify_run.user | replace('_', '-') }}-password", cql: "SELECT release_version FROM system.local;", allowed: true}
+
+- name: Check that no login file is left
+  ansible.builtin.include_tasks: ../../resources/tasks/leftovers.yml

@@ -109,8 +109,11 @@ mounted `noexec` — Cassandra cannot unpack its native libraries otherwise.
 The role never touches `/tmp` itself: leave either variable at its default and
 no directory task runs for it.
 
-The role creates the data, commit log, saved caches, hints, log and GC log folders, and `cassandra_cdc_raw_directory`
-when `cassandra_cdc_enabled` is true, as `cassandra:cassandra` with mode `0750`.
+The role creates the data, commit log, saved caches, hints, log and GC log folders as `cassandra:cassandra` with mode
+`0750`, and sets that owner and mode at each run. When `cassandra_cdc_enabled` is true, it also creates
+`cassandra_cdc_raw_directory` as `cassandra:cassandra` `0750`, but only when the folder does not exist. An existing
+`cdc_raw` folder keeps its owner and mode, because a CDC consumer that runs as another user may need group write to
+delete the files it has read.
 
 > **Behaviour change:** `cassandra_java_tmp_dir` was previously created with
 > mode `1777` (world-writable, sticky). It is now created with mode `0750`.

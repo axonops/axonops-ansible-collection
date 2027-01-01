@@ -94,3 +94,20 @@
         fail_msg: >-
           The second node refused the login of cassandra before any cache was cleared, so this scenario cannot
           show a pending clear of the caches. cqlsh said: {{ _cassandra_access_cql_result.stderr }}
+
+- name: Install the nodetool front door on the second node only
+  hosts: cassandra
+  tasks:
+    - name: Install sudo and the front door
+      when: inventory_hostname == groups['cassandra'][1]
+      block:
+        - name: Install sudo for the nodetool role
+          ansible.builtin.package:
+            name: sudo
+            state: present
+
+        - name: Install the front door at the path of this host
+          ansible.builtin.include_role:
+            name: nodetool
+          vars:
+            nodetool_wrapper_enabled: true
