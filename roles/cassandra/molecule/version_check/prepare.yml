@@ -41,6 +41,13 @@
         cmd: tar -czf /srv/apache-mirror/apache-cassandra-5.0.9-bin.tar.gz -C /srv/apache-mirror/build apache-cassandra-5.0.9
         creates: /srv/apache-mirror/apache-cassandra-5.0.9-bin.tar.gz
 
+    # The role reads the SHA-512 from the .sha512 file next to the tarball.
+    - name: Write the SHA-512 of the stand-in tarball  # noqa: command-instead-of-module
+      ansible.builtin.shell:
+        cmd: sha512sum apache-cassandra-5.0.9-bin.tar.gz > apache-cassandra-5.0.9-bin.tar.gz.sha512
+        chdir: /srv/apache-mirror
+        creates: /srv/apache-mirror/apache-cassandra-5.0.9-bin.tar.gz.sha512
+
     - name: Serve the stand-in tarball
       ansible.builtin.shell: >-
         nohup python3 -m http.server 38290 --bind 127.0.0.1 --directory /srv/apache-mirror
