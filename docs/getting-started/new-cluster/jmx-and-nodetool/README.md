@@ -63,7 +63,7 @@ Add these lines to the end of `inventory/group_vars/cassandra.yml`:
 ```yaml
 # A password for JMX, which nodetool uses. From now on nodetool needs a login.
 cassandra_jmx_password: "{{ vault_cassandra_jmx_password }}"
-# Only the cassandra user can read the JMX password file.
+# Only cassandra and root can read the JMX password file.
 cassandra_jmx_password_file_mode: "0600"
 # The nodetool alias of the cassandra role would pass the JMX login itself.
 cassandra_bash_profile: false
@@ -92,7 +92,7 @@ With `cassandra_bash_profile: true`, the default, and a JMX password, the `cassa
 alias nodetool='nodetool -u cassandra -pwf <the password file of Cassandra>'
 ```
 
-The alias passes a JMX login. The operator, reader and agent tiers refuse a call that brings its own login, and only the `cassandra` user can read the password file. The alias also works only in an interactive shell, not in scripts, Ansible tasks or monitoring checks.
+The alias passes a JMX login. The operator, reader and agent tiers refuse a call that brings its own login, and only `cassandra` and `root` can read the password file. The alias also works only in an interactive shell, not in scripts, Ansible tasks or monitoring checks.
 
 With `false`, the `cassandra` role leaves `/etc/profile.d/cassandra.sh` as it is. The file from lesson 5 stays, with the lines that add Cassandra to the path, and gets no alias: lesson 5 had no JMX password, so it wrote none. The `nodetool` role stops before any change when `cassandra_bash_profile` is `true`, or when `/etc/profile.d/cassandra.sh` holds an alias.
 
