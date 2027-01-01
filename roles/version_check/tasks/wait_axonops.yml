@@ -1,0 +1,18 @@
+---
+# Internal. Wait up to 7 seconds, one second at a time, for the result of the
+# host that fetches. Each round is a new task, so it sees facts set since.
+- name: Wait a second for the latest versions
+  ansible.builtin.wait_for:
+    timeout: 1
+  delegate_to: localhost
+  become: false
+
+- name: Count the seconds waited
+  ansible.builtin.set_fact:
+    _version_check_waited: "{{ _version_check_waited | default(0) | int + 1 }}"
+
+- name: Wait again while there is no result
+  ansible.builtin.include_tasks: wait_axonops.yml
+  when:
+    - _version_check_cache[_version_check_url_text] is not defined
+    - _version_check_waited | int < 7

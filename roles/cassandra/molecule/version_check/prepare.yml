@@ -1,0 +1,54 @@
+---
+- name: Start a stub releases.json in the instance
+  hosts: all
+  gather_facts: false
+  tasks:
+    # 38284 is left closed: it stands for a stopped site.
+    - name: Start the stub releases.json
+      ansible.builtin.include_tasks: ../../../version_check/molecule/shared/tasks/start_stub.yml
+      vars:
+        version_stub_ports: [38280, 38281, 38282, 38283, 38285, 38286]
+        # Two server releases, a pre-release and a driver: only the first two count.
+        version_stub_body:
+          cassandra:
+            Cassandra-5.0.10: "2026-12-01"
+            Cassandra-4.1.12: "2026-08-07"
+            Cassandra-6.0-alpha2: "2026-08-07"
+            Cassandra-Java-Driver-4.19.4: "2026-08-07"
+          kafka:
+            Kafka-4.4.0: "2026-10-15"
+
+    # An older install that an upgrade left behind. The report must read the
+    # symlink and never pick a folder by name.
+    - name: Create the folder of an older Cassandra install
+      ansible.builtin.file:
+        path: /opt/apache-cassandra-5.0.8/conf
+        state: directory
+        mode: "0755"
+
+    # The install in (b) downloads a stand-in tarball from a mirror in the
+    # instance, through cassandra_download_url, so no test calls an Apache site.
+    # The role only templates files into the extracted folder.
+    - name: Create the stand-in Cassandra folders
+      ansible.builtin.file:
+        path: "/srv/apache-mirror/build/apache-cassandra-5.0.9/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [bin, conf, lib]
+
+    - name: Pack the stand-in Cassandra tarball  # noqa: command-instead-of-module unarchive cannot pack
+      ansible.builtin.command:
+        cmd: tar -czf /srv/apache-mirror/apache-cassandra-5.0.9-bin.tar.gz -C /srv/apache-mirror/build apache-cassandra-5.0.9
+        creates: /srv/apache-mirror/apache-cassandra-5.0.9-bin.tar.gz
+
+    - name: Serve the stand-in tarball
+      ansible.builtin.shell: >-
+        nohup python3 -m http.server 38290 --bind 127.0.0.1 --directory /srv/apache-mirror
+        > /tmp/apache-mirror.out 2>&1 &
+      changed_when: true
+
+    - name: Wait for the mirror
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 38290
+        timeout: 30

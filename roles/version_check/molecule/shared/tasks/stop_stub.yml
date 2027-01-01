@@ -1,0 +1,18 @@
+---
+# Stop the stub version service and remove its log.
+#   version_stub_pidfile: the pid file the stub wrote
+#   version_stub_log: the request log
+# The pid is killed only when it is the stub, so a reused pid is left alone.
+- name: Stop the stub version service
+  ansible.builtin.shell: |
+    pidfile={{ version_stub_pidfile | quote }}
+    if [ -f "$pidfile" ]; then
+      pid=$(cat "$pidfile")
+      args=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || ps -p "$pid" -o args= 2>/dev/null || true)
+      case "$args" in
+        *version_stub.py*) kill "$pid" && echo stopped ;;
+      esac
+    fi
+    rm -f "$pidfile" {{ version_stub_log | quote }}
+  register: version_check_stub_stop
+  changed_when: "'stopped' in version_check_stub_stop.stdout"

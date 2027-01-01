@@ -1,0 +1,186 @@
+---
+# Cases of the Apache release check, in order. The stub says 4.4.1 and 4.3.2
+# are the latest releases of their lines.
+- name: Apache version check (a) fail on an old pin before the install
+  hosts: all
+  become: true
+  vars:
+    kafka_node_id: 1
+    kafka_node_roles: [broker, controller]
+    kafka_heap_size: "512m"
+    kafka_data_dirs: [/var/lib/kafka]
+    kafka_start_on_install: false
+    kafka_start_on_boot: false
+  pre_tasks:
+    # kafka_checksum matches the stand-in tarball of prepare.yml, so the role
+    # neither fetches the checksum nor downloads Kafka.
+    - name: Read the checksum of the stand-in tarball
+      ansible.builtin.stat:
+        path: /opt/kafka_2.13-4.4.0.tgz
+        checksum_algorithm: sha512
+      register: _standin
+
+    - name: Use the checksum of the stand-in tarball
+      ansible.builtin.set_fact:
+        kafka_checksum: "sha512:{{ _standin.stat.checksum }}"
+  tasks:
+    - name: Run the role with a pin behind the latest release of its line
+      block:
+        - name: Include the kafka role
+          ansible.builtin.include_role:
+            name: kafka
+          vars:
+            kafka_version: "4.4.0"
+            apache_version_check_fail_on_outdated: true
+            apache_version_check_url: http://127.0.0.1:38381/json/foundation/releases.json
+
+        - name: Fail if the role went on
+          ansible.builtin.fail:
+            msg: The role installed an old pin with apache_version_check_fail_on_outdated set
+      rescue:
+        - name: Record the failure message
+          ansible.builtin.set_fact:
+            _fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Look for the install folder
+      ansible.builtin.stat:
+        path: /opt/kafka_2.13-4.4.0
+      register: _install_dir
+
+    - name: Assert the role failed with the message before the download
+      ansible.builtin.assert:
+        that:
+          - _fail_msg == _expected
+          - not _install_dir.stat.exists
+          - apache_version_check_results.kafka == _result
+      vars:
+        _expected: >-
+          WARNING: Apache Kafka 4.4.0 is pinned (kafka_version), but the latest 4.4 release is 4.4.1.
+          Set apache_version_check_fail_on_outdated: false to allow it.
+        _result:
+          component: kafka
+          installed: ""
+          pinned: "4.4.0"
+          line: "4.4"
+          latest_in_line: "4.4.1"
+          upgrade_available: true
+          newer_line: ""
+          newer_line_latest: ""
+
+- name: Apache version check (b) a full run with a pin behind its line
+  hosts: all
+  become: true
+  vars:
+    kafka_version: "4.4.0"
+    kafka_node_id: 1
+    kafka_node_roles: [broker, controller]
+    kafka_heap_size: "512m"
+    kafka_data_dirs: [/var/lib/kafka]
+    kafka_start_on_install: false
+    kafka_start_on_boot: false
+    apache_version_check_url: http://127.0.0.1:38382/json/foundation/releases.json
+  pre_tasks:
+    # kafka_checksum matches the stand-in tarball of prepare.yml, so the role
+    # neither fetches the checksum nor downloads Kafka.
+    - name: Read the checksum of the stand-in tarball
+      ansible.builtin.stat:
+        path: /opt/kafka_2.13-4.4.0.tgz
+        checksum_algorithm: sha512
+      register: _standin
+
+    - name: Use the checksum of the stand-in tarball
+      ansible.builtin.set_fact:
+        kafka_checksum: "sha512:{{ _standin.stat.checksum }}"
+  roles:
+    - role: kafka
+  post_tasks:
+    - name: Read the Kafka symlink
+      ansible.builtin.stat:
+        path: /opt/kafka
+      register: _link
+
+    - name: Assert the warning did not stop the install
+      ansible.builtin.assert:
+        that:
+          - apache_latest_releases.checked
+          - "apache_latest_releases.releases.kafka == {'4.3': '4.3.2', '4.4': '4.4.1'}"
+          - apache_latest_releases.releases.cassandra == {}
+          - apache_version_check_results.kafka.installed == ''
+          - apache_version_check_results.kafka.pinned == '4.4.0'
+          - apache_version_check_results.kafka.latest_in_line == '4.4.1'
+          - apache_version_check_results.kafka.upgrade_available
+          - apache_version_check_results.kafka.newer_line == ''
+          - _link.stat.islnk
+          - _link.stat.lnk_source == '/opt/kafka_2.13-4.4.0'
+
+- name: Apache version check (c) a stopped site
+  hosts: all
+  gather_facts: false
+  vars:
+    # Nothing listens on this port.
+    apache_version_check_url: http://127.0.0.1:38383/json/foundation/releases.json
+    apache_version_check_fail_on_outdated: true
+  tasks:
+    - name: Run the check only
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: kafka
+        version_check_pinned: "4.4.0"
+
+    - name: Assert the play went on without a result
+      ansible.builtin.assert:
+        that:
+          - not apache_latest_releases.checked
+          - apache_latest_releases.reason | length > 0
+          - apache_version_check_results.kafka.installed == '4.4.0'
+          - apache_version_check_results.kafka.latest_in_line == ''
+          - not apache_version_check_results.kafka.upgrade_available
+
+- name: Apache version check (d) turned off
+  hosts: all
+  gather_facts: false
+  vars:
+    # The stub listens here, and verify.yml checks it got no request.
+    apache_version_check_url: http://127.0.0.1:38384/json/foundation/releases.json
+    apache_version_check_enabled: false
+  tasks:
+    - name: Remember the results so far
+      ansible.builtin.set_fact:
+        _results_before: "{{ apache_version_check_results }}"
+
+    - name: Run the check only
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache
+      vars:
+        version_check_component: kafka
+        version_check_pinned: "4.4.0"
+
+    - name: Assert nothing was checked
+      ansible.builtin.assert:
+        that:
+          - not apache_latest_releases.checked
+          - apache_latest_releases.reason == 'the check is turned off'
+          - apache_version_check_results == _results_before
+
+    - name: Start from empty results
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] the fact the role sets
+        apache_version_check_results: {}
+
+- name: Run the report playbook after the install
+  ansible.builtin.import_playbook: axonops.axonops.check_apache_versions
+  vars:
+    apache_version_check_url: http://127.0.0.1:38385/json/foundation/releases.json
+
+- name: Apache version check report after the install
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert the report reads the Kafka symlink
+      ansible.builtin.assert:
+        that:
+          - apache_version_check_results.keys() | list == ['kafka']
+          - apache_version_check_results.kafka.installed == '4.4.0'
+          - apache_version_check_results.kafka.upgrade_available

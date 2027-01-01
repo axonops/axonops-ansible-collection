@@ -54,6 +54,18 @@
     kafka_node_ip: "{{ kafka_node_ip | default(ansible_default_ipv4.address) }}"
   tags: always
 
+# Before any download or package change. Tagged install too, so --tags install still checks.
+- name: Check kafka_version against the latest Apache release
+  ansible.builtin.include_role:
+    name: axonops.axonops.version_check
+    tasks_from: apache
+    apply:
+      tags: [always]
+  vars:
+    version_check_component: kafka
+    version_check_pinned: "{{ kafka_version }}"
+  tags: [install, version_check]
+
 - name: Install Kafka
   ansible.builtin.import_tasks: install.yml
   tags: install

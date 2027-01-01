@@ -1,0 +1,27 @@
+---
+galaxy_info:
+  role_name: version_check
+  author: AxonOps Limited
+  description: Checks installed and pinned AxonOps versions against the latest releases
+  company: AxonOps Limited
+  license: Apache 2.0
+  min_ansible_version: "2.12"
+
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+        - "10"
+    - name: Debian
+      versions:
+        - all
+    - name: Ubuntu
+      versions:
+        - all
+
+  galaxy_tags:
+    - axonops
+    - version
+
+dependencies: []
