@@ -1,0 +1,138 @@
+---
+# Runs one batch of CQL as one login, once, on the first host of cassandra_access_group.
+#
+# Input:
+#   _cassandra_access_cql_user, _cassandra_access_cql_password: the login
+#   _cassandra_access_cql: the statements, sent to cqlsh on stdin
+#   _cassandra_access_cql_secret: the statements hold a secret; nothing of the output is kept
+#     or printed (default true)
+#   _cassandra_access_cql_check: return the result instead of failing (default false)
+#   _cassandra_access_cql_changed: report the batch as a change (default false)
+#   _cassandra_access_cql_until: repeat every 10 seconds, for up to _cassandra_access_cql_wait
+#     seconds, until the batch is ok, until the login is refused (refused), or until either
+#     (answered). Default: run once.
+#   _cassandra_access_cql_wait: default cassandra_access_cache_wait
+#
+# Output: _cassandra_access_cql_result with rc, ok, refused (Cassandra refused the login),
+# stdout, stderr, rows (the parsed lines of SELECT JSON) and attempts. A batch that is
+# neither ok nor refused failed for another reason, for example a connection error.
+- name: Run CQL as one login
+  run_once: true
+  delegate_to: "{{ _cassandra_access_host | default(_cassandra_access_first_host) }}"
+  vars:
+    _secret: "{{ _cassandra_access_cql_secret | default(true) | bool }}"
+    _until: "{{ _cassandra_access_cql_until | default('') }}"
+    _ssl: "{{ cassandra_access_ssl | bool }}"
+    _ca_file: "{{ cassandra_access_ssl_ca_file }}"
+    _stderr: "{{ _cassandra_access_cql_run.stderr | default(_cassandra_access_cql_run.msg | default('')) }}"
+    _ok: "{{ _cassandra_access_cql_run.rc | default(1) == 0 and '<stdin>:' not in _stderr }}"
+    _refused: >-
+      {{ _cassandra_access_cql_run.rc | default(1) != 0 and 'AuthenticationFailed' in _stderr
+         and _cassandra_access_refused_texts | select('in', _stderr) | list | length > 0 }}
+    _retries: "{{ ((_cassandra_access_cql_wait | default(cassandra_access_cache_wait)) | int // 10) if _until != '' else 0 }}"
+    _done: >-
+      {{ _until == '' or (_until == 'ok' and _ok | bool) or (_until == 'refused' and _refused | bool)
+         or (_until == 'answered' and (_ok | bool or _refused | bool)) }}
+  block:
+    - name: Create a folder for the login
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: cassandra-access-
+      register: _cassandra_access_cql_dir
+      changed_when: false
+      check_mode: false
+
+    - name: Close the folder to other users
+      ansible.builtin.file:
+        path: "{{ _cassandra_access_cql_dir.path }}"
+        state: directory
+        owner: root
+        mode: "0700"
+      changed_when: false
+      check_mode: false
+
+    - name: Write the login for cqlsh --credentials
+      ansible.builtin.copy:
+        dest: "{{ _cassandra_access_cql_dir.path }}/credentials"
+        content: |
+          [PlainTextAuthProvider]
+          username = {{ _cassandra_access_cql_user }}
+          password = {{ _cassandra_access_cql_password }}
+        owner: root
+        mode: "0600"
+      changed_when: false
+      check_mode: false
+      no_log: true
+      diff: false
+
+    - name: Write cqlshrc
+      ansible.builtin.copy:
+        dest: "{{ _cassandra_access_cql_dir.path }}/cqlshrc"
+        content: |
+          [connection]
+          {% if _ssl | bool %}
+          ssl = true
+
+          [ssl]
+          certfile = {{ _ca_file }}
+          validate = true
+          {% endif %}
+        owner: root
+        mode: "0600"
+      changed_when: false
+      check_mode: false
+      diff: false
+
+    - name: Run cqlsh with the CQL on stdin
+      ansible.builtin.command:
+        argv:
+          - "{{ cassandra_access_cqlsh }}"
+          - --cqlshrc
+          - "{{ _cassandra_access_cql_dir.path }}/cqlshrc"
+          - --credentials
+          - "{{ _cassandra_access_cql_dir.path }}/credentials"
+          - "{{ cassandra_access_address }}"
+          - "{{ cassandra_access_port | string }}"
+        stdin: "{{ _cassandra_access_cql }}"
+      # cqlsh reads SSL_VALIDATE and SSL_CERTFILE before cqlshrc.
+      environment: "{{ {'SSL_VALIDATE': 'true', 'SSL_CERTFILE': _ca_file} if _ssl | bool else {} }}"
+      register: _cassandra_access_cql_run
+      until: _done | bool
+      retries: "{{ _retries }}"
+      delay: 10
+      changed_when: (_cassandra_access_cql_changed | default(false) | bool) and (_ok | bool)
+      failed_when: false
+      check_mode: false
+      no_log: true
+      diff: false
+
+    - name: Keep the result
+      ansible.builtin.set_fact:
+        _cassandra_access_cql_result:
+          rc: "{{ _cassandra_access_cql_run.rc | default(1) }}"
+          ok: "{{ _ok | bool }}"
+          refused: "{{ _refused | bool }}"
+          stdout: "{{ '' if _secret else _cassandra_access_cql_run.stdout | default('') }}"
+          stderr: "{{ '' if _secret else _stderr }}"
+          rows: >-
+            {{ [] if _secret else _cassandra_access_cql_run.stdout_lines | default([])
+               | select('match', '^\s*\{') | map('trim') | map('from_json') | list }}
+          # Ansible reports one try less when the retries run out.
+          attempts: "{{ _cassandra_access_cql_run.attempts | default(1) if _done | bool else _retries | int + 1 }}"
+
+    - name: Stop when the CQL failed
+      ansible.builtin.fail:
+        msg: >-
+          cqlsh as {{ _cassandra_access_cql_user }} failed with return code {{ _cassandra_access_cql_run.rc | default(1) }}
+          {{- '.' if _secret else ': ' ~ _stderr }}
+      when:
+        - not (_cassandra_access_cql_check | default(false) | bool)
+        - not (_ok | bool)
+  always:
+    - name: Remove the folder with the login
+      ansible.builtin.file:
+        path: "{{ _cassandra_access_cql_dir.path }}"
+        state: absent
+      changed_when: false
+      check_mode: false
+      when: _cassandra_access_cql_dir.path is defined

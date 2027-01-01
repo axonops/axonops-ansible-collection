@@ -53,6 +53,21 @@ cassandra_max_heap_size: 1G
 | `cassandra_start_on_install` | `false` | When `false`, the role installs and (per `cassandra_start_on_boot`) enables the `cassandra` service but does **not** start it on first install — the node is left for an external operator to bootstrap. When `true`, the role starts the service. A node that is already running is always (re)started so a config change takes effect, regardless of this flag. |
 | `cassandra_start_on_boot` | `false` | Controls boot-time enablement only (`systemctl enable`). Independent of `cassandra_start_on_install` — enabling at boot does not start the node during the play. |
 
+### Download verification
+
+The tar install checks the SHA-512 of the tarball before it is extracted. A corrupt, truncated or replaced tarball fails the role, and nothing is installed.
+
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `cassandra_download_url` | `downloads.apache.org` URL for `cassandra_version` | Tarball URL. The hash is read from the same URL with `.sha512` appended. |
+| `cassandra_archive_url` | `archive.apache.org` URL for `cassandra_version` | Used when the download from `cassandra_download_url` fails, for example after a version has moved to the archive. Its hash is read from its own `.sha512` file. |
+| `cassandra_checksum` | `""` | Checksum in `algorithm:value` form, for example `sha512:beaf3df6...`. Overrides the `.sha512` files and applies to both URLs. Set it when your mirror does not publish `.sha512` files. |
+
+```yaml
+cassandra_download_url: "https://mirror.example.com/cassandra/apache-cassandra-5.0.9-bin.tar.gz"
+cassandra_checksum: "sha512:beaf3df6342ef1a0ccc83fa80214f250b32c35cfbb1af591b00e3fd539eef0915bc3b89f0e7ae73f6d50cbb03f6075c4e4cf32d3c46ff9c33f745542fcc925df"
+```
+
 ### Audit logging
 
 Audit logging is off by default, and two variables turn it on. See
@@ -162,6 +177,8 @@ cassandra_ssl_truststore_file: /etc/cassandra/conf/.truststore
 cassandra_ssl_truststore_pass: "{{ vault_truststore_password }}"
 ```
 
+Keystore and truststore passwords may contain any characters. The role quotes them in `cassandra.yaml`. Quotes or escapes added to the value become part of the password. Quote values that YAML reads as a number or boolean, such as `012345` or `yes`, so they reach the role as written.
+
 #### Password files (`cassandra_use_password_files`) — not supported
 
 > **⚠ Not supported on this role's Cassandra versions.** The `keystore_password_file:` / `truststore_password_file:` keys were added in **Apache Cassandra 6.0** ([CASSANDRA-13428](https://issues.apache.org/jira/browse/CASSANDRA-13428)) and do **not** exist in Cassandra 4.1.x or 5.0.x — the only versions this role supports. On those versions Cassandra rejects the keys at startup with `Invalid yaml. Please remove properties [truststore_password_file, keystore_password_file]` and refuses to boot.
@@ -261,6 +278,28 @@ packages afterwards, but not that libc upgrade:
       vars:
         cassandra_jemalloc_source: github
 ```
+
+### After 0.8.0 — Cassandra 4.1 durations and sizes corrected
+
+Earlier versions wrote wrong values to `cassandra.yaml` on Cassandra 4.1. Some
+stopped Cassandra starting (`credentials_validity: 2mms`), and others were too
+small, for example `read_request_timeout: 5ms` instead of 5 seconds. The role now
+converts each value to the unit the template writes. See
+[Durations and sizes](../../docs/roles/cassandra.md#durations-and-sizes).
+
+On a running 4.1 node, the next run changes these settings in `cassandra.yaml`
+and restarts Cassandra: `read_request_timeout`, `range_request_timeout`,
+`write_request_timeout`, `counter_write_request_timeout`,
+`cas_contention_timeout`, `truncate_request_timeout`, `request_timeout`,
+`roles_validity`, `roles_update_interval`, `permissions_validity`,
+`permissions_update_interval`, `credentials_validity`,
+`credentials_update_interval`, `commitlog_sync_period`,
+`dynamic_snitch_reset_interval`, `trickle_fsync_interval`, `counter_cache_size`,
+`counter_cache_save_period` and the two `entire_sstable_*_throughput_outbound`
+settings. Run it one node at a time (`serial: 1`).
+
+If you worked around the bug by setting plain numbers on 4.1 hosts, those still
+mean the same thing and need no change.
 
 ### 0.6.0 — `cassandra_data_directory` default changed (breaking)
 

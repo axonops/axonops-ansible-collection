@@ -1,0 +1,30 @@
+---
+# Password of the login that the steps use. It is never kept in a fact.
+_cassandra_access_login_password: >-
+  {{ cassandra_access_superuser_password if _cassandra_access_login_user == cassandra_access_superuser_name
+     else cassandra_access_default_password }}
+
+# The host that runs every CQL step, and the marker of a pending repair.
+_cassandra_access_first_host: "{{ groups[cassandra_access_group][0] }}"
+
+# cassandra_home_dir of the node that nodetool runs on, or of this host.
+_cassandra_access_node_home: >-
+  {{ hostvars[_cassandra_access_node | default(inventory_hostname)].cassandra_home_dir
+     | default(cassandra_home_dir | default('')) }}
+
+# The oldest Cassandra with nodetool invalidatecredentialscache, invalidaterolescache and
+# invalidatepermissionscache (CASSANDRA-16404, 4.1).
+_cassandra_access_min_version: "4.1"
+
+# cqlsh fails with AuthenticationFailed for a wrong password and for a role without the login
+# right. "Unable to perform authentication" is a failure of the cluster, not a refusal.
+_cassandra_access_refused_texts:
+  - and/or password are incorrect
+  - is not permitted to log in
+
+# How system_auth.role_permissions names the resources of GRANT.
+_cassandra_access_resource_names:
+  ALL KEYSPACES: data
+  ALL ROLES: roles
+  ALL FUNCTIONS: functions
+  ALL MBEANS: mbean

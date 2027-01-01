@@ -43,6 +43,7 @@
   gather_facts: true
   vars_files:
     - ../../defaults/main.yml
+    - ../../vars/main.yml
     - "../../vars/cassandra-{{ verify_version[:3] }}.yml"
     - vars/render.yml
   vars:

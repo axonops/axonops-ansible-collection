@@ -72,6 +72,7 @@ This collection provides the following Ansible roles. Click on each role for det
 
 - **[pki_agent](docs/roles/pki_agent.md)** - Automated PKI certificate management using OpenBao Agent
 - **[openldap](docs/roles/openldap.md)** - Optional OpenLDAP directory, for people who have no LDAP server or Active Directory to connect AxonOps Server to
+- **[cassandra_access](docs/roles/cassandra_access.md)** - Replace the default Cassandra superuser, set system_auth replication, and manage database roles and users
 
 ### Utilities
 
@@ -125,6 +126,7 @@ ansible-galaxy collection install -r requirements.yml
 
 Download the latest release from [GitHub](https://github.com/axonops/axonops-ansible-collection/releases/). Then use `ansible-galaxy`
 to install the tarball into a directory configured in [COLLECTIONS_PATHS](https://docs.ansible.com/ansible/latest/reference_appendices/config.html#collections-paths).
+Release notes for each version are on the [GitHub Releases](https://github.com/axonops/axonops-ansible-collection/releases) page.
 
 ```sh
 ansible-galaxy collection install <downloaded_tar>

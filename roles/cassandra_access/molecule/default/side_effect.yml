@@ -1,0 +1,44 @@
+---
+# A new password for molecule_reader.
+- name: Change a password
+  hosts: cassandra
+  vars_files:
+    - vars/main.yml
+  vars:
+    cassandra_access_users: >-
+      {{ cassandra_access_test_users | rejectattr('name', 'eq', 'molecule_reader') | list
+         + [{'name': 'molecule_reader', 'password': 'molecule-reader-password-2', 'roles': ['readonly']}] }}
+  roles:
+    - role: cassandra_access
+  post_tasks:
+    - name: The run changed the password of molecule_reader
+      ansible.builtin.assert:
+        that: "'molecule_reader' in _cassandra_access_new_passwords"
+
+# In a play of its own: any other change clears the auth caches before the drop, and would hide
+# a drop that leaves the login of the user in them.
+- name: Remove a user that has just logged in
+  hosts: cassandra
+  vars_files:
+    - vars/main.yml
+  vars:
+    cassandra_access_users:
+      - {name: molecule_gone, state: absent}
+  pre_tasks:
+    - name: Log in as molecule_gone, so that the auth caches hold it
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      loop:
+        - {user: molecule_gone, password: molecule-gone-password, cql: "SELECT * FROM molecule_app.t;", allowed: true}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.user }}: {{ verify_case.cql }}"
+  roles:
+    - role: cassandra_access
+  post_tasks:
+    - name: The login of molecule_gone is refused as soon as the role ends
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      loop:
+        - {user: molecule_gone, password: molecule-gone-password, cql: "SELECT * FROM molecule_app.t;", allowed: false, error: AuthenticationFailed}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.user }}: {{ verify_case.cql }}"
