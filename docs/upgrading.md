@@ -242,6 +242,27 @@ The tar install extracts the new `kafka_version` to its own directory and update
 - Follow the upgrade notes in the Apache Kafka documentation for the target version.
 - The tarball is checked against the `.sha512` file next to it on `archive.apache.org`. When the hosts cannot reach it, set `kafka_checksum` to the hash of the new version.
 
+### What the role reports
+
+Before the install, the role compares `kafka_version` with the newest Apache Kafka release of the same `major.minor` line, from the public Apache `releases.json`:
+
+```text
+WARNING: Apache Kafka 4.3.1 is pinned (kafka_version), but the latest 4.3 release is 4.3.2.
+INFO: A newer Apache Kafka release line exists: 4.4 (latest 4.4.0).
+```
+
+- The `WARNING` line means a patch release of the same line is out. `apache_version_check_fail_on_outdated: true` turns it into a failure before any download or package change.
+- The `INFO` line names the highest newer line. It is information only and never fails. A move to a new line is a bigger step than a patch release: read the upgrade notes of the target version first.
+- Pre-releases never count.
+
+To see where each host stands before an upgrade:
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_apache_versions
+```
+
+It prints one line per installed component, for example `Apache Kafka 4.3.1: latest 4.3 release 4.3.2: upgrade available; newer line 4.4 (4.4.0)`, and changes nothing. `apache_version_check_hosts` limits the hosts (default `all`). See [Latest version check](roles/kafka.md#latest-version-check).
+
 ## AxonOps agents
 
 Each Cassandra node runs two AxonOps agents:
@@ -431,27 +452,6 @@ The `server` role now writes `/etc/axonops/axon-server.yml` with mode `0640`, ow
 - On the first run after the upgrade, the template task reports a change on every host whose file still has mode `0644`, and the handler restarts `axon-server`. Agents lose their connection for a short time and reconnect. Run that first play at a quiet time, or with `serial` when there is more than one server.
 - Scripts or tools that read `axon-server.yml` as a user outside the `axonops` group (for example backup or health check scripts) can no longer read it. Add that user to the `axonops` group, or read the file as root.
 - The template task has `diff: false`, so `--check --diff` no longer shows any change to `axon-server.yml`, not only the secrets. Review changes to TLS, retention or other settings in the inventory instead.
-
-### What the role reports
-
-Before the install, the role compares `kafka_version` with the newest Apache Kafka release of the same `major.minor` line, from the public Apache `releases.json`:
-
-```text
-WARNING: Apache Kafka 4.3.1 is pinned (kafka_version), but the latest 4.3 release is 4.3.2.
-INFO: A newer Apache Kafka release line exists: 4.4 (latest 4.4.0).
-```
-
-- The `WARNING` line means a patch release of the same line is out. `apache_version_check_fail_on_outdated: true` turns it into a failure before any download or package change.
-- The `INFO` line names the highest newer line. It is information only and never fails. A move to a new line is a bigger step than a patch release: read the upgrade notes of the target version first.
-- Pre-releases never count.
-
-To see where each host stands before an upgrade:
-
-```bash
-ansible-playbook -i inventory axonops.axonops.check_apache_versions
-```
-
-It prints one line per installed component, for example `Apache Kafka 4.3.1: latest 4.3 release 4.3.2: upgrade available; newer line 4.4 (4.4.0)`, and changes nothing. `apache_version_check_hosts` limits the hosts (default `all`). See [Latest version check](roles/kafka.md#latest-version-check).
 
 ## AxonOps components
 
