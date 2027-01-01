@@ -46,3 +46,10 @@
         that:
           - prepare_pkg_resources.rc != 0
         fail_msg: setuptools still importable; prepare could not reproduce a bare host
+
+    # Issue #271: the role builds jemalloc with gcc and then removes the build
+    # packages it added. Start without gcc so verify can prove it is gone again.
+    - name: Remove gcc so the jemalloc build has to add it
+      ansible.builtin.package:
+        name: gcc
+        state: absent

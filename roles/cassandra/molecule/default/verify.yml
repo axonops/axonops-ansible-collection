@@ -392,3 +392,316 @@
         that: "'\nJVM_OPTS=\"$JVM_OPTS -Dcom.sun.management.jmxremote.authenticate=true' not in _env"
       vars:
         _env: "{{ verify_jmx_env.content | b64decode }}"
+
+# BDD verification — jemalloc built from the pinned GitHub release (issue #271)
+#
+# Behaviour under test: on a fresh host with cassandra_jemalloc_source: github,
+# the role MUST build jemalloc from the GitHub release into
+# /opt/jemalloc/<version>, point CASSANDRA_LIBJEMALLOC at it, leave nothing
+# world-writable and no build leftovers. The build MUST remove exactly the
+# packages it added, only warn about the record of an interrupted build,
+# honour cassandra_jemalloc_build_dir and reject an unsupported OS family
+# unless the user set the library path. A user-set
+# cassandra_libjemalloc_path MUST be kept, with nothing downloaded or built.
+- name: Verify jemalloc built from GitHub
+  hosts: all
+  gather_facts: false
+  vars:
+    verify_jemalloc_lib: /opt/jemalloc/5.4.0/lib/libjemalloc.so.2
+    cassandra_env_path: /opt/apache-cassandra-5.0.9/conf/cassandra-env.sh
+  tasks:
+
+    - name: GIVEN — the role converged on a fresh host with cassandra_jemalloc_source github
+      ansible.builtin.stat:
+        path: "{{ verify_jemalloc_lib }}"
+      register: verify_jemalloc_stat
+
+    - name: THEN — the library from the GitHub build exists and is root-owned
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_stat.stat.exists
+          - verify_jemalloc_stat.stat.isreg
+          - verify_jemalloc_stat.stat.pw_name == 'root'
+          - verify_jemalloc_stat.stat.gr_name == 'root'
+        fail_msg: "{{ verify_jemalloc_lib }} is missing or not owned by root"
+
+    - name: WHEN — /opt/jemalloc is searched for world-writable files
+      ansible.builtin.command: find /opt/jemalloc ! -type l -perm -0002
+      register: verify_jemalloc_writable
+      changed_when: false
+
+    - name: THEN — nothing under /opt/jemalloc is world-writable
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_writable.stdout == ''
+        fail_msg: "world-writable files under /opt/jemalloc: {{ verify_jemalloc_writable.stdout_lines }}"
+
+    - name: WHEN — /opt/jemalloc is searched for build leftovers
+      ansible.builtin.find:
+        paths: /opt/jemalloc
+        patterns: [".build-packages", ".stage-*"]
+        hidden: true
+        file_type: any
+      register: verify_jemalloc_leftovers
+
+    - name: THEN — no package record or staging folder is left
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_leftovers.matched == 0
+        fail_msg: "build leftovers in /opt/jemalloc: {{ verify_jemalloc_leftovers.files | map(attribute='path') | list }}"
+
+    - name: WHEN — the rendered cassandra-env.sh is read
+      ansible.builtin.slurp:
+        src: "{{ cassandra_env_path }}"
+      register: verify_jemalloc_env
+
+    - name: THEN — Cassandra loads the library from the GitHub build
+      ansible.builtin.assert:
+        that:
+          - "'CASSANDRA_LIBJEMALLOC=\"' ~ verify_jemalloc_lib ~ '\"' in (verify_jemalloc_env.content | b64decode)"
+        fail_msg: cassandra-env.sh does not set CASSANDRA_LIBJEMALLOC to {{ verify_jemalloc_lib }}
+
+    - name: WHEN — a process starts with the library preloaded
+      ansible.builtin.command: env LD_PRELOAD={{ verify_jemalloc_lib }} cat /proc/self/maps
+      register: verify_jemalloc_preload
+      changed_when: false
+
+    - name: THEN — the library is mapped and the loader does not reject it
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_lib in verify_jemalloc_preload.stdout
+          - "'cannot be preloaded' not in verify_jemalloc_preload.stderr"
+        fail_msg: "LD_PRELOAD of {{ verify_jemalloc_lib }} failed: {{ verify_jemalloc_preload.stderr }}"
+
+    - name: WHEN — a running Cassandra is looked for
+      # The bracket stops the pattern matching this shell's own command line.
+      ansible.builtin.shell: grep -l 'CassandraDaemo[n]' /proc/[0-9]*/cmdline 2>/dev/null || true
+      register: verify_jemalloc_pids
+      changed_when: false
+
+    - name: WHEN — the maps of the running Cassandra are read
+      when: verify_jemalloc_pids.stdout_lines | length > 0
+      ansible.builtin.command: "grep -c {{ verify_jemalloc_lib }} {{ verify_jemalloc_pids.stdout_lines | first | dirname }}/maps"
+      register: verify_jemalloc_cassandra_maps
+      changed_when: false
+      failed_when: false
+
+    - name: THEN — a running Cassandra has the library loaded
+      when: verify_jemalloc_pids.stdout_lines | length > 0
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_cassandra_maps.rc == 0
+        fail_msg: the running Cassandra does not map {{ verify_jemalloc_lib }}
+
+- name: Verify jemalloc build packages, folders and guards
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - ../../defaults/main.yml
+  vars:
+    verify_jemalloc_lib: /opt/jemalloc/5.4.0/lib/libjemalloc.so.2
+    verify_build_dir: /var/lib/jemalloc-build-test
+  tasks:
+
+    - name: GIVEN — a package that an interrupted build installed
+      ansible.builtin.package:
+        name: bc
+        state: present
+
+    # Packages installed since may depend on the recorded ones, so the role
+    # only warns about them
+    - name: WHEN — the jemalloc tasks find the record of an interrupted build
+      ansible.builtin.include_tasks: tasks/record-case.yml
+      loop:
+        - name: a valid record
+          content: '["bc"]'
+          mode: "0600"
+          warning: "They are left installed: bc."
+        - name: a record that is not 0600
+          content: '["bc"]'
+          mode: "0644"
+          warning: "is not a root-owned 0600 file"
+        - name: a record that is not a list
+          content: '{"bc": 1}'
+          mode: "0600"
+          warning: "is not a root-owned 0600 file"
+      loop_control:
+        loop_var: verify_record_case
+        label: "{{ verify_record_case.name }}"
+
+    - name: Remove the package of the interrupted build
+      ansible.builtin.package:
+        name: bc
+        state: absent
+
+    # Later tasks of the role can install gcc again: on Debian and Ubuntu the
+    # cqlsh venv installs python3-pip, which recommends build-essential. So the
+    # build packages are checked on a rebuild of jemalloc alone.
+    # The autoremove below must take only what gcc needed. Images such as
+    # Ubuntu 22.04 hold packages that are unneeded already, python3-apt among
+    # them, and package_facts needs python3-apt.
+    - name: GIVEN — the packages that are unneeded already, and python3-apt, are kept (Debian)
+      when: ansible_os_family == 'Debian'
+      ansible.builtin.shell: |
+        set -o pipefail
+        keep=$(apt-get -s autoremove | awk '/^Remv / {print $2}')
+        apt-mark manual python3-apt $keep
+      args:
+        executable: /bin/bash
+      register: verify_keep_marked
+      changed_when: "'set to manually installed' in verify_keep_marked.stdout"
+
+    - name: GIVEN — gcc and the packages only it needed are removed (Debian)
+      when: ansible_os_family == 'Debian'
+      ansible.builtin.apt:
+        name: gcc
+        state: absent
+        autoremove: true
+
+    - name: GIVEN — gcc and the packages only it needed are removed (RedHat)
+      when: ansible_os_family == 'RedHat'
+      ansible.builtin.dnf:
+        name: gcc
+        state: absent
+        autoremove: true
+
+    - name: GIVEN — the GitHub build is removed so the next run builds it again
+      ansible.builtin.file:
+        path: /opt/jemalloc/5.4.0
+        state: absent
+
+    - name: GIVEN — the build folder does not exist yet
+      ansible.builtin.file:
+        path: "{{ verify_build_dir }}"
+        state: absent
+
+    - name: GIVEN — the installed packages before the rebuild
+      ansible.builtin.package_facts:
+
+    - name: GIVEN — remember the package names
+      ansible.builtin.set_fact:
+        verify_rebuild_before: "{{ ansible_facts.packages.keys() | sort }}"
+
+    - name: WHEN — the jemalloc tasks build the pinned release in a custom build folder
+      ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
+      vars:
+        cassandra_jemalloc_source: github
+        cassandra_jemalloc_build_dir: "{{ verify_build_dir }}"
+
+    - name: THEN — gcc is looked up on the PATH
+      # command -v is a shell builtin
+      ansible.builtin.shell: command -v gcc  # noqa: command-instead-of-shell
+      register: verify_jemalloc_gcc
+      changed_when: false
+      failed_when: false
+
+    - name: THEN — gather the installed packages again
+      ansible.builtin.package_facts:
+
+    - name: THEN — check the rebuilt library and the build folder
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ verify_jemalloc_lib }}"
+        - "{{ verify_build_dir }}"
+      register: verify_rebuild_stat
+
+    - name: THEN — the library is back and the installed packages are the same as before
+      ansible.builtin.assert:
+        that:
+          - verify_rebuild_stat.results[0].stat.exists
+          - cassandra_libjemalloc_path == verify_jemalloc_lib
+          - verify_jemalloc_gcc.rc != 0
+          - (ansible_facts.packages.keys() | sort) == verify_rebuild_before
+          - verify_rebuild_stat.results[1].stat.isdir
+          - verify_rebuild_stat.results[1].stat.pw_name == 'root'
+          - verify_rebuild_stat.results[1].stat.mode == '0755'
+        fail_msg: >-
+          the rebuild did not restore {{ verify_jemalloc_lib }} or left package changes
+          (added: {{ (ansible_facts.packages.keys() | sort) | difference(verify_rebuild_before) }},
+          removed: {{ verify_rebuild_before | difference(ansible_facts.packages.keys() | sort) }},
+          gcc: {{ verify_jemalloc_gcc.stdout }})
+
+    - name: WHEN — the jemalloc tasks run on an unsupported OS family
+      block:
+        - name: Include the jemalloc tasks as on Suse
+          ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
+          vars:
+            cassandra_jemalloc_source: github
+            cassandra_jemalloc_version: "5.4.3"
+            ansible_os_family: Suse
+      rescue:
+        - name: Record the failure
+          ansible.builtin.set_fact:
+            verify_family_failed: true
+            verify_family_msg: "{{ ansible_failed_result.msg | default('') }}"
+            verify_family_action: "{{ ansible_failed_task.action | default('') }}"
+
+    - name: THEN — it fails in an assert naming the supported families
+      ansible.builtin.assert:
+        that:
+          - verify_family_failed | default(false) | bool
+          - verify_family_action in ['ansible.builtin.assert', 'assert']
+          - "'Suse' in verify_family_msg"
+          - "'Debian' in verify_family_msg"
+          - "'RedHat' in verify_family_msg"
+        fail_msg: >-
+          an unsupported OS family did not fail in an assert
+          (action={{ verify_family_action | default('none') }}, msg={{ verify_family_msg | default('') }})
+
+    - name: WHEN — the build folders are searched for jemalloc leftovers
+      ansible.builtin.find:
+        paths:
+          - /tmp
+          - /usr/local/src
+          - "{{ verify_build_dir }}"
+        patterns: "*jemalloc*"
+        file_type: any
+      register: verify_jemalloc_tmp
+
+    - name: THEN — no jemalloc temp folder is left
+      ansible.builtin.assert:
+        that:
+          - verify_jemalloc_tmp.matched == 0
+        fail_msg: "jemalloc temp files left: {{ verify_jemalloc_tmp.files | map(attribute='path') | list }}"
+
+    - name: WHEN — the jemalloc tasks run on an unsupported OS family with a user-set path
+      block:
+        - name: Include the jemalloc tasks as on Suse with cassandra_libjemalloc_path set
+          ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
+          vars:
+            cassandra_libjemalloc_path: /opt/custom/libjemalloc.so.2
+            ansible_os_family: Suse
+      rescue:
+        - name: Record the failure
+          ansible.builtin.set_fact:
+            verify_family_path_failed: true
+            verify_family_path_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: THEN — a user-set path needs no supported OS family
+      ansible.builtin.assert:
+        that:
+          - not (verify_family_path_failed | default(false) | bool)
+        fail_msg: "a user-set path failed on Suse: {{ verify_family_path_msg | default('') }}"
+
+    - name: GIVEN — a user-set library path
+      ansible.builtin.set_fact:
+        cassandra_libjemalloc_path: /opt/custom/libjemalloc.so.2
+
+    - name: WHEN — the jemalloc tasks run for another version with that path set
+      ansible.builtin.include_tasks: ../../tasks/jemalloc.yml
+      vars:
+        cassandra_jemalloc_source: github
+        cassandra_jemalloc_version: "5.3.0"
+
+    - name: THEN — check for a 5.3.0 build
+      ansible.builtin.stat:
+        path: /opt/jemalloc/5.3.0
+      register: verify_jemalloc_530
+
+    - name: THEN — the user-set path is kept and nothing is built
+      ansible.builtin.assert:
+        that:
+          - cassandra_libjemalloc_path == '/opt/custom/libjemalloc.so.2'
+          - not verify_jemalloc_530.stat.exists
+        fail_msg: a user-set cassandra_libjemalloc_path was replaced, or jemalloc 5.3.0 was built
