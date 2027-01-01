@@ -146,6 +146,7 @@
   gather_facts: true
   vars_files:
     - ../../defaults/main.yml
+    - ../../vars/main.yml
     - "../../vars/cassandra-{{ jks_password_quoting_version.split('.')[:2] | join('.') }}.yml"
     - vars/main.yml
   vars:
