@@ -1,7 +1,8 @@
 ---
 # Two nodes in one datacenter. Covers what one node cannot show: a clear of the auth caches
 # that an earlier run left pending (review of PR #314), a cassandra_access_nodetool that differs
-# per host, a cassandra_dc set only in play vars, and markers in a folder that already exists.
+# per host, a cassandra_dc set only in play vars, markers in a folder that already exists, and
+# the nodetool front door on the second node only, at a path set for that host.
 dependency:
   name: galaxy
   options:
@@ -48,6 +49,13 @@ provisioner:
         # In /var/lib/cassandra, which belongs to the cassandra user. The role must not change it.
         cassandra_access_repair_marker: /var/lib/cassandra/system_auth_repair_pending
         cassandra_access_caches_marker: /var/lib/cassandra/auth_caches_pending
+    host_vars:
+      # Not the default path, and set for this host only: the role must read it from the
+      # host vars of the node, not from the first host of the play.
+      ${MOLECULE_INSTANCE_NAME:-cassandra-access-two-nodes}-2:
+        nodetool_wrapper_path: /usr/local/sbin/nodetool
+        # The nodetool role stops when the alias of the cassandra role exists.
+        cassandra_bash_profile: false
 scenario:
   test_sequence:
     - dependency

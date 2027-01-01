@@ -1,0 +1,32 @@
+## {{ ansible_managed }}
+## nodetool role. Keys:
+##   nodetool               runs of the real nodetool and of the scripts
+##   nodetool_changes       changes to the scripts, the sudo rules, the profile and the JMX password file
+##   nodetool_secret_reads  reads of the JMX password file by anyone other than {{ nodetool_cassandra_user }}, and by
+##                          logged-in people whatever user they became
+## Runs of the real nodetool script. sh <script> or running java directly
+## does not run the script, so it is not recorded.
+-w {{ _nodetool_real_path }} -p x -k nodetool
+{% if nodetool_wrapper_enabled | bool %}
+-w {{ nodetool_wrapper_path }} -p x -k nodetool
+{% for t in _nodetool_tiers %}
+-w {{ nodetool_libexec_dir }}/{{ t }} -p x -k nodetool
+{% endfor %}
+-w {{ nodetool_wrapper_path }} -p wa -k nodetool_changes
+-w {{ nodetool_libexec_dir }} -p wa -k nodetool_changes
+-w {{ nodetool_sudoers_file }} -p wa -k nodetool_changes
+{% if nodetool_usr_bin_link | length > 0 %}
+-w {{ nodetool_usr_bin_link }} -p wa -k nodetool_changes
+{% endif %}
+{% endif %}
+-w /etc/profile.d/nodetool.sh -p wa -k nodetool_changes
+{% if nodetool_completion_enabled | bool %}
+-w /etc/bash_completion.d/nodetool -p wa -k nodetool_changes
+{% endif %}
+{% if _nodetool_password_real_path | length > 0 %}
+-w {{ _nodetool_password_real_path }} -p wa -k nodetool_changes
+{% for arch in _nodetool_audit_arches %}
+-a always,exit -F arch={{ arch }} -F path={{ _nodetool_password_real_path }} -F perm=r -F uid!={{ _nodetool_cassandra_uid }} -k nodetool_secret_reads
+-a always,exit -F arch={{ arch }} -F path={{ _nodetool_password_real_path }} -F perm=r -F auid!=unset -k nodetool_secret_reads
+{% endfor %}
+{% endif %}

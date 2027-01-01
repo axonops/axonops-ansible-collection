@@ -1,0 +1,35 @@
+---
+- name: Verify the packages on a bare host
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Read the completion file
+      ansible.builtin.stat:
+        path: /etc/bash_completion.d/nodetool
+      register: nodetool_verify_completion
+
+    - name: The bash-completion package and the nodetool completion are installed
+      ansible.builtin.assert:
+        that:
+          - "'bash-completion' in ansible_facts.packages"
+          - nodetool_verify_completion.stat.exists
+
+    - name: Read the files of the wrapper
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+      loop:
+        - /usr/local/bin/nodetool
+        - /usr/bin/nodetool
+        - /usr/local/libexec/nodetool
+        - /etc/sudoers.d/nodetool
+        - /etc/audit/rules.d/60-nodetool.rules
+      register: nodetool_verify_wrapper
+
+    - name: With the defaults the role installs no wrapper and no audit rules
+      ansible.builtin.assert:
+        that: nodetool_verify_wrapper.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: "{{ nodetool_verify_wrapper.results | selectattr('stat.exists') | map(attribute='item') | list }}"

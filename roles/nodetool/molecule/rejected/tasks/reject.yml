@@ -1,0 +1,37 @@
+---
+# Every value comes from the case, or else from the defaults of the role.
+- name: "Reject {{ nodetool_rejected_case.name }}"
+  vars:
+    _c: "{{ nodetool_rejected_case.vars }}"
+    _d: "{{ nodetool_rejected_defaults }}"
+  block:
+    - name: "Include the role with {{ nodetool_rejected_case.name }}"
+      ansible.builtin.include_role:
+        name: axonops.axonops.nodetool
+      vars:
+        nodetool_cassandra_home: "{{ _c.nodetool_cassandra_home | default(nodetool_rejected_home) }}"
+        nodetool_wrapper_enabled: "{{ _c.nodetool_wrapper_enabled | default(false) }}"
+        nodetool_wrapper_path: "{{ _c.nodetool_wrapper_path | default(_d.nodetool_wrapper_path) }}"
+        nodetool_sudoers_file: "{{ _c.nodetool_sudoers_file | default(_d.nodetool_sudoers_file) }}"
+        nodetool_jmx_user: "{{ _c.nodetool_jmx_user | default('cassandra') }}"
+        nodetool_jmx_host: "{{ _c.nodetool_jmx_host | default(_d.nodetool_jmx_host) }}"
+        nodetool_reader_group: "{{ _c.nodetool_reader_group | default(_d.nodetool_reader_group) }}"
+        nodetool_operator_group: "{{ _c.nodetool_operator_group | default(_d.nodetool_operator_group) }}"
+        nodetool_reader_users: "{{ _c.nodetool_reader_users | default([]) }}"
+        nodetool_operator_users: "{{ _c.nodetool_operator_users | default([]) }}"
+        nodetool_agent_commands: "{{ _c.nodetool_agent_commands | default(_d.nodetool_agent_commands) }}"
+        nodetool_reader_commands: "{{ _c.nodetool_reader_commands | default([]) }}"
+        nodetool_operator_commands: "{{ _c.nodetool_operator_commands | default(_d.nodetool_operator_commands) }}"
+        nodetool_completion_enabled: false
+        nodetool_tailcass_enabled: false
+
+    - name: Fail if the value was accepted
+      ansible.builtin.fail:
+        msg: "The role accepted {{ nodetool_rejected_case.name }}."
+  rescue:
+    - name: The error names the value or the variable
+      ansible.builtin.assert:
+        that: (nodetool_rejected_case.words | reject('in', _text) | list) == []
+        fail_msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg | default('') }}"
+      vars:
+        _text: "{{ ansible_failed_task.name }} {{ ansible_failed_result.msg | default('') }}"

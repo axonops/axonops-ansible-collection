@@ -1,0 +1,13 @@
+---
+- name: Converge with the nodetool front door on the host
+  hosts: cassandra
+  vars:
+    cassandra_access_superuser_name: molecule_admin
+    cassandra_access_superuser_password: molecule-admin-password
+    # Only used when the role does not call the front door.
+    cassandra_access_nodetool: /opt/cassandra/bin/nodetool
+    cassandra_access_keyspaces: [molecule_app]
+    cassandra_access_users:
+      - {name: molecule_ro, password: molecule-ro-password, roles: [readonly]}
+  roles:
+    - role: cassandra_access

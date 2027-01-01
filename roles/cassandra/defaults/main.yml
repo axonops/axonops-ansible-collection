@@ -237,6 +237,13 @@ crypto_provider_parameters_fail_on_missing_provider: false
 
 # SSL Configuration
 cassandra_ssl_path: "/opt/ssl"
+# Modes of cassandra_ssl_path and of the files copied in from cassandra_ssl_files.
+# Owner and group stay cassandra. With no group access, only cassandra and root can
+# read the keys; the AxonOps agent, which is in the cassandra group, cannot.
+# Set "0750" and "0640" for the old behaviour, if a member of the cassandra group
+# must read these files (for example cqlai run by that user, or a cqlshrc that points here).
+cassandra_ssl_path_mode: "0700"
+cassandra_ssl_files_mode: "0600"
 
 cassandra_ssl_internode_encryption: "none"
 # Verify the certificates of other nodes. Read on 3.11 and 5.0. Not set by default: 5.0 then
@@ -516,6 +523,9 @@ cassandra_auto_snapshot_ttl: 30d
 cassandra_bash_profile: true
 
 cassandra_jmx_password_file: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/jmxremote.password"
+# Mode of the JMX password file. With 0640 the cassandra group can read the password.
+# Set "0600" so only cassandra and root can, for example with the nodetool wrapper.
+cassandra_jmx_password_file_mode: "0640"
 # Define the JMX user and password for Cassandra (optional). JMX needs a password only
 # when cassandra_jmx_password is set.
 # cassandra_jmx_user: "cassandra"

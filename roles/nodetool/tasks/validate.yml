@@ -1,0 +1,361 @@
+---
+# All checks run before any change, so a wrong value stops the role on a
+# clean host. Nothing here changes the host.
+- name: Read the users of the host
+  ansible.builtin.getent:
+    database: passwd
+
+- name: Check the settings
+  ansible.builtin.assert:
+    that:
+      - nodetool_cassandra_home is match('^/[^\s]*\Z')
+      - nodetool_jmx_user is match('^[A-Za-z0-9._-]+\Z')
+      - nodetool_jmx_password_file is match('^/[^\s]*\Z')
+      - nodetool_jmx_port | string is match('^[0-9]+\Z')
+      - nodetool_jmx_port | int >= 1 and nodetool_jmx_port | int <= 65535
+      - nodetool_cassandra_user is match('^[a-z_][a-z0-9_-]*\Z')
+      - nodetool_wrapper_path is match('^/[^\s]*[^/\s]\Z')
+      - nodetool_usr_bin_link == '' or nodetool_usr_bin_link is match('^/[^\s]*[^/\s]\Z')
+      - nodetool_libexec_dir is match('^/[^\s]*[^/\s]\Z')
+      - nodetool_sudoers_file is match('^/etc/sudoers\.d/[A-Za-z0-9_-]+\Z')
+      - nodetool_slots_dir is match('^/[^\s]*[^/\s]\Z')
+      - nodetool_java_home == '' or nodetool_java_home is match('^/[^\s]*\Z')
+      - nodetool_reader_group is match('^[a-z_][a-z0-9_-]*\Z')
+      - nodetool_operator_group is match('^[a-z_][a-z0-9_-]*\Z')
+      - nodetool_reader_group != nodetool_operator_group
+      - (nodetool_agent_users | reject('match', '^[a-z_][a-z0-9_-]*\Z') | list) == []
+      - nodetool_log_tag is match('^[A-Za-z0-9._-]+\Z')
+      - nodetool_log_facility is match('^[a-z0-9]+\Z')
+      - nodetool_max_concurrent | string is match('^[0-9]+\Z') and nodetool_max_concurrent | int >= 1
+      - nodetool_agent_max_concurrent | string is match('^[0-9]+\Z') and nodetool_agent_max_concurrent | int >= 1
+      - nodetool_max_concurrent_wait | string is match('^[0-9]+\Z')
+    fail_msg: >-
+      A nodetool setting is wrong. Paths must be full paths without spaces.
+      nodetool_jmx_user, the user and group names and nodetool_log_tag must be
+      plain names. nodetool_sudoers_file must be a file in /etc/sudoers.d
+      without a dot in its name. The port and the max_concurrent values must be
+      whole numbers. See meta/argument_specs.yml of the role.
+    quiet: true
+
+# The scripts only ever reach the JMX of this host.
+- name: Check that nodetool_jmx_host is this host
+  ansible.builtin.assert:
+    that: >-
+      nodetool_jmx_host in ['127.0.0.1', '::1', 'localhost']
+      or nodetool_jmx_host is match('^127\.[0-9.]+\Z')
+      or nodetool_jmx_host in (ansible_facts['all_ipv4_addresses'] | default([]))
+      or nodetool_jmx_host in (ansible_facts['all_ipv6_addresses'] | default([]))
+    fail_msg: >-
+      nodetool_jmx_host is {{ nodetool_jmx_host }}, which is not a loopback
+      address or an address of {{ inventory_hostname }}. The nodetool scripts
+      connect only to the JMX of the host they run on.
+    quiet: true
+
+- name: Check the command lists
+  ansible.builtin.assert:
+    that:
+      - (_nodetool_all_lists | reject('match', '^[a-z_-]+\Z') | list) == []
+      - (_nodetool_all_lists | intersect(_nodetool_refused_commands)) == []
+      - (_nodetool_tier_read_lists | difference(_nodetool_read_only_commands)) == []
+    fail_msg: >-
+      Command names are lower case letters, _ and -. sjk is not allowed in any
+      list. nodetool_agent_commands and nodetool_reader_commands may hold
+      read-only commands only. These are not allowed:
+      {{ ((_nodetool_all_lists | reject('match', '^[a-z_-]+\Z') | list)
+          + (_nodetool_all_lists | intersect(_nodetool_refused_commands))
+          + (_nodetool_tier_read_lists | difference(_nodetool_read_only_commands))) | unique | join(', ') }}
+    quiet: true
+  vars:
+    _nodetool_tier_read_lists: "{{ (nodetool_agent_commands + nodetool_reader_commands) | unique }}"
+    _nodetool_all_lists: "{{ (nodetool_agent_commands + nodetool_reader_commands + nodetool_operator_commands) | unique }}"
+
+- name: Fail when a user in nodetool_reader_users or nodetool_operator_users does not exist
+  ansible.builtin.fail:
+    msg: >-
+      These users do not exist on {{ inventory_hostname }}:
+      {{ _nodetool_missing | join(', ') }}. Create them first, or remove them
+      from nodetool_reader_users and nodetool_operator_users.
+  vars:
+    _nodetool_missing: "{{ (nodetool_reader_users + nodetool_operator_users) | unique | difference(ansible_facts.getent_passwd.keys() | list) }}"
+  when: _nodetool_missing | length > 0
+
+# Only tar installs are supported: nodetool and conf/ under one home folder.
+- name: Read the nodetool of Cassandra
+  ansible.builtin.stat:
+    path: "{{ nodetool_cassandra_home }}/bin/nodetool"
+  register: _nodetool_binary
+
+- name: Fail when nodetool is missing
+  ansible.builtin.fail:
+    msg: >-
+      {{ nodetool_cassandra_home }}/bin/nodetool does not exist. Set
+      nodetool_cassandra_home to the home folder of a Cassandra tar install.
+  when: not _nodetool_binary.stat.exists
+
+- name: Read the real path of nodetool
+  ansible.builtin.command:
+    argv: [readlink, -f, "{{ nodetool_cassandra_home }}/bin/nodetool"]
+  register: _nodetool_real
+  changed_when: false
+  check_mode: false
+
+- name: Fail when the wrapper or the link would replace the real nodetool
+  ansible.builtin.assert:
+    that:
+      - nodetool_wrapper_path not in [_nodetool_real.stdout, nodetool_cassandra_home ~ '/bin/nodetool']
+      - nodetool_usr_bin_link not in [_nodetool_real.stdout, nodetool_cassandra_home ~ '/bin/nodetool', nodetool_wrapper_path]
+    fail_msg: >-
+      nodetool_wrapper_path and nodetool_usr_bin_link must not be the real
+      nodetool ({{ _nodetool_real.stdout }}) or each other.
+    quiet: true
+
+- name: Checks for the wrapper and the audit rules
+  when: nodetool_wrapper_enabled | bool or nodetool_auditd_enabled | bool
+  block:
+    - name: Fail when the Cassandra user does not exist
+      ansible.builtin.fail:
+        msg: >-
+          The user {{ nodetool_cassandra_user }} (nodetool_cassandra_user) does
+          not exist on {{ inventory_hostname }}. Install Cassandra first.
+      when: nodetool_cassandra_user not in ansible_facts.getent_passwd
+
+    - name: Read the groups of the host
+      ansible.builtin.getent:
+        database: group
+
+    - name: Read the JMX password file
+      ansible.builtin.stat:
+        path: "{{ nodetool_jmx_password_file }}"
+        follow: true
+      register: _nodetool_pwfile
+
+    - name: Read the real path of the JMX password file
+      ansible.builtin.command:
+        argv: [readlink, -f, "{{ nodetool_jmx_password_file }}"]
+      register: _nodetool_pwfile_real
+      changed_when: false
+      check_mode: false
+      when: _nodetool_pwfile.stat.exists
+
+    - name: Keep what later steps need
+      ansible.builtin.set_fact:
+        _nodetool_cassandra_uid: "{{ ansible_facts.getent_passwd[nodetool_cassandra_user][1] }}"
+        _nodetool_cassandra_user_home: "{{ ansible_facts.getent_passwd[nodetool_cassandra_user][4] }}"
+        _nodetool_cassandra_user_group: >-
+          {{ ansible_facts.getent_group | dict2items
+             | selectattr('value.1', 'equalto', ansible_facts.getent_passwd[nodetool_cassandra_user][2])
+             | map(attribute='key') | first | default(ansible_facts.getent_passwd[nodetool_cassandra_user][2]) }}
+        _nodetool_real_path: "{{ _nodetool_real.stdout }}"
+        _nodetool_password_real_path: "{{ _nodetool_pwfile_real.stdout if _nodetool_pwfile.stat.exists else '' }}"
+        _nodetool_agent_users_present: "{{ nodetool_agent_users | intersect(ansible_facts.getent_passwd.keys() | list) }}"
+        _nodetool_audit_arches: "{{ ['b64', 'b32'] if ansible_facts['architecture'] == 'x86_64' else ['b64'] }}"
+
+- name: Checks for the wrapper
+  when: nodetool_wrapper_enabled | bool
+  vars:
+    _nodetool_install: "{{ _nodetool_real.stdout | dirname | dirname }}"
+    _nodetool_root_paths: >-
+      {{ ([nodetool_wrapper_path | dirname, nodetool_libexec_dir | dirname, nodetool_libexec_dir,
+           '/etc/sudoers.d', '/etc/tmpfiles.d', nodetool_wrapper_path]
+          + ([nodetool_usr_bin_link | dirname] if nodetool_usr_bin_link | length > 0 else [])) | unique }}
+  block:
+    # The alias adds -pwf <file> before the call reaches the front door, so
+    # the gatekeeper would refuse it.
+    - name: Fail when the cassandra role writes the nodetool alias
+      ansible.builtin.fail:
+        msg: >-
+          The nodetool wrapper needs cassandra_bash_profile: false. With true,
+          the cassandra role writes alias nodetool=... to
+          /etc/profile.d/cassandra.sh, and that alias passes a JMX login that
+          the wrapper refuses.
+      # The cassandra role writes the alias only when JMX has a password.
+      when:
+        - cassandra_bash_profile is defined and cassandra_bash_profile | bool
+        - cassandra_jmx_password | default('') | length > 0
+
+    - name: Look for a nodetool alias in /etc/profile.d/cassandra.sh
+      ansible.builtin.command: grep -Eqs '^[[:space:]]*alias[[:space:]]+nodetool=' /etc/profile.d/cassandra.sh
+      register: _nodetool_cassandra_alias
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Fail when /etc/profile.d/cassandra.sh still has the alias
+      ansible.builtin.fail:
+        msg: >-
+          {{ inventory_hostname }} still has the nodetool alias of the
+          cassandra role in /etc/profile.d/cassandra.sh. Set
+          cassandra_bash_profile: false for the cassandra role and delete
+          /etc/profile.d/cassandra.sh, then run again.
+      when: _nodetool_cassandra_alias.rc == 0
+
+    - name: Find sudo and visudo
+      ansible.builtin.shell: command -v sudo && command -v visudo
+      register: _nodetool_sudo
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Fail when sudo is missing
+      ansible.builtin.fail:
+        msg: >-
+          The nodetool wrapper needs sudo and visudo, which are not installed
+          on {{ inventory_hostname }}. Install sudo, or set
+          nodetool_wrapper_enabled: false.
+      when: _nodetool_sudo.rc != 0
+
+    - name: Look for the includedir of /etc/sudoers.d
+      ansible.builtin.command: grep -Eqs '^[[:space:]]*[#@]includedir[[:space:]]+/etc/sudoers\.d/?[[:space:]]*$' /etc/sudoers
+      register: _nodetool_includedir
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Fail when sudo does not read /etc/sudoers.d
+      ansible.builtin.fail:
+        msg: >-
+          /etc/sudoers on {{ inventory_hostname }} has no includedir line for
+          /etc/sudoers.d, so sudo would ignore the rules of the nodetool
+          wrapper. Add the line, or set nodetool_wrapper_enabled: false.
+      when: _nodetool_includedir.rc != 0
+
+    # Only reads: the role never changes these folders. root runs the front
+    # door, so only root may be able to change it. Nothing that the
+    # gatekeepers run as the Cassandra user may be writable by its group or by
+    # others: the agent is in that group.
+    - name: Read the folders that hold the scripts
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: "{{ _nodetool_root_paths }}"
+      register: _nodetool_root_stat
+
+    - name: Find files of Cassandra that the group or others can change
+      # One line each: a more indented line in a folded block keeps its line
+      # break, which would cut the find command in two.
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        { find -H {{ _tops }} -maxdepth 0 -perm /022 -print;
+        find -H {{ _trees }} -perm /022 ! -type l -print; } 2>/dev/null | head -20
+      args:
+        executable: /bin/bash
+      vars:
+        _java: "{{ [nodetool_java_home] if nodetool_java_home | length > 0 else [] }}"
+        _tops: "{{ ([_nodetool_install] + _java) | map('quote') | join(' ') }}"
+        _trees: >-
+          {{ (['bin', 'lib', 'conf'] | map('regex_replace', '^', _nodetool_install ~ '/') | list
+          + (_java | product(['/bin', '/lib']) | map('join') | list)) | map('quote') | join(' ') }}
+      register: _nodetool_writable
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # The owner of a file can change it whatever its mode. Root must own the
+    # code that the scripts run. In conf only the folders and the files that
+    # the tools run or load are checked: the JMX password and access files and
+    # the keystores there may belong to Cassandra.
+    - name: Find files of Cassandra that root does not own
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        { find -H {{ _tops }} -maxdepth 0 ! -user root -printf '%p (%u)\n';
+        find -H {{ _code }} ! -type l ! -user root -printf '%p (%u)\n';
+        find -H {{ _conf }} ! -type l ! -user root \( -type d -o -name '*.sh' -o -name '*.options' -o -name '*.xml' -o -name '*.yaml' -o -name '*.properties' \) -printf '%p (%u)\n'; } 2>/dev/null | head -20
+      args:
+        executable: /bin/bash
+      vars:
+        _java: "{{ [nodetool_java_home] if nodetool_java_home | length > 0 else [] }}"
+        _tops: "{{ ([_nodetool_install] + _java) | map('quote') | join(' ') }}"
+        _code: >-
+          {{ (['bin', 'lib'] | map('regex_replace', '^', _nodetool_install ~ '/') | list
+          + (_java | product(['/bin', '/lib']) | map('join') | list)) | map('quote') | join(' ') }}
+        _conf: "{{ (_nodetool_install ~ '/conf') | quote }}"
+      register: _nodetool_not_root
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Fail when others can change the scripts or what they run
+      ansible.builtin.fail:
+        msg: >-
+          The nodetool wrapper would run files that anyone other than root can change.
+          {% for r in _nodetool_root_stat.results if r.stat.exists and (r.stat.pw_name != 'root' or r.stat.wgrp or r.stat.woth) %}
+          {{ r.item }} is {{ r.stat.pw_name }}:{{ r.stat.gr_name }} with mode {{ r.stat.mode }}.
+          {% endfor %}
+          {% if _nodetool_writable.stdout | length > 0 %}
+          These files of Cassandra are writable by their group or by others:
+          {{ _nodetool_writable.stdout_lines | join(', ') }}.
+          {% endif %}
+          {% if _nodetool_not_root.stdout | length > 0 %}
+          These files of Cassandra do not belong to root:
+          {{ _nodetool_not_root.stdout_lines | join(', ') }}.
+          With a tar install, the cassandra role gives the program files to
+          cassandra_binary_owner, which must stay root.
+          {% endif %}
+          The role does not change these permissions. Fix them, or set
+          nodetool_wrapper_enabled: false.
+      when: >-
+        (_nodetool_root_stat.results | selectattr('stat.exists')
+         | selectattr('stat.pw_name', 'ne', 'root') | list | length > 0)
+        or (_nodetool_root_stat.results | selectattr('stat.exists') | selectattr('stat.wgrp') | list | length > 0)
+        or (_nodetool_root_stat.results | selectattr('stat.exists') | selectattr('stat.woth') | list | length > 0)
+        or _nodetool_writable.stdout | length > 0
+        or _nodetool_not_root.stdout | length > 0
+
+    - name: Read the link path
+      ansible.builtin.stat:
+        path: "{{ nodetool_usr_bin_link }}"
+        follow: false
+      register: _nodetool_link
+      when: nodetool_usr_bin_link | length > 0
+
+    - name: Keep whether the role may manage the link
+      ansible.builtin.set_fact:
+        _nodetool_manage_link: >-
+          {{ nodetool_usr_bin_link | length > 0
+             and (not _nodetool_link.stat.exists
+                  or (_nodetool_link.stat.islnk and _nodetool_link.stat.lnk_target == nodetool_wrapper_path)) }}
+
+    - name: Warn when another file is at the link path
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: {{ nodetool_usr_bin_link }} exists and is not a link to
+          {{ nodetool_wrapper_path }}, so the role leaves it alone. sudo
+          nodetool may then not reach the wrapper. Remove it, or set
+          nodetool_usr_bin_link to an empty string.
+      when: nodetool_usr_bin_link | length > 0 and not _nodetool_manage_link | bool
+
+    - name: Look for the JMX user in the password file
+      ansible.builtin.command:
+        argv: [awk, -v, "u={{ nodetool_jmx_user }}", '$1 == u { f = 1 } END { exit !f }', "{{ nodetool_jmx_password_file }}"]
+      register: _nodetool_jmx_user_line
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: _nodetool_pwfile.stat.exists
+
+    - name: Fail when the password file has no line for the JMX user
+      ansible.builtin.fail:
+        msg: >-
+          {{ nodetool_jmx_password_file }} has no line for the JMX user
+          {{ nodetool_jmx_user }} (nodetool_jmx_user). Set nodetool_jmx_user to
+          the JMX user of the cassandra role (cassandra_jmx_user).
+      when: _nodetool_pwfile.stat.exists and _nodetool_jmx_user_line.rc != 0
+
+    - name: Warn when JMX has no password
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: {{ nodetool_jmx_password_file }} does not exist, so JMX on
+          {{ inventory_hostname }} has no password. Anyone on the host can then
+          reach JMX with any client, and the lists of the wrapper are not a
+          boundary. Set cassandra_jmx_password for the cassandra role.
+      when: not _nodetool_pwfile.stat.exists
+
+    - name: Warn when others can read the JMX password
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: {{ nodetool_jmx_password_file }} has mode
+          {{ _nodetool_pwfile.stat.mode }}, so members of group
+          {{ _nodetool_pwfile.stat.gr_name }} can read the JMX password and use
+          it with any client. The lists of the wrapper are then not a
+          boundary. Set cassandra_jmx_password_file_mode: "0600" for the
+          cassandra role.
+      when: _nodetool_pwfile.stat.exists and (_nodetool_pwfile.stat.rgrp or _nodetool_pwfile.stat.roth)

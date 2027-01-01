@@ -1,0 +1,47 @@
+---
+- name: Install bash-completion
+  ansible.builtin.package:
+    name: bash-completion
+    state: present
+  when: nodetool_completion_enabled
+
+# bash-completion reads this folder, but the package does not create it on
+# every distribution.
+- name: Create the completion folder
+  ansible.builtin.file:
+    path: /etc/bash_completion.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: nodetool_completion_enabled
+
+- name: Install the nodetool completion
+  ansible.builtin.copy:
+    src: nodetool-completion
+    dest: /etc/bash_completion.d/nodetool
+    owner: root
+    group: root
+    mode: "0644"
+  when: nodetool_completion_enabled
+
+- name: Remove the nodetool completion
+  ansible.builtin.file:
+    path: /etc/bash_completion.d/nodetool
+    state: absent
+  when: not nodetool_completion_enabled
+
+- name: Write the nodetool profile
+  ansible.builtin.template:
+    src: profile.sh.j2
+    dest: /etc/profile.d/nodetool.sh
+    owner: root
+    group: root
+    mode: "0644"
+  when: nodetool_tailcass_enabled or nodetool_completion_keyspaces
+
+- name: Remove the nodetool profile
+  ansible.builtin.file:
+    path: /etc/profile.d/nodetool.sh
+    state: absent
+  when: not (nodetool_tailcass_enabled or nodetool_completion_keyspaces)

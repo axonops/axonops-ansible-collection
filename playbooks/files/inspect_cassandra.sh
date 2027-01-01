@@ -38,6 +38,8 @@ for dir in "$proc"/[0-9]*; do
   echo "group=${group:-$gid}"
   echo "version=$(printf '%s\n' "$classpath" | sed -n 's|^.*/apache-cassandra-\([0-9][0-9.]*[0-9]\)\.jar$|\1|p' | head -n 1)"
   echo "java=$java_version"
+  # nodetool runs with a clean environment, so it gets the Java of the running Cassandra.
+  if [ -x "$jhome/bin/java" ]; then echo "java_home=$jhome"; fi
   home=$(printf '%s\n' "$classpath" | sed -n 's|/lib/apache-cassandra-[0-9.]*\.jar$||p' | head -n 1)
   if [ -n "$home" ] && [ -x "$home/bin/nodetool" ]; then echo "nodetool=$(cd "$home/bin" && pwd)/nodetool"; else echo "nodetool=$(command -v nodetool)"; fi
   echo "service=$(sed -n 's|^.*/\([^/]*\)\.service$|\1|p' "$dir/cgroup" | head -n 1)"

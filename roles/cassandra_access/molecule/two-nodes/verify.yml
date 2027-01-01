@@ -76,5 +76,22 @@
       vars:
         _before: "{{ molecule_cassandra_dir_before.content | b64decode | from_json }}"
 
+    - name: Read the records of the front door
+      ansible.builtin.command: journalctl -q -t nodetool _UID=0 -o cat --no-pager
+      register: verify_frontdoor_journal
+      changed_when: false
+
+    # The pending clear of the caches ran on both nodes: through the front door on the second,
+    # with the path from its host vars, and with its own nodetool path on the first.
+    - name: Only the second node ran nodetool through the front door
+      ansible.builtin.assert:
+        that: >-
+          ('caller=root login=root tier=direct result=allowed reason=invalidatecredentialscache ' in _j)
+          if inventory_hostname == molecule_second
+          else (_j | trim | length == 0)
+        fail_msg: "{{ inventory_hostname }}: {{ _j }}"
+      vars:
+        _j: "{{ verify_frontdoor_journal.stdout }}"
+
     - name: Check that no login file is left
       ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml

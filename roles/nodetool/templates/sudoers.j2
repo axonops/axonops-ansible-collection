@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# {{ _nodetool_marker }}.
+# Each tier may start only its own gatekeeper, as {{ nodetool_cassandra_user }}.
+{% for u in _nodetool_agent_users_present %}
+{{ u }} ALL=({{ nodetool_cassandra_user }}) NOPASSWD: {{ nodetool_libexec_dir }}/agent
+{% endfor %}
+%{{ nodetool_reader_group }} ALL=({{ nodetool_cassandra_user }}) NOPASSWD: {{ nodetool_libexec_dir }}/reader
+%{{ nodetool_operator_group }} ALL=({{ nodetool_cassandra_user }}) NOPASSWD: {{ nodetool_libexec_dir }}/operator

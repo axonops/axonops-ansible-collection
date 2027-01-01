@@ -31,9 +31,18 @@
         src: /root/upgrade-versions.json
       register: versions_file
 
+    # The playbook runs nodetool as the Cassandra user, who cannot enter /root.
+    - name: Add a folder for the nodetool stand-in that every user can read
+      ansible.builtin.file:
+        path: /usr/local/lib/nodetool-test
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
     - name: Add a nodetool stand-in that reports a node down
       ansible.builtin.copy:
-        dest: /root/nodetool-down
+        dest: /usr/local/lib/nodetool-test/nodetool-down
         mode: "0755"
         content: |
           #!/bin/sh
@@ -79,7 +88,7 @@
       vars:
         case:
           name: node down refused
-          extra: {axon_agent_version: "{{ versions.G2 }}", axon_java_agent_version: "{{ versions.J2 }}", cassandra_nodetool: /root/nodetool-down}
+          extra: {axon_agent_version: "{{ versions.G2 }}", axon_java_agent_version: "{{ versions.J2 }}", cassandra_nodetool: /usr/local/lib/nodetool-test/nodetool-down}
           message: Not every node is up and normal
 
     - name: Check that the refusals restarted nothing

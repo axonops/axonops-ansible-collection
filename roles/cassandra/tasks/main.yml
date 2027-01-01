@@ -27,6 +27,19 @@
       starting with '3.11', '4.1' or '5.'. Please set cassandra_version to a supported value.
   tags: always
 
+- name: Check the modes of the JMX password file and the TLS files
+  ansible.builtin.assert:
+    that:
+      - (cassandra_jmx_password_file_mode | string) in ['0600', '0640']
+      - (cassandra_ssl_path_mode | string) in ['0700', '0750']
+      - (cassandra_ssl_files_mode | string) in ['0600', '0640']
+    fail_msg: >-
+      cassandra_jmx_password_file_mode must be "0600" or "0640" (now {{ cassandra_jmx_password_file_mode }}),
+      cassandra_ssl_path_mode "0700" or "0750" (now {{ cassandra_ssl_path_mode }}), and
+      cassandra_ssl_files_mode "0600" or "0640" (now {{ cassandra_ssl_files_mode }}). Write them as
+      quoted strings. Only cassandra may write these files, and others may not read them.
+  tags: always
+
 - name: Assert Cassandra version supports PEMBasedSslContextFactory
   ansible.builtin.assert:
     that:
@@ -222,12 +235,19 @@
     owner: "cassandra"
     group: "cassandra"
     state: directory
+  # The commit log folder is made here too. Cassandra makes it itself if it is
+  # missing, with the mode its umask gives, which other users can often read.
+  # The commit log holds every recent write.
   loop:
     - "{{ cassandra_log_dir }}"
     - "{{ cassandra_hints_directory }}"
     - "{{ cassandra_gc_log_dir }}"
     - "{{ cassandra_saved_caches_directory }}"
     - "{{ cassandra_data_directory }}"
+    - "{{ cassandra_commitlog_directory }}"
+
+- name: The cdc_raw folder
+  ansible.builtin.import_tasks: cdc-raw-dir.yml
 
 - name: Copy over keystores
   tags: ssl
@@ -242,7 +262,7 @@
       ansible.builtin.file:
         state: directory
         path: "{{ cassandra_ssl_path | default('/opt/ssl') }}"
-        mode: '0750'
+        mode: "{{ cassandra_ssl_path_mode }}"
         owner: cassandra
         group: cassandra
 
@@ -252,7 +272,7 @@
         dest: "{{ cassandra_ssl_path | default('/opt/ssl') }}/{{ item | basename }}"
         owner: cassandra
         group: cassandra
-        mode: '0640'
+        mode: "{{ cassandra_ssl_files_mode }}"
       loop: "{{ cassandra_ssl_files }}"
       when: item is defined
       # The files can be PEM private keys: keep their content out of --diff output.
@@ -271,6 +291,12 @@
 
 - name: Deploy configuration
   tags: config
+  vars:
+    _cassandra_conf_files: >-
+      {{ ['cassandra-env.sh', 'cassandra-rackdc.properties', 'cassandra.yaml', 'logback.xml']
+         + (['jvm.options'] if cassandra_version.startswith('3.11')
+            else ['jvm-server.options', 'jvm11-server.options', 'jvm-clients.options', 'jvm11-clients.options']
+                 + (['jvm17-server.options', 'jvm17-clients.options'] if cassandra_version.startswith('5.') else [])) }}
   block:
     - name: Template directory
       ansible.builtin.set_fact:
@@ -287,12 +313,40 @@
         tmpl_dir: 3.11.x
       when: cassandra_version.startswith('3.11')
 
+    # Cassandra only reads its config, and root runs the tools that load some
+    # of it: nodetool runs cassandra-env.sh as a script on 3.11 and 4.1, and
+    # bin/cassandra.in.sh adds jvm*-clients.options to the Java options of
+    # nodetool and the sstable tools. So root owns these files and the
+    # cassandra group may only read them. See docs/roles/cassandra-file-ownership.md.
+    # Older versions of the role made them cassandra:cassandra. Fixing only the
+    # owner first keeps the templates below unchanged, so it does not restart
+    # Cassandra.
+    - name: Read the config files that older versions of the role owned as cassandra
+      ansible.builtin.stat:
+        path: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/{{ item }}"
+        get_checksum: false
+      loop: "{{ _cassandra_conf_files }}"
+      register: _cassandra_conf_stat
+
+    - name: Make root the owner of the config files, without a restart
+      ansible.builtin.file:
+        path: "{{ item.stat.path }}"
+        owner: root
+        group: cassandra
+        mode: "0640"
+      loop: "{{ _cassandra_conf_stat.results | selectattr('stat.exists') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    # In check mode the task above changes no owner, so a template with owner root
+    # would report a change of owner and a restart that the real run does not do. The
+    # task above reports the change of owner.
     - name: Ensure cassandra.yaml configured
       ansible.builtin.template:
         src: "{{ tmpl_dir }}/cassandra.yaml.j2"
         dest: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/cassandra.yaml"
         mode: "0640"
-        owner: cassandra
+        owner: "{{ omit if ansible_check_mode else 'root' }}"
         group: cassandra
       # cassandra.yaml holds keystore, truststore and PEM key passwords: keep them
       # out of --diff output. The other config files keep their diffs.
@@ -305,7 +359,7 @@
         src: "{{ tmpl_dir }}/{{ item }}.j2"
         dest: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/{{ item }}"
         mode: "0640"
-        owner: cassandra
+        owner: "{{ omit if ansible_check_mode else 'root' }}"
         group: cassandra
       loop:
         - cassandra-env.sh
@@ -320,7 +374,7 @@
         src: "{{ tmpl_dir }}/{{ item }}.j2"
         dest: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/{{ item }}"
         mode: "0640"
-        owner: cassandra
+        owner: "{{ omit if ansible_check_mode else 'root' }}"
         group: cassandra
       loop:
         - cassandra-env.sh
@@ -338,7 +392,7 @@
         src: "{{ tmpl_dir }}/{{ item }}.j2"
         dest: "{{ cassandra_conf_dir | default('/etc/cassandra') }}/{{ item }}"
         mode: "0640"
-        owner: cassandra
+        owner: "{{ omit if ansible_check_mode else 'root' }}"
         group: cassandra
       loop:
         - jvm17-server.options
@@ -357,7 +411,7 @@
           {{ cassandra_jmx_user | default('cassandra') }} {{ cassandra_jmx_password }}
         owner: cassandra
         group: cassandra
-        mode: "0640"
+        mode: "{{ cassandra_jmx_password_file_mode }}"
       # The file holds the password: keep it out of --diff and verbose output.
       no_log: true
       diff: false
