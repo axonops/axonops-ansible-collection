@@ -112,6 +112,11 @@
   run_once: true
   tags: cluster
 
+# Read by the Restart Kafka handler. Tagged always, so --tags config still restarts a running node.
+- name: Populate service facts for the restart handler
+  ansible.builtin.service_facts:
+  tags: always
+
 - name: Configure security
   ansible.builtin.import_tasks: security.yml
   when: kafka_security_enabled | bool

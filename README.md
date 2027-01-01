@@ -72,6 +72,7 @@ This collection provides the following Ansible roles. Click on each role for det
 
 - **[pki_agent](docs/roles/pki_agent.md)** - Automated PKI certificate management using OpenBao Agent
 - **[openldap](docs/roles/openldap.md)** - Optional OpenLDAP directory, for people who have no LDAP server or Active Directory to connect AxonOps Server to
+- **[cassandra_access](docs/roles/cassandra_access.md)** - Replace the default Cassandra superuser, set system_auth replication, and manage database roles and users
 
 ### Utilities
 
@@ -86,6 +87,10 @@ This collection provides the following Ansible roles. Click on each role for det
 For a complete guide including deployment patterns and quick references, see the [Role Documentation Index](docs/roles/README.md).
 
 To change the version of an existing Cassandra, OpenSearch or Kafka cluster without an outage, see [Upgrading Existing Deployments](docs/upgrading.md).
+
+To connect a running Cassandra cluster that this collection did not install, see [Connecting an Existing Cassandra Cluster](docs/existing-clusters.md). The playbooks `inspect_cluster`, `connect_existing_cluster`, `rolling_restart` and `disconnect_existing_cluster` install the AxonOps agents and make only the changes that guide lists.
+
+To upgrade the AxonOps agents on Cassandra nodes one node at a time, use the playbook `upgrade_agents`. See [AxonOps agents](docs/upgrading.md#axonops-agents).
 
 ## Playbooks
 
@@ -122,6 +127,7 @@ ansible-galaxy collection install -r requirements.yml
 
 Download the latest release from [GitHub](https://github.com/axonops/axonops-ansible-collection/releases/). Then use `ansible-galaxy`
 to install the tarball into a directory configured in [COLLECTIONS_PATHS](https://docs.ansible.com/ansible/latest/reference_appendices/config.html#collections-paths).
+Release notes for each version are on the [GitHub Releases](https://github.com/axonops/axonops-ansible-collection/releases) page.
 
 ```sh
 ansible-galaxy collection install <downloaded_tar>

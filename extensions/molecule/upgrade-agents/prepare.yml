@@ -1,0 +1,104 @@
+---
+# Installs Cassandra without this collection, moves its client port to 9142 and connects it
+# with older agent versions, so that the other stages have something to upgrade.
+- name: Install Cassandra without this collection
+  ansible.builtin.import_playbook: ../existing-cluster/prepare.yml
+
+- name: Inspect the cluster
+  ansible.builtin.import_playbook: ../../../playbooks/inspect_cluster.yml
+
+- name: Move the client port and pick the agent versions
+  hosts: cassandra
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Set the inventory values
+      ansible.builtin.include_tasks: ../existing-cluster/settings.yml
+
+    # Another port than the default shows that the restart waits for the configured one.
+    # Cassandra uses it from the restart at the end of this stage.
+    - name: Move the client port to 9142
+      ansible.builtin.lineinfile:
+        path: "{{ axon_agent_cassandra_config_directory }}/cassandra.yaml"
+        regexp: '^#?\s*native_transport_port:'
+        line: "native_transport_port: 9142"
+
+    - name: Add the AxonOps package source
+      ansible.builtin.include_role:
+        name: axonops.axonops.agent
+        tasks_from: "repo/{{ ansible_facts.os_family }}.yml"
+
+    - name: List the versions in the AxonOps package source
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          {% if ansible_facts.os_family == 'Debian' %}
+          apt-cache madison {{ item }} | awk -F'|' '{gsub(/ /, "", $2); print $2}'
+          {% else %}
+          dnf repoquery --showduplicates --quiet --queryformat '%{version}' --disablerepo='*' --enablerepo='axonops*' {{ item }}
+          {% endif %}
+          | grep . | sort -uV
+        executable: /bin/bash
+      loop: [axon-agent, "{{ axon_java_agent }}"]
+      register: listed
+      changed_when: false
+
+    - name: Check that there are enough versions to upgrade
+      ansible.builtin.assert:
+        that:
+          - listed.results[0].stdout_lines | length >= 2
+          - listed.results[1].stdout_lines | length >= 3
+        fail_msg: >-
+          The test needs two versions of axon-agent and three of {{ axon_java_agent }} in the AxonOps
+          package source. It found axon-agent {{ listed.results[0].stdout_lines | join(', ') or 'none' }}
+          and {{ axon_java_agent }} {{ listed.results[1].stdout_lines | join(', ') or 'none' }}.
+
+    # G1 and G2 are the second newest and the newest axon-agent; J1, J2 and J3 the third
+    # newest, second newest and newest Java agent.
+    - name: Write the versions for the other stages
+      ansible.builtin.copy:
+        dest: /root/upgrade-versions.json
+        mode: "0600"
+        content: "{{ {'G1': agents[-2], 'G2': agents[-1], 'J1': javas[-3], 'J2': javas[-2], 'J3': javas[-1]} | to_json }}"
+      vars:
+        agents: "{{ listed.results[0].stdout_lines }}"
+        javas: "{{ listed.results[1].stdout_lines }}"
+
+    - name: Connect with the older versions
+      ansible.builtin.set_fact:
+        axon_agent_version: "{{ listed.results[0].stdout_lines[-2] }}"
+        axon_java_agent_version: "{{ listed.results[1].stdout_lines[-3] }}"
+
+- name: Connect the cluster
+  ansible.builtin.import_playbook: ../../../playbooks/connect_existing_cluster.yml
+
+- name: Restart Cassandra to load the Java agent and the new client port
+  ansible.builtin.import_playbook: ../../../playbooks/rolling_restart.yml
+
+- name: Record the state before the upgrade
+  hosts: cassandra
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check that Cassandra listens on the client port 9142
+      ansible.builtin.command:
+        argv: [grep, -qsE, '^ *[0-9]+: [0-9A-F]+:23B6 [0-9A-F]+:[0-9A-F]+ 0A ', /proc/net/tcp, /proc/net/tcp6]
+      changed_when: false
+
+    - name: Record the state of the server
+      ansible.builtin.script:
+        cmd: ../existing-cluster/files/snapshot.py /root/upgrade-before.json
+        executable: python3
+      changed_when: false
+
+    - name: Read the process of axon-agent
+      ansible.builtin.command:
+        argv: [systemctl, show, -p, MainPID, --value, axon-agent]
+      register: agent_pid
+      changed_when: false
+
+    - name: Record the process of axon-agent
+      ansible.builtin.copy:
+        dest: /root/upgrade-agent-pid
+        content: "{{ agent_pid.stdout | trim }}"
+        mode: "0600"

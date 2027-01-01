@@ -21,7 +21,7 @@ Installs and configures Apache Kafka in **KRaft mode** (no ZooKeeper) on RHEL/De
 ## How It Works
 
 1. Creates the `kafka` system user and group
-2. Downloads and extracts the Kafka tarball with checksum verification (SHA-512 fetched from `downloads.apache.org`; tarball fetched from `archive.apache.org`)
+2. Downloads and extracts the Kafka tarball with checksum verification (tarball fetched from `archive.apache.org`, SHA-512 from the `.sha512` file next to it, unless `kafka_checksum` is set)
 3. Creates a symlink at `/opt/kafka` pointing to `/opt/kafka_2.13-<version>`
 4. Writes `/etc/sysconfig/kafka` with JVM heap and opts settings
 5. Templates `server.properties` for KRaft mode based on `kafka_node_roles`

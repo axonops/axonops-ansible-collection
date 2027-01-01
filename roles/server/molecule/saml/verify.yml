@@ -1,0 +1,71 @@
+---
+- name: Verify
+  hosts: all
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Read axon-server.yml
+      ansible.builtin.slurp:
+        src: /etc/axonops/axon-server.yml
+      register: axon_server_config
+
+    - name: The SAML settings are written unchanged
+      ansible.builtin.assert:
+        that: (axon_server_config.content | b64decode | from_yaml).auth == verify_auth
+      vars:
+        verify_auth:
+          enabled: true
+          type: SAML
+          settings: "{{ axon_server_saml_setting }}"
+
+    - name: Read the SAML files
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+        checksum_algorithm: sha256
+      register: saml_stat
+      loop:
+        - {path: /etc/axonops/axonops-saml.crt, mode: "0644", src: "{{ axon_server_saml_certificate_src }}"}
+        - {path: /etc/axonops/axonops-saml.key, mode: "0600", src: "{{ axon_server_saml_key_src }}"}
+        - {path: /etc/axonops/saml_idp_metadata.xml, mode: "0640", src: "{{ axon_server_saml_idp_metadata_src }}"}
+
+    - name: The files have the right content, owner and mode
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.mode == item.item.mode
+          - item.stat.pw_name == 'axonops'
+          - item.stat.gr_name == 'axonops'
+          - item.stat.checksum == lookup('ansible.builtin.file', item.item.src, rstrip=false) | hash('sha256')
+      loop: "{{ saml_stat.results }}"
+      loop_control:
+        label: "{{ item.item.path }}"
+
+# Nothing is installed here.
+- name: Verify the rendered template
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - ../../defaults/main.yml
+    - vars/main.yml
+  tasks:
+    - name: Inline values are written unchanged, and text stays text
+      ansible.builtin.assert:
+        that:
+          - (_text | from_yaml).auth.settings == axon_server_saml_setting
+          # Without quotes, axon-server can read this as a number.
+          - "'\"1e3\"' in _text"
+        quiet: true
+      vars:
+        _text: "{{ lookup('ansible.builtin.template', '../../templates/axon-server.yml.j2') }}"
+        axon_server_saml_setting:
+          idpMetadataFile: |
+            <?xml version="1.0"?>
+            <EntityDescriptor entityID="https://idp.example.com/" note="a long line: with # and a &quot; to see that nothing wraps it">
+
+            </EntityDescriptor>
+          serviceCertificate: "-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n"
+          serviceKey: "-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----"
+          dashboardUrl: https://axonops.example.com/
+          groupsAttribute: http://schemas.microsoft.com/ws/2008/06/identity/claims/groups
+          rolesMapping:
+            _global_: {superUserRole: "1e3", adminRole: "", backupAdminRole: "", readOnlyRole: "yes"}

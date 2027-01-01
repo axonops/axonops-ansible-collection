@@ -5,8 +5,8 @@
     install_cassandra: true
     #java_pkg: openjdk-17-jre-headless
     axon_java_agent: "axon-cassandra5.0-agent-jdk17"
-    axon_agent_version: "2.0.21"
-    axon_java_agent_version: "1.0.10"
+    axon_agent_version: "2.0.36"
+    axon_java_agent_version: "1.1.3"
     cassandra_cluster_name: test000
     cassandra_dc: default
     cassandra_rack: rack1

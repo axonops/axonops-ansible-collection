@@ -1,0 +1,96 @@
+---
+# One node at a time, with the first node as the seed. cassandra_dc is passed here and in
+# converge.yml as a play var, not in the inventory.
+- name: Install Cassandra on two nodes
+  ansible.builtin.import_playbook: ../resources/prepare.yml
+  vars:
+    cassandra_dc: dc1
+    molecule_prepare_serial: 1
+    molecule_seeds: "{{ hostvars[groups['cassandra'][0]].ansible_default_ipv4.address }}"
+
+# A run that stopped after it disabled cassandra and before it cleared the auth caches. Both
+# nodes still hold the login of cassandra in their caches: the play above logged in as
+# cassandra on each node.
+- name: Leave a run that stopped before the auth caches were cleared
+  hosts: cassandra
+  gather_facts: true
+  vars:
+    molecule_first: "{{ groups['cassandra'][0] }}"
+    molecule_second: "{{ groups['cassandra'][1] }}"
+  tasks:
+    # The two paths differ, and each exists on its own host only.
+    - name: Write a nodetool path that only this host has
+      ansible.builtin.copy:
+        dest: "/usr/local/bin/molecule-nodetool-{{ groups['cassandra'].index(inventory_hostname) + 1 }}"
+        content: |
+          #!/bin/sh
+          exec /opt/cassandra/bin/nodetool "$@"
+        mode: "0755"
+
+    - name: Keep the owner and mode of /var/lib/cassandra
+      ansible.builtin.stat:
+        path: /var/lib/cassandra
+      register: molecule_cassandra_dir
+
+    - name: Write the owner and mode of /var/lib/cassandra for verify.yml
+      ansible.builtin.copy:
+        dest: /root/molecule-cassandra-dir.json
+        content: "{{ {'pw_name': molecule_cassandra_dir.stat.pw_name, 'mode': molecule_cassandra_dir.stat.mode} | to_json }}\n"
+        mode: "0600"
+
+    # As the role does: create the new superuser as cassandra, write the
+    # marker, then disable cassandra as the new superuser. Cassandra refuses a
+    # role that changes its own superuser status. The caches are not cleared.
+    - name: Create molecule_admin as cassandra
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: cassandra
+        _cassandra_access_cql_password: cassandra
+        _cassandra_access_cql: >-
+          CREATE ROLE IF NOT EXISTS molecule_admin WITH PASSWORD = 'molecule-admin-password'
+          AND SUPERUSER = true AND LOGIN = true;
+
+    - name: Write the marker that the role writes before it disables cassandra
+      ansible.builtin.copy:
+        dest: "{{ cassandra_access_caches_marker }}"
+        content: "pending\n"
+        owner: root
+        mode: "0600"
+      run_once: true
+      delegate_to: "{{ molecule_first }}"
+
+    - name: Disable cassandra as molecule_admin
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_admin
+        _cassandra_access_cql_password: molecule-admin-password
+        _cassandra_access_cql_until: ok
+        _cassandra_access_cql: >-
+          ALTER ROLE cassandra WITH PASSWORD =
+          '{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}'
+          AND SUPERUSER = false AND LOGIN = false;
+
+    # Without this, the scenario would not test what it is for.
+    - name: Check that the second node still accepts the old login of cassandra
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_host: "{{ molecule_second }}"
+        cassandra_access_address: "{{ hostvars[molecule_second].ansible_default_ipv4.address }}"
+        _cassandra_access_cql_user: cassandra
+        _cassandra_access_cql_password: cassandra
+        _cassandra_access_cql: "SELECT release_version FROM system.local;"
+        _cassandra_access_cql_check: true
+        _cassandra_access_cql_secret: false
+
+    - name: The second node still accepts it
+      ansible.builtin.assert:
+        that: _cassandra_access_cql_result.ok | bool
+        fail_msg: >-
+          The second node refused the login of cassandra before any cache was cleared, so this scenario cannot
+          show a pending clear of the caches. cqlsh said: {{ _cassandra_access_cql_result.stderr }}

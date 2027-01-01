@@ -1,0 +1,57 @@
+---
+# Acceptance criterion 6
+- name: Verify that the run disabled cassandra
+  hosts: cassandra
+  gather_facts: true
+  tasks:
+    - name: The login molecule_admin logs in, and the default login is refused
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      loop:
+        - {user: molecule_admin, password: molecule-admin-password, cql: "LIST ROLES;", allowed: true}
+        - {user: cassandra, password: cassandra, cql: "SELECT release_version FROM system.local;", allowed: false, error: AuthenticationFailed}
+      loop_control:
+        loop_var: verify_case
+        label: "{{ verify_case.user }}: {{ verify_case.cql }}"
+
+    - name: Read the role cassandra
+      ansible.builtin.include_role:
+        name: cassandra_access
+        tasks_from: cql
+      vars:
+        _cassandra_access_cql_user: molecule_admin
+        _cassandra_access_cql_password: molecule-admin-password
+        _cassandra_access_cql: "SELECT JSON can_login, is_superuser FROM system_auth.roles WHERE role = 'cassandra';"
+        _cassandra_access_cql_secret: false
+
+    - name: The role cassandra can neither log in nor act as a superuser
+      ansible.builtin.assert:
+        that:
+          - _cassandra_access_cql_result.rows[0].can_login is false
+          - _cassandra_access_cql_result.rows[0].is_superuser is false
+
+    # C8: the folder that prepare.yml left must be gone. Checked before the marker, so that a
+    # failed run shows both results.
+    - name: Check that no login file is left
+      block:
+        - name: Look for login files
+          ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml
+      rescue:
+        - name: Keep that a login file is left
+          ansible.builtin.set_fact:
+            cassandra_access_test_left: "{{ ansible_failed_result.msg }}"
+
+    - name: Look for the marker of a pending repair
+      ansible.builtin.stat:
+        path: /var/lib/cassandra-access/system_auth_repair_pending
+      register: cassandra_access_test_marker
+
+    # On one node with one copy, the repair leaves no line in system.log. The marker is gone only
+    # when the repair of every host worked, and idempotence fails if the repair runs again.
+    - name: The run repaired system_auth, removed the marker, and removed the folder of the killed run
+      ansible.builtin.assert:
+        that:
+          - not cassandra_access_test_marker.stat.exists
+          - cassandra_access_test_left is not defined
+        fail_msg: >-
+          Marker of a pending repair still there: {{ cassandra_access_test_marker.stat.exists }}.
+          Login files: {{ cassandra_access_test_left | default('none left') }}

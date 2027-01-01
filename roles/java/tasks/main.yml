@@ -84,6 +84,8 @@
   when: ansible_os_family == 'Debian'
   ansible.builtin.apt:
     update_cache: true
+  # New package lists are not a change to the host.
+  changed_when: false
 
 - name: Install Java
   ansible.builtin.package:

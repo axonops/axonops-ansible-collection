@@ -104,7 +104,7 @@ jobs:
           MOLECULE_INSTANCE_NAME: kafka-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Run Molecule verify
-        if: matrix.scenario == 'secured' || matrix.scenario == 'with-agent' || matrix.scenario == 'version_check'
+        if: matrix.scenario == 'default' || matrix.scenario == 'secured' || matrix.scenario == 'with-agent' || matrix.scenario == 'version_check'
         run: molecule -v verify -s ${{ matrix.scenario }}
         env:
           PY_COLORS: '1'
