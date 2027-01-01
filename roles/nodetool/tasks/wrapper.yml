@@ -1,8 +1,196 @@
 ---
-- name: Install the nodetool wrapper
-  ansible.builtin.template:
-    src: nodetool-wrapper.sh.j2
-    dest: "{{ nodetool_wrapper_path }}"
-    owner: root
-    group: "{{ nodetool_group }}"
-    mode: "0750"
+- name: Set up the wrapper
+  when: nodetool_wrapper_enabled | bool
+  block:
+    - name: Groups and users
+      ansible.builtin.import_tasks: users.yml
+
+    # ss shows the owner of the JMX port. setpriv, flock, logger and timeout
+    # come with util-linux and coreutils.
+    - name: Install the tools of the gatekeepers
+      ansible.builtin.package:
+        name:
+          - "{{ 'iproute2' if ansible_facts['os_family'] == 'Debian' else 'iproute' }}"
+          - util-linux
+        state: present
+
+    - name: Find the tools of the gatekeepers
+      ansible.builtin.shell: >-
+        missing='';
+        for t in ss setpriv setsid flock logger timeout runuser env awk; do
+        command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done;
+        echo "$missing"
+      register: _nodetool_tools
+      changed_when: false
+      check_mode: false
+
+    - name: Fail when a tool is missing
+      ansible.builtin.fail:
+        msg: >-
+          The nodetool gatekeepers need these programs, which are missing on
+          {{ inventory_hostname }}:{{ _nodetool_tools.stdout }}.
+      when: _nodetool_tools.stdout | trim | length > 0 and not ansible_check_mode
+
+    - name: Write the tmpfiles entry of the slot folder
+      ansible.builtin.template:
+        src: tmpfiles.conf.j2
+        dest: /etc/tmpfiles.d/nodetool.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Create the slot folder
+      ansible.builtin.file:
+        path: "{{ nodetool_slots_dir }}"
+        state: directory
+        owner: "{{ nodetool_cassandra_user }}"
+        group: "{{ _nodetool_cassandra_user_group }}"
+        mode: "0700"
+
+    - name: Create the folder of the gatekeepers
+      ansible.builtin.file:
+        path: "{{ nodetool_libexec_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      register: _nodetool_libexec
+
+    - name: Install the gatekeepers
+      ansible.builtin.template:
+        src: gatekeeper.sh.j2
+        dest: "{{ nodetool_libexec_dir }}/{{ _nodetool_tier }}"
+        owner: root
+        group: root
+        mode: "0755"
+      loop: "{{ _nodetool_tiers }}"
+      loop_control:
+        loop_var: _nodetool_tier
+      # In check mode on a new host the folder does not exist yet.
+      when: not (ansible_check_mode and _nodetool_libexec is changed)
+
+    - name: Install the front door
+      ansible.builtin.template:
+        src: frontdoor.sh.j2
+        dest: "{{ nodetool_wrapper_path }}"
+        owner: root
+        group: root
+        mode: "0755"
+      register: _nodetool_frontdoor_install
+
+    - name: Write the sudo rules
+      ansible.builtin.template:
+        src: sudoers.j2
+        dest: "{{ nodetool_sudoers_file }}"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: visudo -c -f %s
+
+    - name: Link the front door
+      ansible.builtin.file:
+        src: "{{ nodetool_wrapper_path }}"
+        dest: "{{ nodetool_usr_bin_link }}"
+        state: link
+        force: false
+      # In check mode on a new host the front door does not exist yet.
+      when:
+        - _nodetool_manage_link | bool
+        - not (ansible_check_mode and _nodetool_frontdoor_install is changed)
+
+    # Each agent user starts its gatekeeper through sudo once. This catches
+    # sudo that asks for a password, needs a terminal or is refused by policy,
+    # and a gatekeeper that cannot read the password file or write its record.
+    - name: Test the sudo rule of each agent user
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ item }}"
+          - --
+          - sudo
+          - -n
+          - -u
+          - "{{ nodetool_cassandra_user }}"
+          - "{{ nodetool_libexec_dir }}/agent"
+          - --nodetool-selftest
+      loop: "{{ _nodetool_agent_users_present }}"
+      register: _nodetool_selftest
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Fail when an agent user cannot use its gatekeeper
+      ansible.builtin.fail:
+        msg: >-
+          {{ item.item }} could not start the agent gatekeeper with
+          sudo -n -u {{ nodetool_cassandra_user }} {{ nodetool_libexec_dir }}/agent:
+          {{ (item.stderr ~ ' ' ~ item.stdout) | trim }}. Common causes: a sudo
+          policy that forbids NOPASSWD or needs a terminal (requiretty), sudo
+          rules managed elsewhere that remove {{ nodetool_sudoers_file }}, or a
+          confined SELinux user. If the hardening of the host does not allow
+          this, set nodetool_wrapper_enabled: false.
+      loop: "{{ _nodetool_selftest.results | default([]) | rejectattr('skipped', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.rc != 0
+
+- name: Remove the wrapper
+  when: not nodetool_wrapper_enabled | bool
+  block:
+    - name: Look for the front door
+      ansible.builtin.command:
+        argv: [grep, -qsF, "{{ _nodetool_marker }}", "{{ nodetool_wrapper_path }}"]
+      register: _nodetool_frontdoor
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Remove the front door
+      ansible.builtin.file:
+        path: "{{ nodetool_wrapper_path }}"
+        state: absent
+      when: _nodetool_frontdoor.rc == 0
+
+    - name: Read the link path
+      ansible.builtin.stat:
+        path: "{{ nodetool_usr_bin_link }}"
+        follow: false
+      register: _nodetool_old_link
+      when: nodetool_usr_bin_link | length > 0
+
+    - name: Remove the link to the front door
+      ansible.builtin.file:
+        path: "{{ nodetool_usr_bin_link }}"
+        state: absent
+      when:
+        - nodetool_usr_bin_link | length > 0
+        - _nodetool_old_link.stat.islnk | default(false)
+        - _nodetool_old_link.stat.lnk_target == nodetool_wrapper_path
+
+    # Only files that carry the marker of the role are removed: a file of the
+    # same name from someone else stays.
+    - name: Look for the gatekeepers, the sudo rules and the tmpfiles file of the role
+      ansible.builtin.command:
+        argv: [grep, -qsF, "{{ _nodetool_marker }}", "{{ item }}"]
+      loop:
+        - "{{ nodetool_libexec_dir }}/agent"
+        - "{{ nodetool_sudoers_file }}"
+        - /etc/tmpfiles.d/nodetool.conf
+      register: _nodetool_owned
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Remove the sudo rules first, then the gatekeepers and the tmpfiles file
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop:
+        - {path: "{{ nodetool_sudoers_file }}", ours: "{{ _nodetool_owned.results[1].rc == 0 }}"}
+        - {path: "{{ nodetool_libexec_dir }}", ours: "{{ _nodetool_owned.results[0].rc == 0 }}"}
+        - {path: /etc/tmpfiles.d/nodetool.conf, ours: "{{ _nodetool_owned.results[2].rc == 0 }}"}
+        - {path: "{{ nodetool_slots_dir }}", ours: "{{ _nodetool_owned.results[2].rc == 0 }}"}
+      loop_control:
+        label: "{{ item.path }}"
+      when: item.ours | bool

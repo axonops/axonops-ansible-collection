@@ -2,15 +2,18 @@
 # Installs Cassandra 5.0.9 with the java and cassandra roles, waits until the default login
 # works, and creates the test keyspaces. The prepare.yml of each scenario imports this play.
 # molecule_prepare_cql adds statements that run as cassandra after the keyspaces.
+# molecule_prepare_serial and molecule_seeds are for a cluster of several nodes: one node at a
+# time, with the first node as the seed.
 - name: Install Cassandra 5.0.9
   hosts: all
+  serial: "{{ molecule_prepare_serial | default('100%') }}"
   vars:
     cassandra_cluster_name: cassandra-access
     cassandra_rack: rack1
     cassandra_max_heap_size: 512M
     cassandra_install_format: tar
     cassandra_start_on_install: true
-    cassandra_seeds: "{{ ansible_default_ipv4.address }}"
+    cassandra_seeds: "{{ molecule_seeds | default(ansible_default_ipv4.address) }}"
     molecule_cqlsh: /opt/cassandra-cqlsh-venv/bin/cqlsh
     molecule_tls: "{{ cassandra_ssl_client_encryption_enabled | default(false) | bool }}"
   pre_tasks:

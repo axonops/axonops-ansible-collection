@@ -8,3 +8,7 @@
     daemon_reload: true
     state: restarted
     name: kafka
+  # restarted also starts a stopped unit, so leave a stopped node alone unless asked to start it.
+  when: >-
+    kafka_start_on_install | bool or
+    (ansible_facts.services['kafka.service'] | default({})).state | default('') == 'running'

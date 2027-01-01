@@ -205,7 +205,7 @@ class Site:
         keys = self.keys
         cassandra = "cassandra/%s/apache-cassandra-%s-bin.tar.gz" % ((VERSIONS["cassandra"],) * 2)
         data = self.write(cassandra, b"cassandra tarball").read_bytes()
-        self.write(cassandra + ".sha256", sha256(data) + "\n")
+        self.write(cassandra + ".sha512", hashlib.sha512(data).hexdigest() + "\n")
         self.write(cassandra + ".asc", keys.sign("cassandra", data))
         self.write("cassandra/KEYS", b"pub   ed25519 other\n" + keys.public("other-committer")
                    + b"\npub   ed25519 cassandra\n" + keys.public("cassandra"))

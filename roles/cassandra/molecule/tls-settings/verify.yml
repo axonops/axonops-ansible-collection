@@ -30,18 +30,31 @@
       vars:
         _block: "{{ (verify_yaml.content | b64decode | from_yaml).client_encryption_options }}"
 
+    - name: Read the SSL folder
+      ansible.builtin.stat:
+        path: /opt/ssl
+      register: verify_ssl_dir
+
+    - name: Only cassandra can open the SSL folder
+      ansible.builtin.assert:
+        that:
+          - verify_ssl_dir.stat.mode == '0700'
+          - verify_ssl_dir.stat.pw_name == 'cassandra'
+          - verify_ssl_dir.stat.gr_name == 'cassandra'
+
     - name: Read the copied files
       ansible.builtin.stat:
         path: "/opt/ssl/{{ item | basename }}"
       loop: "{{ cassandra_ssl_files }}"
       register: verify_files
 
-    - name: The files are copied when only client TLS is on
+    - name: The files are copied when only client TLS is on, and only cassandra can read them
       ansible.builtin.assert:
         that:
           - item.stat.exists
-          - item.stat.mode == '0640'
+          - item.stat.mode == '0600'
           - item.stat.pw_name == 'cassandra'
+          - item.stat.gr_name == 'cassandra'
       loop: "{{ verify_files.results }}"
       loop_control:
         label: "{{ item.item }}"

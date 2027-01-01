@@ -3,9 +3,12 @@
   ansible.builtin.import_tasks: upgrade_check.yml
 
 - name: Download OpenSearch {{ opensearch_version }}
+  vars:
+    _opensearch_tar_url: "{{ opensearch_download_url }}/{{ opensearch_version }}/opensearch-{{ opensearch_version }}-linux-{{ opensearch_arch }}.tar.gz"
   ansible.builtin.get_url:
-    url: "{{ opensearch_download_url }}/{{ opensearch_version }}/opensearch-{{ opensearch_version }}-linux-{{ opensearch_arch }}.tar.gz"
+    url: "{{ _opensearch_tar_url }}"
     dest: "/tmp/opensearch-{{ opensearch_version }}-linux-{{ opensearch_arch }}.tar.gz"
+    checksum: "{{ opensearch_checksum if opensearch_checksum | length > 0 else 'sha512:' ~ _opensearch_tar_url ~ '.sha512' }}"
     mode: "0644"
   when: _opensearch_installed_version != opensearch_version
 

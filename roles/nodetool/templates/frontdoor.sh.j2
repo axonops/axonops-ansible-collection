@@ -1,0 +1,44 @@
+#!/bin/sh
+# {{ ansible_managed }}
+#
+# {{ _nodetool_marker }}.
+#
+# Runs as the caller and holds no rules or secrets. root and
+# {{ nodetool_cassandra_user }} go to the direct gatekeeper, which runs nodetool as
+# {{ nodetool_cassandra_user }}. Everyone else goes through sudo to the gatekeeper of
+# their tier: operator ({{ nodetool_operator_group }}), reader
+# ({{ nodetool_reader_group }}) or agent (the users in nodetool_agent_users).
+# See docs/roles/nodetool-security.md.
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+LIBEXEC={{ nodetool_libexec_dir | quote }}
+CUSER={{ nodetool_cassandra_user | quote }}
+OPERATORS={{ nodetool_operator_group | quote }}
+READERS={{ nodetool_reader_group | quote }}
+AGENTS=' {{ nodetool_agent_users | join(' ') }} '
+
+uid=$(id -u)
+cuid=$(id -u "$CUSER" 2>/dev/null) || { echo "nodetool: user $CUSER does not exist" >&2; exit 1; }
+if [ "$uid" = 0 ] || [ "$uid" = "$cuid" ]; then
+  exec "$LIBEXEC/direct" "$@"
+fi
+
+user=$(id -un)
+groups=" $(id -Gn) "
+case $groups in
+  *" $OPERATORS "*) tier=operator ;;
+  *" $READERS "*) tier=reader ;;
+  *)
+    case $AGENTS in
+      *" $user "*) tier=agent ;;
+      *)
+        echo "nodetool: $user is not in the $OPERATORS or $READERS group. A user added to a group must log in again." >&2
+        exit 1
+        ;;
+    esac
+    ;;
+esac
+
+exec sudo -n -u "$CUSER" "$LIBEXEC/$tier" "$@"

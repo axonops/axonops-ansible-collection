@@ -7,10 +7,12 @@ on:
       - main
     paths:
       - 'roles/nodetool/**'
+      - 'roles/cassandra/**'
       - '.github/workflows/nodetool-molecule.yml'
   pull_request:
     paths:
       - 'roles/nodetool/**'
+      - 'roles/cassandra/**'
       - '.github/workflows/nodetool-molecule.yml'
 
 defaults:
@@ -34,7 +36,7 @@ jobs:
           - debian13
         scenario:
           - default
-          - alias-warning
+          - alias-refused
           - rejected
           - bare-host
 
@@ -50,6 +52,19 @@ jobs:
       - name: Install test dependencies.
         run: pip3 install ansible molecule molecule-plugins[docker] docker
 
+      # Tasks in a file pulled in with include_tasks do not get the tags of the
+      # include, so a run with --tags nodetool_wrapper would skip them.
+      - name: Check that a run limited to nodetool_wrapper still sets up the groups
+        if: matrix.scenario == 'default'
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/coll/ansible_collections/axonops"
+          ln -sfn "$GITHUB_WORKSPACE" "$RUNNER_TEMP/coll/ansible_collections/axonops/axonops"
+          printf -- '- hosts: localhost\n  gather_facts: false\n  roles: [axonops.axonops.nodetool]\n' > "$RUNNER_TEMP/tags.yml"
+          ANSIBLE_COLLECTIONS_PATH="$RUNNER_TEMP/coll" ansible-playbook -i localhost, --tags nodetool_wrapper \
+            --list-tasks "$RUNNER_TEMP/tags.yml" | tee tags.log
+          grep -F 'Create the reader and operator groups' tags.log
+
       - name: Run Molecule destroy (ignore failures)
         run: molecule -v destroy -s ${{ matrix.scenario }}
         continue-on-error: true
@@ -60,10 +75,22 @@ jobs:
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
           MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
 
-      # converge runs prepare.yml again, so converge.log also holds its
-      # output. The checks below hold for both.
+      # create also runs prepare.yml. create.log, check.log and converge.log
+      # are all searched for secrets below.
       - name: Run Molecule create
-        run: molecule -v create -s ${{ matrix.scenario }}
+        shell: bash
+        run: molecule -v create -s ${{ matrix.scenario }} 2>&1 | tee create.log
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule converge in check mode on a new host
+        if: matrix.scenario == 'default'
+        shell: bash
+        run: molecule -v converge -s ${{ matrix.scenario }} -- --check 2>&1 | tee check.log
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
@@ -83,15 +110,10 @@ jobs:
           MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
 
       - name: Check that converge did not print the JMX password
-        run: "test -s converge.log && ! grep -F molecule-jmx-password converge.log"
+        run: "test -s converge.log && ! grep -F molecule-jmx-password converge.log create.log $(ls check.log 2>/dev/null)"
 
       - name: Check that converge did not print a private key
-        run: "test -s converge.log && ! grep -F 'PRIVATE KEY' converge.log"
-
-      - name: Check that converge warned about the alias of the cassandra role
-        if: matrix.scenario == 'alias-warning'
-        # Molecule wraps long lines, so look for one word of the warning.
-        run: test -s converge.log && grep -F cassandra_bash_profile converge.log
+        run: "test -s converge.log && ! grep -F 'PRIVATE KEY' converge.log create.log $(ls check.log 2>/dev/null)"
 
       - name: Run Molecule idempotence
         if: matrix.scenario == 'default' || matrix.scenario == 'bare-host'
@@ -103,8 +125,8 @@ jobs:
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
           MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
 
-      # verify.yml runs the cassandra role and this role again with a changed
-      # password, so its output is checked too.
+      # verify.yml runs the role again and prints the output of many calls,
+      # so its output is checked for the password too.
       - name: Run Molecule verify
         if: matrix.scenario != 'rejected'
         shell: bash
@@ -116,10 +138,6 @@ jobs:
           MOLECULE_DISTRO: ${{ matrix.distro }}
           ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
           MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
-
-      - name: Check that verify did not print the changed JMX password
-        if: matrix.scenario != 'rejected'
-        run: "test -s verify.log && ! grep -F molecule-jmx-password-changed verify.log"
 
       - name: Check that verify did not print the JMX password
         if: matrix.scenario != 'rejected'

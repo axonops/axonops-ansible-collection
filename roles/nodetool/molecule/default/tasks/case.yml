@@ -1,0 +1,26 @@
+---
+# One call: login runs a login shell of the user (people), service runs the
+# user with the PATH of a systemd service and no login (the agent, cassandra),
+# root runs a root login shell.
+- name: "Run: {{ nodetool_case.name }}"
+  ansible.builtin.command:
+    argv: "{{ _argv[nodetool_case.mode | default('login')] }}"
+  vars:
+    _argv:
+      login: [su, -l, "{{ nodetool_case.user | default('') }}", -s, /bin/bash, -c, "{{ nodetool_case.cmd }}"]
+      service: [env, -i, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                runuser, -u, "{{ nodetool_case.user | default('') }}", --, /bin/sh, -c, "{{ nodetool_case.cmd }}"]
+      root: [bash, -lc, "{{ nodetool_case.cmd }}"]
+  register: nodetool_case_result
+  changed_when: false
+  failed_when: false
+
+- name: "Check: {{ nodetool_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - (nodetool_case_result.rc == 0) == (nodetool_case.ok | bool)
+      - (nodetool_case.words | default([]) | reject('in', _out) | list) == []
+      - (nodetool_case.not_words | default([]) | select('in', _out) | list) == []
+    fail_msg: "{{ nodetool_case.name }}: rc={{ nodetool_case_result.rc }} stdout={{ nodetool_case_result.stdout }} stderr={{ nodetool_case_result.stderr }}"
+  vars:
+    _out: "{{ nodetool_case_result.stdout ~ ' ' ~ nodetool_case_result.stderr }}"

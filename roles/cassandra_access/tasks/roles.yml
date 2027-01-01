@@ -60,6 +60,10 @@
     _permissions: "{{ _cassandra_access_cql_result.rows | selectattr('resource', 'defined') | list }}"
     _keyspaces: "{{ cassandra_access_keyspaces | map('regex_replace', '^', 'KEYSPACE ') | list }}"
 
+- name: Mark the auth caches before the change
+  ansible.builtin.include_tasks: caches_pending.yml
+  when: _cassandra_access_roles_cql | length > 0
+
 - name: Create the roles, grant the permissions and roles, and drop the roles that are absent
   ansible.builtin.include_tasks: cql.yml
   vars:

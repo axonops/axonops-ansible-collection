@@ -134,6 +134,7 @@ Use `http://` and drop the credentials when `opensearch_security_enabled` is `fa
 - Third-party plugins are removed with `plugins/` and must be reinstalled. If you use `opensearch_snapshot_plugin_local_archive`, it must match the new `opensearch_version`.
 - Single-node clusters have no replicas to fall back on, so the node is offline while the upgrade runs.
 - Security certificates, internal users and the security index are kept. The role does not re-run `securityadmin` for an upgrade.
+- The archive is checked against the `.sha512` file next to it. If `opensearch_download_url` points to a mirror without `.sha512` files, set `opensearch_checksum` to the hash of the new version and architecture, or the download fails.
 
 ## Cassandra
 
@@ -225,19 +226,21 @@ It prints one line per installed component, for example `Apache Cassandra 4.1.10
   - `cassandra_ssl_internode_require_client_auth` no longer has a default, and the unused
     variable `cassandra_server_encryption_options_require_client_auth` was removed. Playbooks
     that read them need their own default.
+- The tarball is checked against the `.sha512` file next to it. If `cassandra_download_url` points to a mirror without `.sha512` files, set `cassandra_checksum` to the hash of the new version, or the install fails.
 - For the `cassandra_data_directory` default change in 0.6.0, see "Upgrade Notes" in the [cassandra role README](../roles/cassandra/README.md).
 
 ## Kafka
 
 ### What the role does
 
-The tar install extracts the new `kafka_version` to its own directory and updates the home symlink. The service is restarted through the handler. The role does not check broker or controller health between nodes.
+The tar install extracts the new `kafka_version` to its own directory and updates the home symlink. The service is restarted through the handler. With `kafka_start_on_install: false`, a stopped node stays stopped, so start it yourself after the upgrade. The role does not check broker or controller health between nodes.
 
 ### What you must do
 
 - Upgrade one broker at a time and wait until there are no under-replicated partitions before moving on.
 - For KRaft clusters, upgrade the controllers first, then the brokers, and finalise the metadata version at the end with `kafka-features.sh`.
 - Follow the upgrade notes in the Apache Kafka documentation for the target version.
+- The tarball is checked against the `.sha512` file next to it on `archive.apache.org`. When the hosts cannot reach it, set `kafka_checksum` to the hash of the new version.
 
 ### What the role reports
 
@@ -259,7 +262,6 @@ ansible-playbook -i inventory axonops.axonops.check_apache_versions
 ```
 
 It prints one line per installed component, for example `Apache Kafka 4.3.1: latest 4.3 release 4.3.2: upgrade available; newer line 4.4 (4.4.0)`, and changes nothing. `apache_version_check_hosts` limits the hosts (default `all`). See [Latest version check](roles/kafka.md#latest-version-check).
-
 ## AxonOps dashboard
 
 The `axonops.axonops.upgrade_dash` playbook upgrades `axon-dash` and its reporting service

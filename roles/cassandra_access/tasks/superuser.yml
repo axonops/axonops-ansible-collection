@@ -80,13 +80,15 @@
 
     # Only a superuser can read system_auth.roles. The check does not fail, so that a login without
     # the superuser right gets the message below.
+    # QUORUM, because step 2 has not run yet: a new cluster has one copy of system_auth with
+    # SimpleStrategy, and LOCAL_QUORUM fails when that copy is in another datacenter.
     - name: Read the roles
       ansible.builtin.include_tasks: cql.yml
       vars:
         _cassandra_access_cql_user: "{{ _cassandra_access_login_user }}"
         _cassandra_access_cql_password: "{{ _cassandra_access_login_password }}"
         _cassandra_access_cql: |
-          CONSISTENCY LOCAL_QUORUM;
+          CONSISTENCY QUORUM;
           SELECT JSON role, is_superuser FROM system_auth.roles;
         _cassandra_access_cql_secret: false
         _cassandra_access_cql_check: true
@@ -156,6 +158,9 @@
     - name: Create the new superuser
       when: _cassandra_access_create_superuser | bool
       block:
+        - name: Mark the auth caches before the new superuser
+          ansible.builtin.include_tasks: caches_pending.yml
+
         - name: Create the new superuser
           ansible.builtin.include_tasks: cql.yml
           vars:
@@ -209,6 +214,9 @@
         - name: Give cassandra a random password and take away its login and superuser rights
           when: _cassandra_access_default_active | bool
           block:
+            - name: Mark the auth caches before cassandra is disabled
+              ansible.builtin.include_tasks: caches_pending.yml
+
             # The random password is never kept. cassandra can no longer log in.
             - name: Disable cassandra
               ansible.builtin.include_tasks: cql.yml
@@ -224,7 +232,9 @@
             - name: Clear the auth caches
               ansible.builtin.include_tasks: caches.yml
 
-        # On every run, so that an interrupted run cannot leave the default login active.
+        # On every run. It asks only cassandra_access_address. An interrupted run leaves the
+        # marker of caches_pending.yml, and the next run clears the caches on every host in its
+        # preflight, so another node cannot keep the default login either.
         - name: Check that the default login is refused
           ansible.builtin.include_tasks: cql.yml
           vars:
@@ -258,7 +268,8 @@
       ansible.builtin.debug:
         msg: >-
           WARNING: cassandra_access_disable_default_superuser is false, so the default superuser cassandra
-          still logs in with its password. Switch every tool and agent to {{ cassandra_access_superuser_name }},
-          then run the role again with cassandra_access_disable_default_superuser set to true.
+          still logs in with its password. Give each tool and agent that uses cassandra its own login, with
+          only the rights it needs (cassandra_access_users), keep {{ cassandra_access_superuser_name }} for
+          administration, then run the role again with cassandra_access_disable_default_superuser set to true.
       run_once: true
       when: not (cassandra_access_disable_default_superuser | bool)

@@ -17,9 +17,10 @@
 - name: Work out the wanted replication
   run_once: true
   vars:
+    # A cassandra_dc in play vars is not in hostvars, so it is the fallback for each host.
     _inventory_dcs: >-
-      {{ groups[cassandra_access_group] | map('extract', hostvars) | map(attribute='cassandra_dc', default='default')
-         | map('string') | list }}
+      {{ groups[cassandra_access_group] | map('extract', hostvars)
+         | map(attribute='cassandra_dc', default=(cassandra_dc | default('default'))) | map('string') | list }}
   block:
     - name: Keep the datacenters and the current replication
       ansible.builtin.set_fact:
@@ -62,24 +63,11 @@
 - name: Change the replication of system_auth
   when: _cassandra_access_rf_change | bool
   block:
-    - name: Create the folder of the marker
-      ansible.builtin.file:
-        path: "{{ cassandra_access_repair_marker | dirname }}"
-        state: directory
-        owner: root
-        mode: "0700"
-      run_once: true
-      delegate_to: "{{ _cassandra_access_host }}"
-      when: cassandra_access_repair | bool
-
     - name: Mark the repair of system_auth as pending
-      ansible.builtin.copy:
-        dest: "{{ cassandra_access_repair_marker }}"
-        content: "The replication of system_auth changed. cassandra_access repairs it on each node, then removes this file.\n"
-        owner: root
-        mode: "0600"
-      run_once: true
-      delegate_to: "{{ _cassandra_access_host }}"
+      ansible.builtin.include_tasks: marker.yml
+      vars:
+        _cassandra_access_marker: "{{ cassandra_access_repair_marker }}"
+        _cassandra_access_marker_text: The replication of system_auth changed. cassandra_access repairs it on each node, then removes this file.
       when: cassandra_access_repair | bool
 
     - name: Set NetworkTopologyStrategy for system_auth

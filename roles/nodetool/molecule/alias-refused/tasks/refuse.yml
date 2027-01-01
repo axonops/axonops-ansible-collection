@@ -1,0 +1,21 @@
+---
+- name: "Refuse: {{ nodetool_alias_case.name }}"
+  block:
+    - name: "Include the role: {{ nodetool_alias_case.name }}"
+      ansible.builtin.include_role:
+        name: axonops.axonops.nodetool
+      vars:
+        cassandra_bash_profile: "{{ nodetool_alias_case.bash_profile }}"
+        nodetool_wrapper_enabled: true
+        nodetool_reader_users: [molecule-reader]
+
+    - name: Fail if the role went on
+      ansible.builtin.fail:
+        msg: "The role did not stop: {{ nodetool_alias_case.name }}."
+  rescue:
+    - name: The error explains why
+      ansible.builtin.assert:
+        that: (nodetool_alias_case.words | reject('in', _text) | list) == []
+        fail_msg: "{{ _text }}"
+      vars:
+        _text: "{{ ansible_failed_result.msg | default('') }}"

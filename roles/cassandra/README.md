@@ -54,6 +54,21 @@ cassandra_max_heap_size: 1G
 | `cassandra_start_on_install` | `false` | When `false`, the role installs and (per `cassandra_start_on_boot`) enables the `cassandra` service but does **not** start it on first install — the node is left for an external operator to bootstrap. When `true`, the role starts the service. A node that is already running is always (re)started so a config change takes effect, regardless of this flag. |
 | `cassandra_start_on_boot` | `false` | Controls boot-time enablement only (`systemctl enable`). Independent of `cassandra_start_on_install` — enabling at boot does not start the node during the play. |
 
+### Download verification
+
+The tar install checks the SHA-512 of the tarball before it is extracted. A corrupt, truncated or replaced tarball fails the role, and nothing is installed.
+
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `cassandra_download_url` | `downloads.apache.org` URL for `cassandra_version` | Tarball URL. The hash is read from the same URL with `.sha512` appended. |
+| `cassandra_archive_url` | `archive.apache.org` URL for `cassandra_version` | Used when the download from `cassandra_download_url` fails, for example after a version has moved to the archive. Its hash is read from its own `.sha512` file. |
+| `cassandra_checksum` | `""` | Checksum in `algorithm:value` form, for example `sha512:beaf3df6...`. Overrides the `.sha512` files and applies to both URLs. Set it when your mirror does not publish `.sha512` files. |
+
+```yaml
+cassandra_download_url: "https://mirror.example.com/cassandra/apache-cassandra-5.0.9-bin.tar.gz"
+cassandra_checksum: "sha512:beaf3df6342ef1a0ccc83fa80214f250b32c35cfbb1af591b00e3fd539eef0915bc3b89f0e7ae73f6d50cbb03f6075c4e4cf32d3c46ff9c33f745542fcc925df"
+```
+
 ### Audit logging
 
 Audit logging is off by default, and two variables turn it on. See
@@ -62,7 +77,8 @@ Audit logging is off by default, and two variables turn it on. See
 ### JMX authentication
 
 Set `cassandra_jmx_password` to require a user and password for JMX on 3.11, 4.1 and 5.0. The other settings are
-`cassandra_jmx_user`, `cassandra_jmx_password_file`, `cassandra_jmx_access_file` and `cassandra_jmx_access`. Keep the
+`cassandra_jmx_user`, `cassandra_jmx_password_file`, `cassandra_jmx_password_file_mode` (default `0640`; `0600` keeps the
+password from the `cassandra` group), `cassandra_jmx_access_file` and `cassandra_jmx_access`. Keep the
 password in Ansible Vault. The role does not show it in `--diff` or verbose output. See
 [JMX Authentication](../../docs/roles/cassandra.md#jmx-authentication).
 
@@ -78,6 +94,18 @@ Before the install, the role compares `cassandra_version` with the newest Apache
 | `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change |
 
 `ansible-playbook -i inventory axonops.axonops.check_apache_versions` reports the installed version against the latest releases. See [Latest version check](../../docs/roles/cassandra.md#latest-version-check) for the messages and the rules.
+
+### File ownership
+
+Cassandra only reads its config, so the role writes the config files as `root:cassandra 0640`: Cassandra reads them
+through its group, and only `root` can change them. Other users run the scripts and tools of Cassandra, and those
+read these files, so a config file that the `cassandra` user could change would let that user run code as `root`.
+A run over an install made by an older version of the role changes the owner without a restart.
+
+The SSL folder is `cassandra:cassandra 0700` and the files copied from `cassandra_ssl_files` are `0600`
+(`cassandra_ssl_path_mode`, `cassandra_ssl_files_mode`; set `"0750"` and `"0640"` for the old modes). The data,
+commit log, hints, saved caches and log folders are `cassandra:cassandra 0750`. See
+[Cassandra file ownership](../../docs/roles/cassandra-file-ownership.md) for the reasons and the attack paths.
 
 ## cqlsh on modern Python (3.12+)
 
@@ -277,6 +305,28 @@ packages afterwards, but not that libc upgrade:
       vars:
         cassandra_jemalloc_source: github
 ```
+
+### After 0.8.0 — Cassandra 4.1 durations and sizes corrected
+
+Earlier versions wrote wrong values to `cassandra.yaml` on Cassandra 4.1. Some
+stopped Cassandra starting (`credentials_validity: 2mms`), and others were too
+small, for example `read_request_timeout: 5ms` instead of 5 seconds. The role now
+converts each value to the unit the template writes. See
+[Durations and sizes](../../docs/roles/cassandra.md#durations-and-sizes).
+
+On a running 4.1 node, the next run changes these settings in `cassandra.yaml`
+and restarts Cassandra: `read_request_timeout`, `range_request_timeout`,
+`write_request_timeout`, `counter_write_request_timeout`,
+`cas_contention_timeout`, `truncate_request_timeout`, `request_timeout`,
+`roles_validity`, `roles_update_interval`, `permissions_validity`,
+`permissions_update_interval`, `credentials_validity`,
+`credentials_update_interval`, `commitlog_sync_period`,
+`dynamic_snitch_reset_interval`, `trickle_fsync_interval`, `counter_cache_size`,
+`counter_cache_save_period` and the two `entire_sstable_*_throughput_outbound`
+settings. Run it one node at a time (`serial: 1`).
+
+If you worked around the bug by setting plain numbers on 4.1 hosts, those still
+mean the same thing and need no change.
 
 ### 0.6.0 — `cassandra_data_directory` default changed (breaking)
 

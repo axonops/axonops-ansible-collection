@@ -46,11 +46,13 @@ The role does not use the `community.cassandra` collection, so the collection ne
     - axonops.axonops.cassandra_access
 ```
 
+The keyspace `orders` must exist before the run. Cassandra refuses a grant on a keyspace, table or role that does not exist, so the role checks them after the login and before any change. See [Before step 2](#before-step-2).
+
 > **Warning:** With the defaults, the run disables the login `cassandra`. Anything that still logs in as `cassandra` breaks: the CQL login of the AxonOps agent, tools and scripts. On a cluster in use, set `cassandra_access_disable_default_superuser: false` first, and follow [The order](#the-order).
 
 ## How CQL runs
 
-All CQL runs once, on the first host of `cassandra_access_group`, with `cqlsh`. This holds with `--limit` too: the CQL still runs on the first host of the group, also when that host is not in the play. Each batch of CQL runs as one login:
+All CQL runs once, on the first host of `cassandra_access_group`, with `cqlsh`. This holds with `--limit` too: the CQL still runs on the first host of the group, also when that host is not in the play. When the first host has no facts, the role reads its network facts, so that `cassandra_access_address` is still the address of the first host. Each batch of CQL runs as one login:
 
 1. A temporary folder is created in the temp folder of the host, mode `0700`, owner root. Its name starts with `cassandra-access-`.
 2. The login goes into `credentials` in that folder, mode `0600`, in the format of `cqlsh --credentials`.
@@ -58,11 +60,11 @@ All CQL runs once, on the first host of `cassandra_access_group`, with `cqlsh`. 
 4. The CQL goes to `cqlsh` on stdin.
 5. The folder is removed in an `always` section, also when the batch fails.
 
-No password goes on a command line, into a task name or into a message. The tasks that write a login file, and the `cqlsh` task, have `no_log: true` and `diff: false`. A batch fails when `cqlsh` returns an error code, or when stderr holds `<stdin>:`, the prefix of an error in a statement read from stdin. Reads use `SELECT JSON`, so no table output is parsed. Each read starts with `CONSISTENCY LOCAL_QUORUM`.
+No password goes on a command line, into a task name or into a message. The tasks that write a login file, and the `cqlsh` task, have `no_log: true` and `diff: false`. A batch fails when `cqlsh` returns an error code, or when stderr holds `<stdin>:`, the prefix of an error in a statement read from stdin. Reads use `SELECT JSON`, so no table output is parsed. Each read starts with `CONSISTENCY LOCAL_QUORUM`, except the reads before step 2, which use `QUORUM`: the first read of `system_auth.roles`, and the read of the roles, keyspaces and tables that the grants name. They run before the replication is set, and on a new cluster with several datacenters the only copy can be in another datacenter.
 
 The role counts a login as refused only when `cqlsh` reports `AuthenticationFailed` with "Provided username ... and/or password are incorrect" or "... is not permitted to log in". These are the messages of Cassandra 4.1 and 5.0 for a wrong password and for a role without the login right. Any other failure, for example a connection error or "Unable to perform authentication", is not a refusal. The role tries such a login again, then stops with the output of `cqlsh`.
 
-`nodetool` runs on each host of the group, one host at a time, also with `--limit`. With `cassandra_jmx_password`, the JMX login goes into a temporary file that only root can read, passed with `-u` and `-pwf`, and removed in an `always` section. The role reads `cassandra_access_nodetool`, `cassandra_jmx_user` and `cassandra_jmx_password` for each host. For `cassandra_jmx_user` and `cassandra_jmx_password`, the host vars of the node come first: a value set for that host or its group in the inventory wins over the same variable set in the play. This is not the usual precedence of Ansible. The play value is used only for a host that has no value of its own. Without either, the user is `cassandra` and there is no JMX password. It lets each node have its own JMX login, which the cassandra role reads from the inventory as well.
+`nodetool` runs on each host of the group, one host at a time, also with `--limit`. When the host has the front door of the [nodetool role](nodetool.md), the role runs `nodetool` through it. See [nodetool and the front door](#nodetool-and-the-front-door). Otherwise, with `cassandra_jmx_password`, the JMX login goes into a temporary file that only root can read, passed with `-u` and `-pwf`, and removed in an `always` section. The role reads `cassandra_access_nodetool`, `cassandra_access_nodetool_wrapper`, `cassandra_access_nodetool_wrapper_path`, `cassandra_jmx_user` and `cassandra_jmx_password` for each host. For all five, the host vars of the node come first: a value set for that host or its group in the inventory wins over the same variable set in the play. This is not the usual precedence of Ansible. The play value is used only for a host that has no value of its own. The two front door settings also read `cassandra_nodetool_wrapper` and `nodetool_wrapper_path` from the host vars of each node when they are not set themselves. Without either, the user is `cassandra` and there is no JMX password. It lets each node have its own JMX login, which the cassandra role reads from the inventory as well.
 
 A run that is killed (Ctrl-C, a lost connection) skips the `always` sections. Its login folder then stays. The next run removes root-owned folders whose names start with `cassandra-access-` from `/tmp` and `/var/tmp` on each host of the group, before any other step. Two runs at the same time against the same cluster are not supported. The cleanup does not tell a killed run from a run in progress, so a second run, for example from another control node, removes the login folders of the first one, and the first one fails.
 
@@ -71,9 +73,21 @@ Before any change, and before any login, the role:
 1. checks that `cassandra_access_cqlsh` exists;
 2. waits up to 120 seconds for the CQL port;
 3. runs `nodetool version` on each host, and stops when a host reports a Cassandra older than 4.1;
-4. runs a repair of `system_auth` that an earlier run left pending, when `cassandra_access_repair` is true. With `false`, it prints a warning instead. See [Repair](#repair).
+4. runs a repair of `system_auth` that an earlier run left pending, when `cassandra_access_repair` is true. With `false`, it prints a warning instead. See [Repair](#repair);
+5. clears the auth caches on each host when an earlier run left `cassandra_access_caches_marker`. See [Auth caches](#auth-caches).
 
 A wrong path, a wrong JMX login or an old node fails here, before `system_auth` changes.
+
+### Before step 2
+
+After it finds the login that works, and before it changes `system_auth`, the role reads `system_auth.roles`, `system_schema.keyspaces` and, for each `TABLE` resource, `system_schema.tables`. It stops, and lists what is missing, when:
+
+- a keyspace in `cassandra_access_keyspaces`, or in a `KEYSPACE`, `TABLE` or `ALL FUNCTIONS IN KEYSPACE` resource, does not exist;
+- a table in a `TABLE` resource does not exist;
+- a role in `member_of` or in a `ROLE` resource neither exists nor is in `cassandra_access_roles`;
+- a role in `roles` of a user neither exists nor is in `cassandra_access_roles` or `cassandra_access_users`.
+
+Create the keyspaces and tables before the role runs. A run that stopped here changed nothing. A role or user marked `state: absent` must not be granted anywhere. The check of the settings refuses that before any CQL.
 
 ### Waits
 
@@ -105,10 +119,13 @@ In check mode, the role only checks the settings, then prints a warning. It runs
 | `cassandra_access_superuser_password` | `""` | Its password. Required. Must differ from `cassandra_access_default_password`. |
 | `cassandra_access_default_password` | `cassandra` | Password of `cassandra`. A password other than `cassandra` is a secret: keep it in Ansible Vault. |
 | `cassandra_access_disable_default_superuser` | `true` | Take the login and the superuser right away from `cassandra`. |
-| `cassandra_access_system_auth_rf_max` | `3` | Most copies of `system_auth` in each datacenter. |
+| `cassandra_access_system_auth_rf_max` | `3` | Most copies of `system_auth` in each datacenter. 1 or more. |
 | `cassandra_access_repair` | `true` | Repair `system_auth` after a change of its replication, and while the marker exists. |
-| `cassandra_access_repair_marker` | `/var/lib/cassandra-access/system_auth_repair_pending` | File on the first host that marks a repair of `system_auth` as pending. |
-| `cassandra_access_nodetool` | `cassandra_home_dir` of each host plus `/bin/nodetool` when the cassandra role ran in the same play, else `nodetool` | `nodetool` to run on each host. |
+| `cassandra_access_repair_marker` | `/var/lib/cassandra-access/system_auth_repair_pending` | File on the first host that marks a repair of `system_auth` as pending. A full path. |
+| `cassandra_access_caches_marker` | `/var/lib/cassandra-access/auth_caches_pending` | File on the first host that marks a clear of the auth caches as pending. A full path, not the same as `cassandra_access_repair_marker`. |
+| `cassandra_access_nodetool` | `cassandra_home_dir` of each host plus `/bin/nodetool` when the cassandra role ran in the same play, else `nodetool` | `nodetool` to run as root on each host that does not use the front door. |
+| `cassandra_access_nodetool_wrapper` | `cassandra_nodetool_wrapper`, else `true` | Run `nodetool` through the front door of the nodetool role on each host where it works. `false` runs `cassandra_access_nodetool` as root. See [nodetool and the front door](#nodetool-and-the-front-door). |
+| `cassandra_access_nodetool_wrapper_path` | `nodetool_wrapper_path`, else `/usr/local/bin/nodetool` | Path of the front door. |
 | `cassandra_access_cache_wait` | `180` | Seconds to wait for a change of a login to take effect. |
 | `cassandra_access_keyspaces` | `[]` | Application keyspaces. |
 | `cassandra_access_roles` | see [Example roles](#example-roles) | Roles without a login. See [Fields of a role](#fields-of-a-role). |
@@ -117,6 +134,34 @@ In check mode, the role only checks the settings, then prints a warning. It runs
 Names of roles, users and keyspaces must match `^[a-z][a-z0-9_]{0,47}\Z`. Names in `cassandra_access_keyspaces` must not start with `system`. The role puts each name in double quotes in CQL, so a name such as `select` works. The role checks all settings before any CQL runs, and the error names the variable.
 
 The `nodetool` of a tar install is in `/opt/cassandra/bin`, which is not on the path of an Ansible task. When the cassandra role runs in the same play, the role finds it from `cassandra_home_dir`. In a separate play, set `cassandra_access_nodetool: /opt/cassandra/bin/nodetool`.
+
+### nodetool and the front door
+
+In short: when the [nodetool role](nodetool.md) has put its front door on a host, this role runs `nodetool` through it. Otherwise it runs `nodetool` as root, as it always did. When a command fails through the front door, the role stops. It does not try again as root. Setting `cassandra_access_nodetool_wrapper: false` in a play, in the inventory or with `-e` makes it run `nodetool` as root.
+
+The scripts of `nodetool` read files that the Cassandra user can change, such as `cassandra.in.sh` and `jvm*-clients.options`. When root runs them, whoever can change those files can run code as root. The front door runs `nodetool` as the Cassandra user, adds the JMX login itself, and writes a record of each call to syslog. The role then writes no JMX login file. See [nodetool role: security model](nodetool-security.md#the-problem).
+
+The role uses the front door on a host when all of these hold. It checks them once for each host in each run:
+
+1. `cassandra_access_nodetool_wrapper` is `true`.
+2. `cassandra_access_nodetool_wrapper_path` is the front door of the nodetool role.
+3. The front door and its direct gatekeeper are regular files, not links. root owns them and every folder above them, up to `/`, and neither group nor others can write any of them.
+
+Once the role uses the front door on a host, that choice holds for the whole run. When a command fails through it, the role stops with an error that names the front door. It never runs `nodetool` as root on that host instead. A fall back to root would let anyone who can make the front door fail get the weaker path: the Cassandra user can change the files that `nodetool` reads, and any local user can listen on the JMX port while Cassandra is down.
+
+When the front door is there but check 3 fails, the role prints a warning that names the host, and runs `cassandra_access_nodetool` as root with the JMX login of `cassandra_jmx_user` and `cassandra_jmx_password`. A host without a front door uses them too, with no warning. In both cases the role first checks where `cassandra_access_nodetool` leads. When the path, the `PATH` or a link such as `/usr/bin/nodetool` leads to the front door, the role stops: that is not the real `nodetool`, and a front door that the role does not trust does not run as root. Set `cassandra_access_nodetool` to the full path of the real `nodetool`, for example `/opt/cassandra/bin/nodetool`.
+
+`cassandra_access_nodetool_wrapper` defaults to `cassandra_nodetool_wrapper`, the switch that the `rolling_restart`, `upgrade_agents` and `inspect_cluster` playbooks read, so `cassandra_nodetool_wrapper: false` turns the front door off for both. Set `cassandra_access_nodetool_wrapper: false`, with the full path of the real `nodetool` in `cassandra_access_nodetool`, when the role must run the real `nodetool` as root, for example when the JMX login of the front door is being changed:
+
+```yaml
+- name: Cassandra logins and roles, with the real nodetool
+  hosts: cassandra
+  vars:
+    cassandra_access_nodetool_wrapper: false
+    cassandra_access_nodetool: /opt/cassandra/bin/nodetool
+  roles:
+    - axonops.axonops.cassandra_access
+```
 
 ### Fields of a role
 
@@ -165,7 +210,7 @@ A new Cassandra node with `PasswordAuthenticator` creates the superuser `cassand
 Tools and agents that log in as `cassandra` stop working once the role disables it. Change the login in this order:
 
 1. Run the role with `cassandra_access_disable_default_superuser: false`. It creates the new superuser and prints a warning that `cassandra` still logs in.
-2. Switch every tool and agent that uses `cassandra` to another login.
+2. Give each tool and agent that uses `cassandra` a login of its own, with only the rights it needs. Keep the new superuser for administration.
 3. Check that each of them still works.
 4. Run the role again with `cassandra_access_disable_default_superuser: true`.
 
@@ -193,7 +238,7 @@ The role reads the current replication from `system_schema.keyspaces`, and runs 
 
 With `cassandra_access_repair: true` (the default), the role:
 
-1. writes the marker file `cassandra_access_repair_marker` on the first host, mode `0600`, before it changes the replication;
+1. writes the marker file `cassandra_access_repair_marker` on the first host, mode `0600`, before it changes the replication. When its folder does not exist, the role creates it with owner root and mode `0700`. A folder that exists keeps its owner and mode;
 2. changes the replication;
 3. runs `nodetool repair --full system_auth` on each host of the group, one at a time;
 4. removes the marker once every host is repaired.
@@ -278,7 +323,7 @@ chmod 600 ~/.cassandra/credentials
 
 Cassandra caches logins, roles and permissions on each node. The cassandra role sets `cassandra_credentials_update_interval` and `cassandra_roles_update_interval` to 1 minute. Without help, a new password or a removed login right takes effect only when the cache entry is refreshed, so the old password can still work for a while.
 
-After a change of a password, a login right, a role grant or a permission, the role runs these commands on each host:
+After a change of a password, a login right, a role grant or a permission, and after it drops a role or a user, the role runs these commands on each host:
 
 ```bash
 nodetool invalidatecredentialscache
@@ -287,6 +332,8 @@ nodetool invalidatepermissionscache
 ```
 
 Then it repeats the login check every 10 seconds until it gives the wanted result, for up to `cassandra_access_cache_wait` seconds (default 180). These `nodetool` commands exist from Cassandra 4.1 (CASSANDRA-16404).
+
+Before each such change, the role writes the marker file `cassandra_access_caches_marker` on the first host, in the same way as the marker of a repair. It removes the marker once the caches of every host are cleared. A run that stops between the change and the end of the clear, for example because `nodetool` fails on one node, leaves the marker. The next run then clears the caches on every host first, before any login. Without it, another node could keep accepting an old password, or the login of `cassandra`, until its cache entry is refreshed. The check that `cassandra` is refused asks only the first host. The marker covers the other nodes.
 
 ## TLS
 
@@ -329,7 +376,11 @@ validate = true
 | `cqlsh on <host> could log in to <address>:<port> neither as <superuser> nor as cassandra ... Cassandra refused neither login.` | No login was refused: the node is down, the address, the port or the TLS settings are wrong, or the cluster could not read `system_auth`. The message ends with the output of `cqlsh`. |
 | `Cassandra neither accepted nor refused the login of <user> ...` | The same causes, for the login check of a user. The role stops before it resets the password. |
 | `The login as cassandra with cassandra_access_default_password still works after <n> tries` | The auth caches did not clear in time. Check that `nodetool` works on each host, or raise `cassandra_access_cache_wait`. |
-| `nodetool <command> failed on <host>` | Wrong `cassandra_access_nodetool`, or a wrong JMX login in `cassandra_jmx_user` and `cassandra_jmx_password`. |
+| `nodetool <command> failed on <host>` | Wrong `cassandra_access_nodetool`, or a wrong JMX login in `cassandra_jmx_user` and `cassandra_jmx_password`. When the message says that it ran through the front door, the role stopped and did not run `nodetool` as root. Check the system log (tag `nodetool`) and the settings of the nodetool role. To run the real `nodetool` for one run, see [nodetool and the front door](#nodetool-and-the-front-door). |
+| `WARNING: <path> on <host> is the nodetool front door, but ...` | The front door is there, but it, its direct gatekeeper or a folder above them is missing, is a link, is not owned by root, or can be changed by the group or by others. The role runs `cassandra_access_nodetool` as root on that host. Run the nodetool role again, or see its troubleshooting. |
+| `... leads to <path>, the nodetool front door, and the role does not use the front door on this host` | `cassandra_access_nodetool` is `nodetool` or a link, and it leads to the front door, which the role does not use on that host. Set `cassandra_access_nodetool` to the full path of the real `nodetool`, for example `/opt/cassandra/bin/nodetool`. |
+| `Keyspaces that do not exist: ...`, `Tables that do not exist: ...` | Create them before the run, or remove them from the settings. See [Before step 2](#before-step-2). |
+| `Roles that neither exist nor are in cassandra_access_roles: ...` | A typo in `roles` of a user, in `member_of` or in a `ROLE` resource. |
 | `cassandra_access needs Cassandra 4.1 or later ... nodetool version on <host> reports <version>` | That node runs an older Cassandra. See [Compatibility](#compatibility). |
 
 In the source of Cassandra 4.1.9 and 5.0.6 (`CassandraRoleManager`), Cassandra reads the role `cassandra` at `QUORUM`, and every other role at `auth_read_consistency_level` in `cassandra.yaml`, which defaults to `LOCAL_QUORUM` (CASSANDRA-12988, 4.1). From 4.1, writes use `QUORUM` for `cassandra` and `auth_write_consistency_level`, default `EACH_QUORUM`, for the others. With too many nodes of a datacenter down, a login can fail for that reason alone. The [Apache Cassandra documentation](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/security.html#password-authentication) still names `LOCAL_ONE` for the other roles. That was the read level before 4.1.
@@ -341,11 +392,11 @@ When no superuser can log in, the role cannot help. The Apache Cassandra documen
 - The role does not change the password of the new superuser.
 - The role never revokes a permission or a role.
 - Logins with a client certificate are not supported.
-- Every Molecule scenario has one node. The paths for several nodes and datacenters are not tested.
+- Every Molecule scenario but `two-nodes` has one node, and none has two datacenters. Several datacenters were tested by hand, on Cassandra 5.0.9 with three nodes in two datacenters. CI does not test them.
 - CQL runs on the first host of the group, also with `--limit`.
 - Check mode only checks the settings.
 - One run at a time against a cluster. A second run at the same time removes the login folders of the first.
-- The marker of a pending repair is on the first host of the group, so a change of the inventory order loses it.
+- The markers of a pending repair and of a pending clear of the caches are on the first host of the group, so a change of the inventory order loses them.
 - Cassandra 4.1 or later. Only 5.0.9 is tested.
 
 ## Opinions
@@ -396,12 +447,14 @@ molecule test -s default
 
 | Scenario | What it checks |
 |----------|----------------|
-| `default` | New superuser, `cassandra` disabled, `system_auth` replication and repair, the rights of the four roles, a new password, a removed user, no leftover files, idempotence, the questions above |
+| `default` | New superuser, `cassandra` disabled, `system_auth` replication and repair, the rights of the four roles, a new password, a removed user that is refused at once, no leftover files, idempotence, the questions above |
 | `interrupted` | `molecule_admin` exists, `cassandra` still logs in as a superuser, a repair of `system_auth` is pending, and a killed run left its login folder. The run disables `cassandra`, repairs `system_auth`, removes the marker and removes the folder. |
 | `tls` | Client TLS 1.3 only, PEM files, P-384 only. A connection without TLS is refused. |
 | `keep-default` | `cassandra_access_disable_default_superuser: false` keeps the default login and prints the warning. A role is a member of a role later in the list, and a role is named `select`. |
-| `rejected` | Each wrong setting fails before any change, with an error that names it: wrong names, passwords, grants, paths of `cqlsh` and `nodetool`, a Cassandra that is too old, a new superuser with another password, a new superuser without its own superuser right (a plain login role, and a role that is a superuser only through `cassandra`), and a user that is a superuser role. A pending repair runs before a run that fails at the logins. A connection error does not count as a refused login, and a failed statement fails the task. |
+| `rejected` | Each wrong setting fails before any change, with an error that names it: wrong names, passwords, grants, paths of `cqlsh` and `nodetool`, `cassandra_access_system_auth_rf_max: 0`, wrong marker paths, a granted role that is marked absent, a keyspace, table or role that does not exist, a Cassandra that is too old, a new superuser with another password, a new superuser without its own superuser right (a plain login role, and a role that is a superuser only through `cassandra`), and a user that is a superuser role. A pending repair runs before a run that fails at the logins. A connection error does not count as a refused login, and a failed statement fails the task. |
+| `frontdoor` | The host has the front door of the nodetool role. The role runs `version`, the repair and the cache clears through it, with no JMX login file. `cassandra_access_nodetool_wrapper: false` and `cassandra_nodetool_wrapper: false` each make it run the real `nodetool`. So do a direct gatekeeper that the group can change, a folder above it that others can change, and a front door path on a file without the marker of the nodetool role. With `cassandra_access_nodetool: nodetool`, which leads to a front door that the role does not trust, the role stops. When the system log is stopped, `nodetool` fails through the trusted front door, and the role stops without running `nodetool` as root. The front door is used again once it works. |
+| `two-nodes` | Two nodes, with long auth caches. A run stopped after it disabled `cassandra` and before it cleared the caches, so the second node still accepts `cassandra`. The next run clears the caches on both nodes first, and the second node refuses `cassandra`. Also: a `cassandra_access_nodetool` that differs per host, `cassandra_dc` set only in play vars, a repair on two nodes, markers in `/var/lib/cassandra`, which keeps its owner and mode, and the front door on the second node only, at a path set in the host vars of that node. CI runs it on `rockylinux9` and `debian12` only. |
 
-Each scenario installs Cassandra 5.0.9 on one node in `prepare.yml`.
+Each scenario installs Cassandra 5.0.9 in `prepare.yml`, on one node, or on two for `two-nodes`.
 
 CI checks the output of converge, idempotence, side_effect and verify for every test password and for `PRIVATE KEY`. It sets `COLUMNS` to 10000, so that Molecule does not wrap a line, and with it a password, at the width of the terminal. The `default` scenario runs with `--diff` and `-vvv`.

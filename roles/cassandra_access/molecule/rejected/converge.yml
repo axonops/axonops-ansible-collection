@@ -91,6 +91,23 @@
         - name: cassandra_access_roles
           case: an unknown permission
           vars: {cassandra_access_roles: [{name: molecule_role, permissions: [{permission: READ, resource: ALL KEYSPACES}]}]}
+        - name: cassandra_access_system_auth_rf_max
+          case: no copy of system_auth
+          vars: {cassandra_access_system_auth_rf_max: 0}
+        - name: cassandra_access_caches_marker
+          case: the same file as the marker of the repair
+          vars: {cassandra_access_caches_marker: /var/lib/cassandra-access/system_auth_repair_pending}
+        - name: cassandra_access_caches_marker
+          case: not a full path
+          vars: {cassandra_access_caches_marker: auth_caches_pending}
+        - name: cassandra_access_nodetool_wrapper_path
+          case: not a full path
+          vars: {cassandra_access_nodetool_wrapper_path: usr/local/bin/nodetool}
+        - name: cassandra_access_roles
+          case: a user gets a role that is marked absent
+          vars:
+            cassandra_access_roles: [{name: molecule_role, state: absent}]
+            cassandra_access_users: [{name: molecule_user, password: molecule-user-password, roles: [molecule_role]}]
         - name: cassandra_access_ssl_ca_file
           case: TLS without a CA file
           vars: {cassandra_access_ssl: true}
@@ -156,6 +173,28 @@
         - name: cassandra_access_superuser_name
           case: a name that ends with a line break
           vars: {cassandra_access_superuser_name: "molecule_admin\n"}
+        # Cassandra refuses a grant on a keyspace, table or role that does not exist. Found after
+        # step 1, before system_auth changes.
+        - name: cassandra_access_keyspaces
+          case: a keyspace that does not exist
+          vars: {cassandra_access_keyspaces: [molecule_none]}
+          error: [Keyspaces that do not exist, molecule_none]
+        - name: cassandra_access_roles
+          case: a grant on a keyspace that does not exist
+          vars: {cassandra_access_roles: [{name: molecule_role, permissions: [{permission: SELECT, resource: KEYSPACE molecule_none}]}]}
+          error: [Keyspaces that do not exist, molecule_none]
+        - name: cassandra_access_roles
+          case: a grant on a table that does not exist
+          vars: {cassandra_access_roles: [{name: molecule_role, permissions: [{permission: SELECT, resource: TABLE molecule_app.none}]}]}
+          error: [Tables that do not exist, molecule_app.none]
+        - name: cassandra_access_users
+          case: a user gets a role that does not exist
+          vars: {cassandra_access_users: [{name: molecule_user, password: molecule-user-password, roles: [molecule_typo]}]}
+          error: [Roles that neither exist, molecule_typo]
+        - name: cassandra_access_roles
+          case: a role is a member of a role that does not exist
+          vars: {cassandra_access_roles: [{name: molecule_role, member_of: [molecule_typo]}]}
+          error: [Roles that neither exist, molecule_typo]
         # Last: a role that does not check this disables cassandra, and with it the only superuser.
         - name: cassandra_access_superuser_name
           case: a superuser only through the role cassandra

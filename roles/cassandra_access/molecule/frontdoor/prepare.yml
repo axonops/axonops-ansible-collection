@@ -1,0 +1,15 @@
+---
+- name: Install Cassandra and create the test keyspaces
+  ansible.builtin.import_playbook: ../resources/prepare.yml
+
+- name: Install the nodetool front door
+  hosts: cassandra
+  pre_tasks:
+    - name: Install sudo for the nodetool role
+      ansible.builtin.package:
+        name: sudo
+        state: present
+  roles:
+    - role: nodetool
+      vars:
+        nodetool_wrapper_enabled: true

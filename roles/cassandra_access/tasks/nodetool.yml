@@ -1,8 +1,10 @@
 ---
-# Runs nodetool commands on one host of the group, with the JMX login when
-# cassandra_jmx_password is set for that host. Needs _cassandra_access_node and
+# Runs nodetool commands on one host of the group. Needs _cassandra_access_node and
 # _cassandra_access_nodetool_commands, a list of argument lists.
 # _cassandra_access_nodetool_changed: report the commands as a change (default true).
+# Through the nodetool front door when frontdoor.yml trusts it, which adds the JMX login itself.
+# Otherwise cassandra_access_nodetool as root, with the JMX login when cassandra_jmx_password is
+# set for that host.
 - name: Run nodetool on {{ _cassandra_access_node }}
   run_once: true
   delegate_to: "{{ _cassandra_access_node }}"
@@ -12,16 +14,37 @@
     _cassandra_access_jmx_password: >-
       {{ hostvars[_cassandra_access_node].cassandra_jmx_password | default(cassandra_jmx_password | default('')) }}
     _cassandra_access_jmx_login: "{{ _cassandra_access_jmx_password | default('', true) | length > 0 }}"
+    # The value for that host: with run_once and delegate_to, cassandra_access_nodetool alone is the
+    # value of the play host.
+    _cassandra_access_node_nodetool: >-
+      {{ hostvars[_cassandra_access_node].cassandra_access_nodetool | default(cassandra_access_nodetool) }}
+    # hostvars hold no role defaults, so the two defaults read the shared switch and path of the
+    # host as well: cassandra_nodetool_wrapper and nodetool_wrapper_path.
+    _cassandra_access_node_wrapper: >-
+      {{ hostvars[_cassandra_access_node].cassandra_access_nodetool_wrapper
+         | default(hostvars[_cassandra_access_node].cassandra_nodetool_wrapper
+         | default(cassandra_access_nodetool_wrapper)) }}
+    _cassandra_access_node_wrapper_path: >-
+      {{ hostvars[_cassandra_access_node].cassandra_access_nodetool_wrapper_path
+         | default(hostvars[_cassandra_access_node].nodetool_wrapper_path
+         | default(cassandra_access_nodetool_wrapper_path, true), true) }}
+    _cassandra_access_use_frontdoor: "{{ _cassandra_access_frontdoor[_cassandra_access_node] | default(false) }}"
   block:
+    - name: Find whether to run nodetool through the front door
+      ansible.builtin.include_tasks: frontdoor.yml
+      when: _cassandra_access_node not in _cassandra_access_frontdoor | default({})
+
+    # Included every time, so that a skipped tempfile replaces the path of an earlier node.
     - name: Write the JMX login to a file that only root can read
       ansible.builtin.include_tasks: jmx_login.yml
 
     - name: Run nodetool
       ansible.builtin.command:
         argv: >-
-          {{ [cassandra_access_nodetool]
-             + (['-u', _cassandra_access_jmx_user, '-pwf', _cassandra_access_jmx_file.path]
-                if _cassandra_access_jmx_login | bool else [])
+          {{ ([_cassandra_access_node_wrapper_path] if _cassandra_access_use_frontdoor | bool
+              else [_cassandra_access_node_nodetool]
+                   + (['-u', _cassandra_access_jmx_user, '-pwf', _cassandra_access_jmx_file.path]
+                      if _cassandra_access_jmx_login | bool else []))
              + item }}
       loop: "{{ _cassandra_access_nodetool_commands }}"
       loop_control:
@@ -44,9 +67,16 @@
       ansible.builtin.fail:
         msg: >-
           nodetool {{ _failed[0].item | join(' ') }} failed on {{ _cassandra_access_node }} with return code
-          {{ _failed[0].rc | default(1) }}: {{ _failed[0].stderr | default(_failed[0].msg | default(''), true) | trim }}
-          Check cassandra_access_nodetool ({{ cassandra_access_nodetool }}) and the JMX login in
-          cassandra_jmx_user and cassandra_jmx_password.
+          {{ _failed[0].rc | default(1) }}: {{ _failed[0].stderr | default(_failed[0].msg | default(''), true) | trim
+          | regex_replace('\\.$', '') }}.
+          {% if _cassandra_access_use_frontdoor | bool %}It ran through the nodetool front door
+          {{ _cassandra_access_node_wrapper_path }}, which adds the JMX login of the nodetool role. The role
+          does not run nodetool as root on a host with a trusted front door. Check the system log (tag
+          nodetool) and the settings of the nodetool role. To run the real nodetool as root for this run,
+          set cassandra_access_nodetool_wrapper: false and cassandra_access_nodetool to its full path, for
+          example /opt/cassandra/bin/nodetool.{% else %}Check cassandra_access_nodetool
+          ({{ _cassandra_access_node_nodetool }}) and the JMX login in cassandra_jmx_user and
+          cassandra_jmx_password.{% endif %}
       vars:
         _results: "{{ _cassandra_access_nodetool_run.results }}"
         _failed: >-

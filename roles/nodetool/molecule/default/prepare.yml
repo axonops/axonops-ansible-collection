@@ -1,6 +1,6 @@
 ---
 # Cassandra 5.0 with JMX authentication, as in roles/cassandra/molecule/jmx-password.
-# The alias-warning scenario uses this file too, with cassandra_bash_profile: true.
+# The alias-refused scenario uses this file too, with cassandra_bash_profile: true.
 - name: Prepare Cassandra with a JMX password and two test users
   hosts: all
   pre_tasks:
@@ -10,9 +10,20 @@
         state: directory
         mode: "0755"
 
-    - name: Install ps for the process check in verify.yml
+    - name: Create the install root of Cassandra
+      ansible.builtin.file:
+        path: /srv/cassandra
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install ps, sudo and python3 for verify.yml
       ansible.builtin.package:
-        name: "{{ 'procps-ng' if ansible_os_family == 'RedHat' else 'procps' }}"
+        name:
+          - "{{ 'procps-ng' if ansible_os_family == 'RedHat' else 'procps' }}"
+          - sudo
+          - python3
         state: present
 
   roles:
@@ -28,8 +39,17 @@
         shell: /bin/bash
         create_home: true
       loop:
-        - molecule-member
+        - molecule-reader
+        - molecule-operator
         - molecule-outsider
+
+    # Stands in for the user of the AxonOps agent.
+    - name: Create the agent user
+      ansible.builtin.user:
+        name: axonops
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
 
     # The role must not create a home folder for an existing user.
     - name: Create a test user without a home folder

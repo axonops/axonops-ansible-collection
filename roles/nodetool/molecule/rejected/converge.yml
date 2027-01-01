@@ -1,47 +1,172 @@
 ---
-# Acceptance criterion 11 and the other checks of the role: each case stops
-# the role before it changes anything.
+# Each case gives the role one wrong value, and the role must stop before it
+# changes anything. The first cases need no Cassandra user, the second ones
+# turn the wrapper on against a fake install.
 - name: Converge with values that the role must reject
   hosts: all
   vars:
     nodetool_rejected_home: /opt/molecule-fake-cassandra
   tasks:
-    # The whitespace cases need a nodetool that exists, so that only the
-    # value under test is wrong.
+    - name: Read the defaults of the role
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../../defaults/main.yml"
+        name: nodetool_rejected_defaults
+
+    # Only the value under test is wrong: the other cases need a nodetool that
+    # exists.
     - name: Create a fake Cassandra home
       ansible.builtin.file:
-        path: "{{ nodetool_rejected_home }}/bin"
+        path: "{{ nodetool_rejected_home }}/{{ item }}"
         state: directory
+        owner: root
+        group: root
         mode: "0755"
+      loop: [bin, conf, lib]
 
     - name: Create a fake nodetool
       ansible.builtin.copy:
         dest: "{{ nodetool_rejected_home }}/bin/nodetool"
         content: "#!/bin/sh\nexit 0\n"
+        owner: root
+        group: root
         mode: "0755"
 
     - name: Run the role with each wrong value
       ansible.builtin.include_tasks: tasks/reject.yml
       loop:
-        - name: a missing user in nodetool_users
-          vars:
-            nodetool_users: [molecule-missing]
-            nodetool_cassandra_home: "{{ nodetool_rejected_home }}"
-          words: [molecule-missing, nodetool_users]
+        - name: a missing reader user
+          vars: {nodetool_reader_users: [molecule-missing]}
+          words: [molecule-missing, nodetool_reader_users]
+        - name: a missing operator user
+          vars: {nodetool_operator_users: [molecule-missing-op]}
+          words: [molecule-missing-op, nodetool_operator_users]
         - name: a missing nodetool
-          vars:
-            nodetool_cassandra_home: /opt/molecule-missing-cassandra
+          vars: {nodetool_cassandra_home: /opt/molecule-missing-cassandra}
           words: [/opt/molecule-missing-cassandra/bin/nodetool, nodetool_cassandra_home]
+        - name: a JMX host of another machine
+          vars: {nodetool_jmx_host: 192.0.2.10}
+          words: [192.0.2.10, connect only to the JMX of the host]
+        - name: a write command for the agent
+          vars: {nodetool_agent_commands: [status, snapshot]}
+          words: [snapshot, read-only commands only]
+        - name: a write command for readers
+          vars: {nodetool_reader_commands: [drain]}
+          words: [drain, read-only commands only]
+        - name: sjk for operators
+          vars: {nodetool_operator_commands: [repair, sjk]}
+          words: [sjk is not allowed]
+        - name: a command name with a space
+          vars: {nodetool_operator_commands: [repair -h evil]}
+          words: [repair -h evil]
         - name: a space in the JMX user
-          vars:
-            nodetool_cassandra_home: "{{ nodetool_rejected_home }}"
-            nodetool_jmx_user: molecule user
+          vars: {nodetool_jmx_user: molecule user}
           words: [nodetool_jmx_user]
-        - name: a space in the JMX password
-          vars:
-            nodetool_cassandra_home: "{{ nodetool_rejected_home }}"
-            nodetool_jmx_password: molecule jmx password
-          words: [nodetool_jmx_password]
+        - name: a sudo rules file outside /etc/sudoers.d
+          vars: {nodetool_sudoers_file: /etc/sudoers}
+          words: [nodetool_sudoers_file]
+        - name: a sudo rules file with a dot, which sudo skips
+          vars: {nodetool_sudoers_file: /etc/sudoers.d/nodetool.conf}
+          words: [nodetool_sudoers_file]
+        - name: the same group for readers and operators
+          vars: {nodetool_reader_group: nodetool-ops, nodetool_operator_group: nodetool-ops}
+          words: [A nodetool setting is wrong]
+        - name: the wrapper path on the real nodetool
+          vars: {nodetool_wrapper_path: /opt/molecule-fake-cassandra/bin/nodetool}
+          words: [must not be the real nodetool]
+        - name: the wrapper on without a cassandra user
+          vars: {nodetool_wrapper_enabled: true}
+          words: [cassandra, nodetool_cassandra_user, does not exist]
+      loop_control:
+        loop_var: nodetool_rejected_case
+        label: "{{ nodetool_rejected_case.name }}"
+
+    - name: Create a cassandra user for the wrapper cases
+      ansible.builtin.user:
+        name: cassandra
+        system: true
+        create_home: false
+
+    - name: Update apt cache (Debian/Ubuntu)
+      ansible.builtin.apt:
+        update_cache: true
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Install sudo for the wrapper cases
+      ansible.builtin.package:
+        name: sudo
+        state: present
+
+    - name: Write a password file without the JMX user
+      ansible.builtin.copy:
+        dest: "{{ nodetool_rejected_home }}/conf/jmxremote.password"
+        content: "someoneelse molecule-not-a-secret\n"
+        owner: cassandra
+        group: cassandra
+        mode: "0600"
+
+    - name: Run the role with the wrapper on and the password file without the JMX user
+      ansible.builtin.include_tasks: tasks/reject.yml
+      loop:
+        - name: a password file without the JMX user
+          vars: {nodetool_wrapper_enabled: true}
+          words: [no line for the JMX user, cassandra]
+      loop_control:
+        loop_var: nodetool_rejected_case
+        label: "{{ nodetool_rejected_case.name }}"
+
+    - name: Let the group change the bin folder of the fake install
+      ansible.builtin.file:
+        path: "{{ nodetool_rejected_home }}/bin"
+        mode: "0775"
+
+    - name: Run the role with the wrapper on and a bin folder the group can change
+      ansible.builtin.include_tasks: tasks/reject.yml
+      loop:
+        - name: a bin folder the group can change
+          vars: {nodetool_wrapper_enabled: true}
+          words: ["{{ nodetool_rejected_home }}/bin"]
+      loop_control:
+        loop_var: nodetool_rejected_case
+        label: "{{ nodetool_rejected_case.name }}"
+
+    - name: Give the bin folder back its mode, and nodetool to cassandra
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        owner: "{{ item.owner }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - {path: "{{ nodetool_rejected_home }}/bin", owner: root, mode: "0755"}
+        - {path: "{{ nodetool_rejected_home }}/bin/nodetool", owner: cassandra, mode: "0755"}
+
+    - name: Run the role with the wrapper on and a nodetool that root does not own
+      ansible.builtin.include_tasks: tasks/reject.yml
+      loop:
+        - name: a nodetool that cassandra owns
+          vars: {nodetool_wrapper_enabled: true}
+          words: ["{{ nodetool_rejected_home }}/bin/nodetool (cassandra)", cassandra_binary_owner]
+      loop_control:
+        loop_var: nodetool_rejected_case
+        label: "{{ nodetool_rejected_case.name }}"
+
+    # The password file in conf belongs to cassandra and is allowed. A file the
+    # tools load is not.
+    - name: Give nodetool back to root, and write a client options file that cassandra owns
+      ansible.builtin.copy:
+        dest: "{{ item.dest }}"
+        content: "{{ item.content }}"
+        owner: "{{ item.owner }}"
+        group: "{{ item.owner }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - {dest: "{{ nodetool_rejected_home }}/bin/nodetool", content: "#!/bin/sh\nexit 0\n", owner: root, mode: "0755"}
+        - {dest: "{{ nodetool_rejected_home }}/conf/jvm-clients.options", content: "# molecule\n", owner: cassandra, mode: "0640"}
+
+    - name: Run the role with the wrapper on and a client options file that cassandra owns
+      ansible.builtin.include_tasks: tasks/reject.yml
+      loop:
+        - name: a client options file that cassandra owns
+          vars: {nodetool_wrapper_enabled: true}
+          words: ["{{ nodetool_rejected_home }}/conf/jvm-clients.options (cassandra)"]
       loop_control:
         loop_var: nodetool_rejected_case
         label: "{{ nodetool_rejected_case.name }}"
@@ -50,6 +175,15 @@
       ansible.builtin.getent:
         database: group
 
-    - name: The role stopped before it created the group
+    - name: Read the files of the wrapper
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/usr/local/bin/nodetool, /usr/local/libexec/nodetool, /etc/sudoers.d/nodetool]
+      register: nodetool_rejected_files
+
+    - name: The role stopped before it changed anything
       ansible.builtin.assert:
-        that: "'nodetool' not in ansible_facts.getent_group"
+        that:
+          - "'nodetool-readers' not in ansible_facts.getent_group"
+          - "'nodetool-operators' not in ansible_facts.getent_group"
+          - nodetool_rejected_files.results | selectattr('stat.exists') | list | length == 0

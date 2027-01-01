@@ -1,82 +1,167 @@
 ---
 argument_specs:
   main:
-    short_description: Install a nodetool wrapper with a JMX password file, a group and a log record for each call
+    short_description: Give people and the AxonOps agent nodetool without the JMX password
     description:
-      - Creates a group for the people and services that may run nodetool, and a JMX password file that only this group can read.
-      - Installs a wrapper that adds the JMX login from that file, writes a syslog record for each call and runs the real nodetool.
-      - Optionally adds an auditd rule, bash completion and the tailcass alias.
+      - Optionally installs a front door for nodetool and gatekeepers that run nodetool as the Cassandra user through sudo,
+        with one command list per tier (agent, readers, operators).
+      - The gatekeepers add the JMX login of the cassandra role, connect only to the JMX of the host, write a syslog record
+        for each call and limit how many calls run at once.
+      - Optionally adds auditd rules, bash completion and the tailcass alias. See docs/roles/nodetool-security.md.
     author:
       - AxonOps Limited
     options:
-      nodetool_group:
-        type: str
-        default: nodetool
-        description: Group of the people and services that may run nodetool. Members can read the JMX password.
-      nodetool_system_users:
-        type: list
-        elements: str
-        default: [axonops, cassandra]
-        description: Service users added to the group when they exist. Missing users are skipped and listed.
-      nodetool_users:
-        type: list
-        elements: str
-        default: []
-        description: People added to the group. Each user must exist, or the role fails.
-      nodetool_jmx_user:
-        type: str
-        default: "{{ cassandra_jmx_user | default('cassandra') }}"
-        description: JMX user that the wrapper adds when the caller gives no login.
-      nodetool_jmx_password:
-        type: str
-        default: "{{ cassandra_jmx_password | default('') }}"
-        no_log: true
-        description: JMX password written to O(nodetool_credentials_file). When empty, the file is removed.
-      nodetool_jmx_port:
-        type: int
-        default: "{{ cassandra_jmx_port | default(7199) }}"
-        description: JMX port written to C(cassandra-env.sh) in O(nodetool_conf_dir).
       nodetool_cassandra_home:
         type: path
-        default: /opt/cassandra
-        description: Cassandra home with C(bin/nodetool) and C(conf/).
+        default: '{{ cassandra_install_root | default(''/opt'') }}/cassandra'
+        description: Home folder of the Cassandra tar install, with C(bin/nodetool) and C(conf/).
       nodetool_cassandra_log_dir:
         type: path
-        default: "{{ cassandra_log_dir | default('/var/log/cassandra') }}"
-        description: Folder of C(system.log), used by the tailcass alias.
-      nodetool_conf_dir:
+        default: '{{ cassandra_log_dir | default(''/var/log/cassandra'') }}'
+        description: Log folder of Cassandra, used by the tailcass alias.
+      nodetool_cassandra_user:
+        type: str
+        default: cassandra
+        description: User that runs Cassandra. The gatekeepers run nodetool as this user.
+      nodetool_jmx_user:
+        type: str
+        default: '{{ cassandra_jmx_user | default(''cassandra'') }}'
+        description: JMX user that the scripts pass with C(-u). The password file must have a line for it.
+      nodetool_jmx_password_file:
         type: path
-        default: /etc/nodetool
-        description: Configuration folder of the client. The wrapper sets it as C(CASSANDRA_CONF).
-      nodetool_credentials_file:
-        type: path
-        default: /etc/nodetool/jmx.credentials
-        description: File with the JMX user and password, passed to nodetool with C(-pwf).
+        default: '{{ cassandra_jmx_password_file | default(nodetool_cassandra_home ~ ''/conf/jmxremote.password'') }}'
+        description: JMX password file of the cassandra role, passed with C(-pwf). The role never reads or prints the password.
+      nodetool_jmx_host:
+        type: str
+        default: 127.0.0.1
+        description: JMX host that the scripts connect to. Must be a loopback address or an address of the host.
+      nodetool_jmx_port:
+        type: int
+        default: '{{ cassandra_jmx_port | default(7199) }}'
+        description: JMX port of Cassandra.
+      nodetool_java_home:
+        type: str
+        default: ''
+        description: JAVA_HOME for nodetool. Empty uses java from C(/usr/bin).
+      nodetool_wrapper_enabled:
+        type: bool
+        default: false
+        description: Install the front door, the gatekeepers and the sudo rules. When false, the role removes them.
       nodetool_wrapper_path:
         type: path
         default: /usr/local/bin/nodetool
-        description: Path of the wrapper.
+        description: Path of the front door.
+      nodetool_usr_bin_link:
+        type: str
+        default: /usr/bin/nodetool
+        description: Link to the front door, so that C(sudo nodetool) works where the secure_path of sudo has no C(/usr/local/bin).
+          Empty for no link. An existing file of another owner is left alone.
+      nodetool_libexec_dir:
+        type: path
+        default: /usr/local/libexec/nodetool
+        description: Folder of the gatekeepers.
+      nodetool_sudoers_file:
+        type: path
+        default: /etc/sudoers.d/nodetool
+        description: File of the sudo rules, in C(/etc/sudoers.d).
+      nodetool_slots_dir:
+        type: path
+        default: /run/nodetool
+        description: Folder of the lock files that limit how many commands run at once.
+      nodetool_agent_users:
+        type: list
+        elements: str
+        default:
+          - axonops
+        description: Service users that get the agent tier, by user name. Missing users are skipped.
+      nodetool_agent_commands:
+        type: list
+        elements: str
+        description: Commands of the agent tier. Read-only commands only.
+      nodetool_reader_group:
+        type: str
+        default: nodetool-readers
+        description: Group of the readers.
+      nodetool_reader_users:
+        type: list
+        elements: str
+        default: []
+        description: People added to the reader group. Each user must exist.
+      nodetool_reader_commands:
+        type: list
+        elements: str
+        default: []
+        description: Commands of the reader tier. Read-only commands only. Empty for the whole built-in read-only set.
+      nodetool_operator_group:
+        type: str
+        default: nodetool-operators
+        description: Group of the operators.
+      nodetool_operator_users:
+        type: list
+        elements: str
+        default: []
+        description: People added to the operator group. Each user must exist.
+      nodetool_operator_allow_all:
+        type: bool
+        default: true
+        description: Let operators run every command except C(sjk). When false, operators get O(nodetool_operator_commands)
+          and the read-only set.
+      nodetool_operator_commands:
+        type: list
+        elements: str
+        description: Commands of the operator tier when O(nodetool_operator_allow_all) is false.
+      nodetool_max_concurrent:
+        type: int
+        default: 4
+        description: How many commands of readers and operators may run at once on a host.
+      nodetool_agent_max_concurrent:
+        type: int
+        default: 6
+        description: How many commands of the agent tier may run at once on a host. Separate from the slots of people.
+      nodetool_max_concurrent_wait:
+        type: int
+        default: 10
+        description: Seconds a call waits for a free slot before it stops with an error.
+      nodetool_require_log:
+        type: bool
+        default: true
+        description: Refuse a call whose syslog record cannot be written.
       nodetool_log_facility:
         type: str
         default: authpriv
-        description: Syslog facility of the record for each call.
+        description: Syslog facility of the records.
       nodetool_log_tag:
         type: str
         default: nodetool
-        description: Syslog tag of the record for each call.
+        description: Syslog tag of the records.
       nodetool_auditd_enabled:
         type: bool
         default: false
-        description: When V(true), installs auditd and a rule that records each run of the real nodetool.
+        description: Write auditd rules for runs of nodetool and the scripts, changes to the scripts, the sudo rules and the
+          password file, and reads of the password file.
       nodetool_completion_enabled:
         type: bool
         default: true
-        description: When V(true), installs bash-completion and the nodetool completion script.
+        description: Install bash completion for nodetool.
       nodetool_completion_keyspaces:
         type: bool
         default: false
-        description: When V(true), sets C(NODETOOL_COMPLETE_KEYSPACES=1), so completion lists keyspaces and tables with cqlsh.
+        description: Complete keyspace and table names, with cqlsh.
       nodetool_tailcass_enabled:
         type: bool
         default: true
-        description: When V(true), adds the alias C(tailcass) for C(tail -100f) on C(system.log).
+        description: Add the tailcass alias to C(/etc/profile.d/nodetool.sh).
+      nodetool_container_virt_types:
+        type: list
+        elements: str
+        default:
+          - docker
+          - container
+          - containerd
+          - podman
+          - lxc
+          - systemd-nspawn
+        description: Virtualisation types where the audit rules are written but not loaded.
+      nodetool_running_in_container:
+        type: bool
+        description: Whether the host is a container. Computed from the facts.

@@ -42,14 +42,34 @@ cassandra_access_repair: true
 
 # File on the first host of the group that marks a repair of system_auth as pending. The role
 # writes it before it changes the replication, and removes it once every node is repaired, so
-# a failed or interrupted repair runs again on the next run.
+# a failed or interrupted repair runs again on the next run. A folder that does not exist is
+# created with owner root and mode 0700. A folder that exists is left as it is.
 cassandra_access_repair_marker: /var/lib/cassandra-access/system_auth_repair_pending
+
+# File on the first host of the group that marks a clear of the auth caches as pending. The
+# role writes it before each change of a login, role or permission, and removes it once the
+# caches of every node are cleared, so an interrupted clear runs again first on the next run.
+# The folder is handled as for cassandra_access_repair_marker.
+cassandra_access_caches_marker: /var/lib/cassandra-access/auth_caches_pending
 
 # nodetool on each node. The cassandra role sets cassandra_home_dir in the same play. A
 # separate play against a tar install needs the full path, for example
 # /opt/cassandra/bin/nodetool.
 cassandra_access_nodetool: >-
   {{ (_cassandra_access_node_home ~ '/bin/nodetool') if _cassandra_access_node_home | length > 0 else 'nodetool' }}
+
+# Run nodetool through the front door of the nodetool role (nodetool_wrapper_enabled) when a
+# node has it and only root can change it and every folder above it. It runs nodetool as the
+# Cassandra user with the JMX login of the nodetool role, so root does not run the scripts of
+# nodetool and no JMX login file is written. A command that fails through the front door stops
+# the role: it does not run nodetool as root instead. A node without a trusted front door runs
+# cassandra_access_nodetool as root, as before. false runs cassandra_access_nodetool as root on
+# every node: set it in a play, the inventory or with -e, with cassandra_access_nodetool as a
+# full path. Defaults to cassandra_nodetool_wrapper, the switch of the playbooks.
+cassandra_access_nodetool_wrapper: "{{ cassandra_nodetool_wrapper | default(true) }}"
+
+# Path of the front door. The same as nodetool_wrapper_path of the nodetool role.
+cassandra_access_nodetool_wrapper_path: "{{ nodetool_wrapper_path | default('/usr/local/bin/nodetool', true) }}"
 
 # Seconds to wait for a change of a login to take effect, after the auth caches are cleared.
 cassandra_access_cache_wait: 180

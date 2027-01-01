@@ -1,0 +1,40 @@
+---
+# Unit lookup tables for the 3.11 and 4.1 vars files, which convert values
+# such as "2s" or "10MiB" to the unit their templates expect. An empty unit
+# means a plain number, which is already in the target unit.
+
+_cassandra_ms_units:
+  ms: 1
+  s: 1000
+  m: 60000
+  h: 3600000
+  d: 86400000
+  "": 1
+_cassandra_secs_units:
+  s: 1
+  m: 60
+  h: 3600
+  d: 86400
+  "": 1
+_cassandra_kb_units:
+  KiB: 1
+  MiB: 1024
+  GiB: 1048576
+  KB: 1
+  MB: 1024
+  GB: 1048576
+  K: 1
+  M: 1024
+  G: 1048576
+  "": 1
+_cassandra_mb_units:
+  KiB: 0
+  MiB: 1
+  GiB: 1024
+  KB: 0
+  MB: 1
+  GB: 1024
+  K: 0
+  M: 1
+  G: 1024
+  "": 1

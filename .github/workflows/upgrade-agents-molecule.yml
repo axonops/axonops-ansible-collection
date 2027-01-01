@@ -61,7 +61,11 @@ jobs:
       - name: Install test dependencies.
         run: |
           pip3 install "${{ matrix.ansible }}" molecule molecule-plugins[docker] docker
-          ansible-galaxy collection install community.docker ansible.posix
+          # From GitHub, so that an outage of Ansible Galaxy does not stop the tests. Without
+          # --no-deps, ansible-galaxy asks Galaxy for a dependency that only inventory plugins use.
+          ansible-galaxy collection install --no-deps \
+            git+https://github.com/ansible-collections/community.docker.git,5.4.2 \
+            git+https://github.com/ansible-collections/ansible.posix.git,2.2.2
         working-directory: .
 
       - name: Run Molecule test

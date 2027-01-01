@@ -1,0 +1,13 @@
+---
+# Sets verify_count: the records of the front door for nodetool invalidatecredentialscache run by root.
+- name: Read the records of the front door
+  ansible.builtin.command: journalctl -t nodetool _UID=0 -o cat --no-pager
+  register: verify_journal
+  changed_when: false
+
+- name: Count the calls of invalidatecredentialscache by root
+  ansible.builtin.set_fact:
+    verify_count: >-
+      {{ verify_journal.stdout_lines
+         | select('search', '^caller=root login=root tier=direct result=allowed reason=invalidatecredentialscache ')
+         | list | length }}

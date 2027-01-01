@@ -51,6 +51,9 @@
 - name: Set the new passwords
   when: _cassandra_access_new_passwords | length > 0
   block:
+    - name: Mark the auth caches before the new passwords
+      ansible.builtin.include_tasks: caches_pending.yml
+
     - name: Set the password and the login right of each user whose login failed
       ansible.builtin.include_tasks: cql.yml
       vars:
@@ -91,6 +94,10 @@
       {{ ns.cql }}
   run_once: true
 
+- name: Mark the auth caches before the grants
+  ansible.builtin.include_tasks: caches_pending.yml
+  when: _cassandra_access_grants_cql | length > 0
+
 - name: Grant the roles
   ansible.builtin.include_tasks: cql.yml
   vars:
@@ -105,6 +112,10 @@
   ansible.builtin.include_tasks: caches.yml
   when: _cassandra_access_grants_cql | length > 0
 
+- name: Mark the auth caches before the drops
+  ansible.builtin.include_tasks: caches_pending.yml
+  when: _cassandra_access_users_drop | length > 0
+
 - name: Drop the users that are absent
   ansible.builtin.include_tasks: cql.yml
   vars:
@@ -116,4 +127,8 @@
       {% endfor %}
     _cassandra_access_cql_secret: false
     _cassandra_access_cql_changed: true
+  when: _cassandra_access_users_drop | length > 0
+
+- name: Clear the auth caches after the drops
+  ansible.builtin.include_tasks: caches.yml
   when: _cassandra_access_users_drop | length > 0

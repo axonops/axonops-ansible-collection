@@ -17,8 +17,21 @@
     _cassandra_access_host: "{{ _cassandra_access_first_host }}"
     _cassandra_access_new_passwords: []
     _cassandra_access_versions: {}
+    _cassandra_access_frontdoor: {}
   run_once: true
   when: not ansible_check_mode
+
+# With --limit, the first host may not be in the play and then has no facts. Without its address,
+# cassandra_access_address would fall back to the address of the limited host.
+- name: Read the address of the first host when the play did not
+  ansible.builtin.setup:
+    gather_subset: [network]
+  delegate_to: "{{ _cassandra_access_first_host }}"
+  delegate_facts: true
+  run_once: true
+  when:
+    - not ansible_check_mode
+    - hostvars[_cassandra_access_first_host].ansible_default_ipv4 is not defined
 
 - name: Check the tools and the node
   ansible.builtin.include_tasks: preflight.yml
@@ -28,6 +41,10 @@
   ansible.builtin.include_tasks: superuser.yml
   vars:
     _cassandra_access_phase: login
+  when: not ansible_check_mode
+
+- name: Check that the granted keyspaces, tables and roles exist
+  ansible.builtin.include_tasks: targets.yml
   when: not ansible_check_mode
 
 - name: Step 2, set the replication of system_auth

@@ -705,3 +705,74 @@
           - cassandra_libjemalloc_path == '/opt/custom/libjemalloc.so.2'
           - not verify_jemalloc_530.stat.exists
         fail_msg: a user-set cassandra_libjemalloc_path was replaced, or jemalloc 5.3.0 was built
+
+- name: Verify the cdc_raw folder (BDD)
+  hosts: all
+  gather_facts: false
+  vars:
+    cassandra_cdc_enabled: true
+  tasks:
+    - name: GIVEN a cdc_raw folder that a CDC consumer in the cassandra group writes to
+      ansible.builtin.file:
+        path: /tmp/cdc-test/existing
+        state: directory
+        owner: root
+        group: cassandra
+        mode: "0770"
+
+    - name: WHEN the role runs on the existing folder
+      ansible.builtin.include_tasks: ../../tasks/cdc-raw-dir.yml
+      vars:
+        cassandra_cdc_raw_directory: /tmp/cdc-test/existing
+
+    - name: Read the existing folder
+      ansible.builtin.stat:
+        path: /tmp/cdc-test/existing
+      register: verify_cdc_existing
+
+    - name: THEN the existing folder keeps its owner and mode
+      ansible.builtin.assert:
+        that:
+          - verify_cdc_existing.stat.pw_name == 'root'
+          - verify_cdc_existing.stat.mode == '0770'
+        fail_msg: >-
+          The role changed an existing cdc_raw folder to {{ verify_cdc_existing.stat.pw_name }}
+          {{ verify_cdc_existing.stat.mode }}
+
+    - name: WHEN the role runs with a cdc_raw folder that does not exist
+      ansible.builtin.include_tasks: ../../tasks/cdc-raw-dir.yml
+      vars:
+        cassandra_cdc_raw_directory: /tmp/cdc-test/new
+
+    - name: Read the new folder
+      ansible.builtin.stat:
+        path: /tmp/cdc-test/new
+      register: verify_cdc_new
+
+    - name: THEN the role creates it, owned by cassandra, mode 0750
+      ansible.builtin.assert:
+        that:
+          - verify_cdc_new.stat.isdir
+          - verify_cdc_new.stat.pw_name == 'cassandra'
+          - verify_cdc_new.stat.gr_name == 'cassandra'
+          - verify_cdc_new.stat.mode == '0750'
+
+    - name: WHEN CDC is off and the folder does not exist
+      ansible.builtin.include_tasks: ../../tasks/cdc-raw-dir.yml
+      vars:
+        cassandra_cdc_enabled: false
+        cassandra_cdc_raw_directory: /tmp/cdc-test/off
+
+    - name: Read the folder for CDC off
+      ansible.builtin.stat:
+        path: /tmp/cdc-test/off
+      register: verify_cdc_off
+
+    - name: THEN the role does not create it
+      ansible.builtin.assert:
+        that: not verify_cdc_off.stat.exists
+
+    - name: Remove the test folders
+      ansible.builtin.file:
+        path: /tmp/cdc-test
+        state: absent
