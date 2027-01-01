@@ -89,15 +89,15 @@ The files live under `pki_server_dir`, `/etc/cassandra/tls` by default. Each ent
 | File | Content | Owner and mode |
 |------|---------|----------------|
 | `internode.d/10-key.pem` | Key of the internode certificate (PKCS#8, not encrypted) | `pki_server_owner` (default `cassandra`), `pki_server_key_mode` (default `0600`) |
-| `internode.d/20-cert.pem` | Internode certificate, for server and client authentication | `pki_server_owner`, `pki_server_cert_mode` (default `0644`) |
-| `internode.d/30-chain.pem` | Internode CA certificate | `pki_server_owner`, `pki_server_cert_mode` |
+| `internode.d/20-cert.pem` | Internode certificate, for server and client authentication | `root`, `pki_server_cert_mode` (default `0644`) |
+| `internode.d/30-chain.pem` | Internode CA certificate | `root`, `pki_server_cert_mode` |
 | `internode.pem` | Key, certificate and chain in one file | `pki_server_owner`, `pki_server_key_mode` |
 | `client.d/...`, `client.pem` | The same for the certificate that clients see, for server authentication only | as above |
-| `internode-ca.pem` | Internode CA, then `pki_internode_extra_trusted_cas` | `pki_server_owner`, `pki_server_cert_mode` |
-| `client-ca.pem` | Client CA, then `pki_client_extra_trusted_cas` | `pki_server_owner`, `pki_server_cert_mode` |
-| `client-ca-chain.pem` | Client CA, the root CA, then `pki_client_extra_trusted_cas` | `pki_server_owner`, `pki_server_cert_mode` |
+| `internode-ca.pem` | Internode CA, then `pki_internode_extra_trusted_cas` | `root`, `pki_server_cert_mode` |
+| `client-ca.pem` | Client CA, then `pki_client_extra_trusted_cas` | `root`, `pki_server_cert_mode` |
+| `client-ca-chain.pem` | Client CA, the root CA, then `pki_client_extra_trusted_cas` | `root`, `pki_server_cert_mode` |
 
-The group of all node files is `pki_server_group` (default `cassandra`). The `<name>.d` folders are owned by `pki_server_owner`, mode `0700`. `pki_server_dir` is owned by `root` and `pki_server_group`, mode `0750`. When `/etc/cassandra` does not exist, the role creates it as `root:root`, mode `0755`.
+The group of all node files is `pki_server_group` (default `cassandra`). Only the files that hold a key belong to `pki_server_owner`. root owns the certificates, the trust files and the folders, so Cassandra can read them but not change them. The `<name>.d` folders are owned by `root`, mode `0750`. `pki_server_dir` is owned by `root` and `pki_server_group`, mode `0750`. When `/etc/cassandra` does not exist, the role creates it as `root:root`, mode `0755`.
 
 The role builds `<name>.pem` on the node with `ansible.builtin.assemble`. Before that, it sets the owner and key mode on the file, so the new file is never readable by others. `assemble` writes the file with an atomic move, so Cassandra never reads a half-written file.
 
@@ -219,7 +219,7 @@ This section is not verified against a running Cassandra here. The Molecule test
 
 - `<name>.pem` holds the key, then the certificate, then the chain. `PEMBasedSslContextFactory` reads the key and the certificates from this one file.
 - The key is an unencrypted PKCS#8 key. In file mode the `cassandra` role writes no key password when `cassandra_ssl_internode_pem_private_key_password` and `cassandra_ssl_client_pem_private_key_password` are empty, as they are by default.
-- Cassandra must be able to read the files. Cassandra runs as `cassandra`, which is the default `pki_server_owner`.
+- Cassandra must be able to read the files. Cassandra runs as `cassandra`: it owns the key files (`pki_server_owner`), and it can read the certificates, the chains and the CA files, which belong to `root` with mode `0644` (`pki_server_cert_mode`), in `<name>.d` folders that belong to `root` and the group `cassandra` (`pki_server_group`), mode `0750`.
 - The internode certificate has `clientAuth` as well as `serverAuth`. A node is a TLS client when it connects to another node. With client authentication between nodes, the other node checks this certificate.
 
 ## Files for an application

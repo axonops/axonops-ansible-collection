@@ -121,6 +121,7 @@
       ansible.builtin.package:
         name: python3-cryptography
         state: present
+        update_cache: true
       when:
         - pki_install_dependencies | bool
         - (_pki_key_stat.results + _pki_crt_stat.results) | selectattr('stat.exists') | list | length > 0
@@ -225,6 +226,7 @@
       ansible.builtin.package:
         name: python3-cryptography
         state: present
+        update_cache: true
       when: pki_install_dependencies | bool
 
     - name: Look for the parent folder of pki_server_dir
@@ -254,9 +256,9 @@
       ansible.builtin.file:
         path: "{{ pki_server_dir }}/{{ item.name }}.d"
         state: directory
-        owner: "{{ pki_server_owner }}"
+        owner: root
         group: "{{ pki_server_group }}"
-        mode: "0700"
+        mode: "0750"
       loop: "{{ pki_server_certificates }}"
       loop_control:
         label: "{{ item.name }}"
@@ -267,7 +269,7 @@
       ansible.builtin.copy:
         content: "{{ item.pems | join('\n') }}\n"
         dest: "{{ pki_server_dir }}/{{ item.name }}"
-        owner: "{{ pki_server_owner }}"
+        owner: root
         group: "{{ pki_server_group }}"
         mode: "{{ pki_server_cert_mode }}"
       loop:
@@ -369,18 +371,32 @@
       ansible.builtin.copy:
         content: "{{ item.certificate }}"
         dest: "{{ pki_server_dir }}/{{ item.item.item.name }}.d/20-cert.pem"
-        owner: "{{ pki_server_owner }}"
+        owner: root
         group: "{{ pki_server_group }}"
         mode: "{{ pki_server_cert_mode }}"
       loop: "{{ _pki_signed.results | selectattr('certificate', 'defined') | list }}"
       loop_control:
         label: "{{ item.item.item.name }}"
 
+    # A certificate that is still valid is not signed again, so this keeps its owner and mode right.
+    - name: Set the owner and the mode of the certificates that were not renewed
+      ansible.builtin.file:
+        path: "{{ pki_server_dir }}/{{ item.name }}.d/20-cert.pem"
+        state: file
+        owner: root
+        group: "{{ pki_server_group }}"
+        mode: "{{ pki_server_cert_mode }}"
+      loop: "{{ pki_server_certificates }}"
+      loop_control:
+        label: "{{ item.name }}"
+        index_var: _pki_idx
+      when: _pki_crt_stat.results[_pki_idx].stat.exists
+
     - name: Install the CA certificate of each node certificate
       ansible.builtin.copy:
         content: "{{ _pki_ca_pem[item.ca] }}\n"
         dest: "{{ pki_server_dir }}/{{ item.name }}.d/30-chain.pem"
-        owner: "{{ pki_server_owner }}"
+        owner: root
         group: "{{ pki_server_group }}"
         mode: "{{ pki_server_cert_mode }}"
       loop: "{{ pki_server_certificates }}"

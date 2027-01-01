@@ -134,7 +134,7 @@ argument_specs:
       pki_server_owner:
         type: str
         default: cassandra
-        description: Owner of the node keys and certificates. Must exist before the role runs.
+        description: Owner of the node files that hold a key. root owns the certificates, the trust files and the folders. Must exist before the role runs.
       pki_server_group:
         type: str
         default: cassandra

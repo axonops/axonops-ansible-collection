@@ -95,7 +95,7 @@ The role writes `client-ca-chain.pem` to the nodes only. A client on another hos
 | `pki_axonops_ca_passphrase` | str | `""` | Passphrase of the AxonOps CA key. Needed when it is created. |
 | `pki_server_certificates` | list of dict | `internode` (internode CA, `serverAuth` and `clientAuth`) and `client` (client CA, `serverAuth`) | Certificates on each node. Each entry has `name`, `ca` (`internode` or `client`) and `extended_key_usage` (`serverAuth`, `clientAuth`, `codeSigning`, `emailProtection`, `timeStamping`, `OCSPSigning`). |
 | `pki_server_dir` | path | `/etc/cassandra/tls` | Folder of the node files |
-| `pki_server_owner` | str | `cassandra` | Owner of the node keys, certificates and trust files. Must exist. |
+| `pki_server_owner` | str | `cassandra` | Owner of the node files that hold a key. root owns the certificates, trust files and folders. Must exist. |
 | `pki_server_group` | str | `cassandra` | Group of the node files. Must exist. |
 | `pki_server_key_mode` | str | `"0600"` | Mode of the keys and of `<name>.pem` |
 | `pki_server_cert_mode` | str | `"0644"` | Mode of the certificates and the trust files |

@@ -251,14 +251,14 @@
           - pki_verify_m[0:4] | map(attribute='pw_name') | unique == ['cassandra']
           - pki_verify_m[0:4] | map(attribute='mode') | unique == ['0600']
           - pki_verify_m[4:7] | map(attribute='mode') | unique == ['0644']
-          - pki_verify_m[7:9] | map(attribute='pw_name') | unique == ['cassandra']
-          - pki_verify_m[7:9] | map(attribute='mode') | unique == ['0700']
+          - pki_verify_m[7:9] | map(attribute='pw_name') | unique == ['root']
+          - pki_verify_m[7:9] | map(attribute='mode') | unique == ['0750']
           - pki_verify_m[9].pw_name == 'root'
           - pki_verify_m[9].gr_name == 'cassandra'
           - pki_verify_m[9].mode == '0750'
           - pki_verify_m[0:9] | map(attribute='gr_name') | unique == ['cassandra']
-          - pki_verify_m[4:7] | map(attribute='pw_name') | unique == ['cassandra']
-          - pki_verify_m[10:14] | map(attribute='pw_name') | unique == ['cassandra']
+          - pki_verify_m[4:7] | map(attribute='pw_name') | unique == ['root']
+          - pki_verify_m[10:14] | map(attribute='pw_name') | unique == ['root']
           - pki_verify_m[10:14] | map(attribute='gr_name') | unique == ['cassandra']
           - pki_verify_m[10:14] | map(attribute='mode') | unique == ['0644']
       vars:
