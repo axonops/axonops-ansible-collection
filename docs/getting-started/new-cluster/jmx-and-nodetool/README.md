@@ -2,7 +2,7 @@ Course: [new cluster on AxonOps Cloud](../cloud.md)
 
 # JMX and nodetool
 
-Give JMX a password, apply it with a restart of one node at a time, and install the `nodetool` role so that people can still run `nodetool` without typing the password.
+Give JMX a password, apply it with a restart of one node at a time, and install the `nodetool` role so that people and the AxonOps agent can run `nodetool` without knowing the password.
 
 > [!NOTE]
 > Parts of this lesson are not verified on a running cluster. The tests of the `nodetool` role use one node, and its `auditd` rule is not tested. This lesson has not been run on three nodes. The [nodetool role docs](../../../roles/nodetool.md#changing-the-jmx-password) report that a later change of the JMX password needs no restart, measured on one node in the tests of the role. This course does not repeat that check. The output in this lesson is an example and does not come from a run of this course.
@@ -12,8 +12,8 @@ Give JMX a password, apply it with a restart of one node at a time, and install 
 - Why JMX needs a password
 - A JMX password from the encrypted file, applied with a restart of one node at a time
 - Why the `nodetool` alias of the `cassandra` role is turned off
-- The `nodetool` role: a group, a wrapper, a record for each call, completion and `tailcass`
-- Who can read the JMX password
+- The `nodetool` role: a front door, tiers for operators, readers and the agent, a record for each call, completion and `tailcass`
+- Who can read the JMX password, and what the tiers allow
 - `auditd`, which is optional
 
 ## Before starting
@@ -29,8 +29,8 @@ The collection must be the version named in [What is needed](../cloud.md#what-is
 | File | Purpose |
 |---|---|
 | [`inventory/group_vars/all/vault.yml.example`](inventory/group_vars/all/vault.yml.example) | Adds the JMX password |
-| [`inventory/group_vars/cassandra.yml`](inventory/group_vars/cassandra.yml) | Adds the JMX settings, turns off the alias, and names the people who may run `nodetool` |
-| [`playbooks/cassandra.yml`](playbooks/cassandra.yml) | Adds the `nodetool` role, and waits for each node with the new `nodetool` |
+| [`inventory/group_vars/cassandra.yml`](inventory/group_vars/cassandra.yml) | Adds the JMX settings, turns off the alias, turns on the front door, and names the people who may run `nodetool` |
+| [`playbooks/cassandra.yml`](playbooks/cassandra.yml) | Adds the `nodetool` role, and waits for each node with the front door |
 
 ## Why JMX needs a password
 
@@ -63,20 +63,26 @@ Add these lines to the end of `inventory/group_vars/cassandra.yml`:
 ```yaml
 # A password for JMX, which nodetool uses. From now on nodetool needs a login.
 cassandra_jmx_password: "{{ vault_cassandra_jmx_password }}"
-# The nodetool alias of the cassandra role would bypass the nodetool wrapper.
+# Only the cassandra user can read the JMX password file.
+cassandra_jmx_password_file_mode: "0600"
+# The nodetool alias of the cassandra role would pass the JMX login itself.
 cassandra_bash_profile: false
-# People who may run nodetool. Each user must exist on every node.
-nodetool_users:
+# The nodetool front door, and the people who may run nodetool.
+# Each user must exist on every node.
+nodetool_wrapper_enabled: true
+nodetool_operator_users:
   - ubuntu
 ```
 
 | Variable | Meaning |
 |---|---|
-| `cassandra_jmx_password` | Turns on the JMX password. The `cassandra` role writes it to the password file of Cassandra, which only `root` and the `cassandra` user and group can read. The `nodetool` role reads the same variable |
-| `cassandra_bash_profile` | `false` stops the `cassandra` role from writing `/etc/profile.d/cassandra.sh`. See below |
-| `nodetool_users` | People added to the `nodetool` group. `ubuntu` is the login user of this course. Replace it with the users who may run `nodetool` |
+| `cassandra_jmx_password` | Turns on the JMX password. The `cassandra` role writes it to the password file of Cassandra, `/etc/cassandra/jmxremote.password` |
+| `cassandra_jmx_password_file_mode` | `0600`: only the `cassandra` user, the owner of the file, and `root` can read it. The default `0640` also lets the `cassandra` group read it |
+| `cassandra_bash_profile` | `false` stops the `cassandra` role from writing the `nodetool` alias. See below |
+| `nodetool_wrapper_enabled` | Turns on the front door of the `nodetool` role. It is off by default |
+| `nodetool_operator_users` | People added to the `nodetool-operators` group. `ubuntu` is the login user of this course. Replace it with the users who may run `nodetool` |
 
-The settings go in `group_vars` and not in a playbook, because several roles read `cassandra_jmx_password`: `cassandra`, `nodetool`, and `cassandra_access` in `playbooks/database-logins.yml`.
+The settings go in `group_vars` and not in a playbook, because several roles read them: `cassandra`, `nodetool`, and `cassandra_access` in `playbooks/database-logins.yml`.
 
 ### Why the alias is turned off
 
@@ -86,52 +92,70 @@ With `cassandra_bash_profile: true`, the default, and a JMX password, the `cassa
 alias nodetool='nodetool -u cassandra -pwf <the password file of Cassandra>'
 ```
 
-The alias passes a login, so the wrapper of the `nodetool` role adds none. Members of the `nodetool` group cannot read the password file of Cassandra, so their calls fail. The alias also works only in an interactive shell, not in scripts, Ansible tasks or monitoring checks.
+The alias passes a JMX login. The operator, reader and agent tiers refuse a call that brings its own login, and only the `cassandra` user can read the password file. The alias also works only in an interactive shell, not in scripts, Ansible tasks or monitoring checks.
 
-With `false`, the `cassandra` role leaves `/etc/profile.d/cassandra.sh` as it is. The file from lesson 5 stays, with the lines that add Cassandra to the path, and gets no alias. The setting must be in place in the same run that adds the JMX password. An alias written by an earlier run stays in the file: the `nodetool` role then prints a warning, and does not change the file.
+With `false`, the `cassandra` role leaves `/etc/profile.d/cassandra.sh` as it is. The file from lesson 5 stays, with the lines that add Cassandra to the path, and gets no alias: lesson 5 had no JMX password, so it wrote none. The `nodetool` role stops before any change when `cassandra_bash_profile` is `true`, or when `/etc/profile.d/cassandra.sh` holds an alias.
 
 ## The nodetool role
 
-The [`nodetool` role](../../../roles/nodetool.md) gives people and services a group instead of a password. Members run `nodetool status` with no `-u` and no `-pw`.
+The [`nodetool` role](../../../roles/nodetool.md) lets people and the AxonOps agent run `nodetool` without knowing the JMX password. `ubuntu` runs `nodetool status` with no `-u` and no `-pw`.
 
 | Item | Path |
 |---|---|
-| The `nodetool` group | Members: `cassandra`, `axonops` when it exists, and the users in `nodetool_users` |
-| A copy of the JMX login, readable by the group | `/etc/nodetool/jmx.credentials`, `root:nodetool`, mode `0640` |
-| The client settings of `nodetool` | `/etc/nodetool` |
-| The wrapper | `/usr/local/bin/nodetool`, `root:nodetool`, mode `0750` |
+| The front door | `/usr/local/bin/nodetool`, `root:root`, mode `0755` |
+| The gatekeepers, one for each tier | `/usr/local/libexec/nodetool`: `operator`, `reader`, `agent` and `direct` |
+| The `sudo` rules for the gatekeepers | `/etc/sudoers.d/nodetool` |
+| The groups | `nodetool-operators`, with the users in `nodetool_operator_users`, and `nodetool-readers`, empty in this course |
 | Bash completion | `/etc/bash_completion.d/nodetool` |
 | The `tailcass` alias | `/etc/profile.d/nodetool.sh` |
 
-For each call, the wrapper:
+The front door holds no password and no rules. It picks a tier for the caller:
 
-1. adds `-u cassandra -pwf /etc/nodetool/jmx.credentials`, unless the call gives a login of its own;
-2. writes one record to the system log, with the user, the folder and the arguments;
-3. runs the real `nodetool`, `/opt/cassandra/bin/nodetool`.
+| Caller | Tier |
+|---|---|
+| `root` and `cassandra` | direct |
+| Members of `nodetool-operators` | operator: every command but `sjk` |
+| Members of `nodetool-readers` | reader: only commands that look at the node, such as `status`, `info` and `tpstats` |
+| `axonops`, the user of the AxonOps agents | agent: the short list of commands that the agents run |
+| Everyone else | refused |
 
-`-pwf` names a file, so the password never shows on a command line or in `ps`. Users outside the group cannot run the wrapper.
+For the operator, reader and agent tiers, the front door runs the gatekeeper of the tier as `cassandra` through `sudo`. The `sudo` rules allow only the gatekeepers. For each call, the gatekeeper:
 
-The wrapper runs when `/usr/local/bin` comes before `/opt/cassandra/bin` in the path. The `cassandra` role adds its folder at the end, so `nodetool` in a login shell finds the wrapper.
+1. checks the arguments, and refuses the options that set the JMX host, port or login;
+2. checks the command against the list of the tier;
+3. checks that the program on the JMX port belongs to `cassandra`;
+4. writes a record to the system log, and does not run the call when it cannot (`nodetool_require_log`, on by default);
+5. runs the real `nodetool`, `/opt/cassandra/bin/nodetool`, with `-u cassandra -pwf /etc/cassandra/jmxremote.password`.
 
-`tailcass` is a short name for `tail -100f /var/log/cassandra/system.log`. `bash` completion fills in the commands of `nodetool` with the Tab key.
+For `root`, the direct tier first becomes `cassandra`, so nothing that `nodetool` loads runs as `root`.
 
-`axonops` is the user of the AxonOps agents, which come in lesson 13. The `cassandra` role creates that user on every run, also before any agent is installed, so the `nodetool` role adds it to the group in this lesson already. The agents start later, with the group. A running program keeps the groups it started with: a program that runs as a user before the user joins a group needs a restart to get the group.
+`-pwf` names a file, so the password never shows on a command line or in `ps`. `ubuntu` does not read the password file: only `cassandra` and `root` can, so anyone with `sudo` can.
 
-### Who can read the JMX password
+The front door runs when `/usr/local/bin` comes before `/opt/cassandra/bin` in the path. The `cassandra` role adds its folder at the end, so `nodetool` in a login shell finds the front door.
 
-Every member of the `nodetool` group can read the JMX password in `/etc/nodetool/jmx.credentials`. That is how the wrapper works, and it is a limit of this design. A member can run any `nodetool` command, including `drain`, `decommission` and `stopdaemon`. A member can also run the real `nodetool` with that file, and then the wrapper writes no record. Add only people who may do all of that.
+`tailcass` is a short name for `tail -100f /var/log/cassandra/system.log`. `bash` completion fills in the commands of `nodetool` with the Tab key. It offers every command, also those that the tier of the caller may not run: the gatekeeper refuses those when they run.
 
-The records are a log, not a control. A missing record does not prove that nobody ran `nodetool`, and the user names in a record come from the environment of the caller. See [What the records prove](../../../roles/nodetool.md#what-the-records-prove).
+The front door refuses some calls in every tier, for example arguments that start with `@`, options before the command, and `--ssl` for JMX over TLS. For those, the real `nodetool` stays at `/opt/cassandra/bin/nodetool`, and `sudo -u cassandra /opt/cassandra/bin/nodetool -u cassandra -pwf /etc/cassandra/jmxremote.password status` runs it with the login. See [Limitations](../../../roles/nodetool.md#limitations) of the `nodetool` role.
 
-### Why a group and a wrapper (opinion)
+`axonops` is the user of the AxonOps agents, which come in lesson 13. The `cassandra` role creates that user on every run, also before any agent is installed, so the `nodetool` role already writes the `sudo` rule for it in this lesson.
 
-The group, the wrapper, the records and turning off the alias are choices of the role, not Cassandra requirements. Cassandra itself only needs the JMX login on each call, which `-u` with `-pw` or `-pwf` gives.
+### What the tiers allow
 
-Why (opinion of the role): the password stays off the command line, the same `nodetool` works in scripts and checks, and each call leaves a record. The wrapper runs `nodetool` even when the record fails, because `nodetool` must work during an incident. The full list is in [Opinions](../../../roles/nodetool.md#opinions) of the `nodetool` role documentation.
+An operator can run any `nodetool` command but `sjk`, including `drain`, `decommission` and `stopdaemon`. Advice of the role: add to `nodetool_operator_users` only people who may do all of that. People who only need to look at the cluster go in `nodetool_reader_users`, and get the `nodetool-readers` group. `nodetool_operator_allow_all: false` limits operators to the list in `nodetool_operator_commands`.
+
+While Cassandra restarts, another local user can listen on the JMX port before Cassandra does and catch the login of a `nodetool` call in that moment. The check of the program on the JMX port makes the moment shorter but does not close it. See [nodetool security](../../../roles/nodetool-security.md).
+
+The records are a log, not a control. Any local user can write a line with the tag `nodetool`. Only the records of the `cassandra` and `root` users come from a gatekeeper, and the commands below read only those. See [Where the records go](../../../roles/nodetool.md#where-the-records-go).
+
+### Why a front door and tiers (opinion)
+
+The front door, the tiers, the records and turning off the alias are choices of the role, not Cassandra requirements. Cassandra itself only needs the JMX login on each call, which `-u` with `-pw` or `-pwf` gives.
+
+Why (opinion of the role): the password stays with the `cassandra` user, the same `nodetool` works in scripts and checks, each person gets only the commands of their tier, and each call leaves a record. The full list is in [Opinions](../../../roles/nodetool.md#opinions) of the `nodetool` role documentation.
 
 ### auditd (optional)
 
-`auditd` is the audit service of Linux. With `nodetool_auditd_enabled: true`, the role installs it and adds a rule that records each run of the real `nodetool`, also the runs that do not go through the wrapper. `sudo ausearch -k nodetool` lists them.
+`auditd` is the audit service of Linux. With `nodetool_auditd_enabled: true`, the role installs it and adds a rule that records each run of the real `nodetool`, also the runs that do not go through the front door. `sudo ausearch -k nodetool` lists them.
 
 `auditd` needs a virtual or physical machine. It does not run in a container. This lesson leaves it off, which is the default of the role (opinion of the role: it installs a package and does not work in containers). To turn it on, add `nodetool_auditd_enabled: true` to `inventory/group_vars/cassandra.yml` and run the playbook again. After a Cassandra upgrade, run the playbook again too: the rule holds the real path of `nodetool`, which changes with the version.
 
@@ -146,10 +170,10 @@ Change `playbooks/cassandra.yml` in two places. Add the `nodetool` role after th
     - role: axonops.axonops.nodetool
 ```
 
-The task that waits for each node now runs the wrapper. `/opt/cassandra/bin/nodetool` has no JMX login, and would fail once the password is on:
+The task that waits for each node now runs the front door. `/opt/cassandra/bin/nodetool` has no JMX login, and would fail once the password is on:
 
 ```yaml
-    # The wrapper of the nodetool role adds the JMX login.
+    # The front door of the nodetool role adds the JMX login.
     - name: Wait until this node has joined the cluster
       when: not ansible_check_mode
       ansible.builtin.command: /usr/local/bin/nodetool status
@@ -157,9 +181,9 @@ The task that waits for each node now runs the wrapper. `/opt/cassandra/bin/node
 
 The whole file is in [`playbooks/cassandra.yml`](playbooks/cassandra.yml).
 
-- The task uses the full path of the wrapper. A bare `nodetool` depends on the path of the task, and on Rocky Linux and Red Hat Enterprise Linux `sudo` does not search `/usr/local/bin`. The full path works on all of them.
-- The task runs as root, which can run the wrapper without being in the group. Each try writes a record, with `user=root` and the login user of Ansible after `login=`.
-- `playbooks/database-logins.yml` does not change. The `cassandra_access` role reads `cassandra_jmx_password` from `group_vars`, and passes the JMX login to `/opt/cassandra/bin/nodetool` itself, from a temporary file.
+- The task uses the full path of the front door. A bare `nodetool` depends on the path of the task. The full path works on every distribution.
+- The task runs as `root`, so it uses the direct tier. Each try writes a record with `caller=root` and `tier=direct`.
+- `playbooks/database-logins.yml` does not change. From now on the `cassandra_access` role finds the front door on each node and runs `nodetool` through it, so it writes no JMX login file. When a call through the front door fails, the role stops. It does not go back to running `/opt/cassandra/bin/nodetool` as `root`.
 
 ## Run it
 
@@ -167,7 +191,7 @@ The whole file is in [`playbooks/cassandra.yml`](playbooks/cassandra.yml).
 ansible-playbook playbooks/cassandra.yml
 ```
 
-`serial: 1` from lesson 9 does the work one node at a time. On `cass-01`, the `cassandra` role writes the password file and the new JMX settings, and the `nodetool` role installs its files. Then the handler restarts Cassandra: turning on the JMX password needs a restart. The playbook waits until `cass-01` is `UN` again, through the wrapper, and then goes on with `cass-02` and `cass-03`.
+`serial: 1` from lesson 9 does the work one node at a time. On `cass-01`, the `cassandra` role writes the password file and the new JMX settings, and the `nodetool` role installs its files. Then the handler restarts Cassandra: turning on the JMX password needs a restart. The playbook waits until `cass-01` is `UN` again, through the front door, and then goes on with `cass-02` and `cass-03`.
 
 `FAILED - RETRYING: [cass-01]: Wait until this node has joined the cluster` is normal during the restart. The recap shows `failed=0`.
 
@@ -178,16 +202,16 @@ ansible-playbook playbooks/cassandra.yml
 
 ### Log in again
 
-A new member of a group gets the group at the next login. A shell keeps the groups it started with, so the SSH session that was open during the run does not have `nodetool` yet. Log out of `cass-02`, and in again:
+A new member of a group gets the group at the next login. A shell keeps the groups it started with, so the SSH session that was open during the run does not have `nodetool-operators` yet. Log out of `cass-02`, and in again:
 
 ```bash
 ssh ubuntu@192.0.2.22
 id
 ```
 
-`id` lists `nodetool` among the groups.
+`id` lists `nodetool-operators` among the groups.
 
-### nodetool works for a member
+### nodetool works for an operator
 
 ```bash
 nodetool status
@@ -201,16 +225,16 @@ All three nodes show `UN`, without `-u` or a password. `type nodetool` shows tha
 sudo -u nobody nodetool status
 ```
 
-The user `nobody` is not in the group, so the call is expected to be refused. An example of the output, not from a run of this course:
+The user `nobody` has no tier, so the call is expected to be refused. An example of the output, not from a run of this course:
 
 ```text
-sudo: unable to execute /usr/local/bin/nodetool: Permission denied
+nodetool: nobody is not in the nodetool-operators or nodetool-readers group. A user added to a group must log in again.
 ```
 
 The real `nodetool` without a login is refused by JMX:
 
 ```bash
-sudo /opt/cassandra/bin/nodetool status
+sudo -u cassandra /opt/cassandra/bin/nodetool status
 ```
 
 An example of the output, not from a run of this course:
@@ -219,7 +243,15 @@ An example of the output, not from a run of this course:
 nodetool: Failed to connect to '127.0.0.1:7199' - SecurityException: 'Authentication failed! Credentials required'.
 ```
 
-The command uses `sudo`, because the settings in the `conf` folder of Cassandra are for the `cassandra` group only. Without `sudo`, the call can fail on those files first, before it reaches JMX.
+The command runs as `cassandra`, because the settings in the `conf` folder of Cassandra are for the `cassandra` group only. As `ubuntu`, the call can fail on those files first, before it reaches JMX.
+
+`ubuntu` cannot read the password file:
+
+```bash
+cat /etc/cassandra/jmxremote.password
+```
+
+It prints `Permission denied`.
 
 ### No password in ps
 
@@ -232,10 +264,10 @@ ps -eo user,args | grep -i '[n]odetool'
 wait
 ```
 
-The lines show `-u cassandra -pwf /etc/nodetool/jmx.credentials`: the name of the file, not the password. An example of a line, shortened, not from a run of this course:
+The lines show `-u cassandra -pwf /etc/cassandra/jmxremote.password`: the name of the file, not the password. The Java process runs as `cassandra`. An example of a line, shortened, not from a run of this course:
 
 ```text
-ubuntu   java ... org.apache.cassandra.tools.NodeTool -p 7199 -u cassandra -pwf /etc/nodetool/jmx.credentials repair --full system_auth
+cassandra java ... org.apache.cassandra.tools.NodeTool -h 127.0.0.1 -p 7199 -u cassandra -pwf /etc/cassandra/jmxremote.password repair --full system_auth
 ```
 
 `-p 7199` is the JMX port, not a password. The shell also prints lines about the background job, such as `[1] 12345` and `Done`, which can be ignored. The repair of `system_auth` takes a few seconds. If `ps` prints nothing, the repair finished before it. Run the four lines again with `sleep 1`.
@@ -243,22 +275,18 @@ ubuntu   java ... org.apache.cassandra.tools.NodeTool -p 7199 -u cassandra -pwf 
 ### A record for each call
 
 ```bash
-sudo journalctl -t nodetool -n 3 -o cat
+sudo journalctl -t nodetool _UID="$(id -u cassandra)" _UID=0 -n 3 -o cat
 ```
 
 An example of a record, not from a run of this course:
 
 ```text
-user=ubuntu login=ubuntu cwd=/home/ubuntu added_login=yes args=status
+caller=ubuntu login=ubuntu tier=operator result=allowed reason=status argc=1 args="status"
 ```
 
-With `rsyslog`, the same records are also in `/var/log/auth.log` on Ubuntu and Debian, and in `/var/log/secure` on Rocky Linux and Red Hat Enterprise Linux:
+With `rsyslog`, the same records are also in `/var/log/auth.log` on Ubuntu and Debian, and in `/var/log/secure` on Rocky Linux and Red Hat Enterprise Linux. Those files do not show which user wrote a line, so the command above reads the journal.
 
-```bash
-sudo grep 'nodetool:' /var/log/auth.log | tail -n 3
-```
-
-`added_login=yes` means that the wrapper added the JMX login. The calls of Ansible from the run show `user=root`.
+The calls of Ansible from the run show `caller=root` and `tier=direct`.
 
 ### Completion and tailcass
 
@@ -295,23 +323,23 @@ Then check that the playbook of lesson 10 still works with the JMX password:
 ansible-playbook playbooks/database-logins.yml
 ```
 
-The recap should show `changed=0` and `failed=0`.
+The recap should show `changed=0` and `failed=0`. Its `nodetool` calls now go through the front door, so each writes a record with `tier=direct`.
 
 ## If something goes wrong
 
 | Symptom | Cause |
 |---|---|
-| `nodetool: Permission denied` for `ubuntu` | The shell started before `ubuntu` joined the group. Log out and in again |
-| `Authentication failed! Credentials required` from `nodetool` in a login shell | `nodetool` is not the wrapper. Check `type nodetool`, and that `/usr/local/bin` comes before `/opt/cassandra/bin` in `echo $PATH` |
-| `nodetool` in a login shell fails, and the run printed `WARNING: /etc/profile.d/cassandra.sh has alias nodetool=` | An earlier run wrote the alias. Remove the `alias nodetool=` line from `/etc/profile.d/cassandra.sh` on each node by hand, then log in again |
-| `These users in nodetool_users do not exist on cass-01: ...` | A name in `nodetool_users` is not a user on that node |
-| `nodetool_jmx_password must not contain whitespace.` | The JMX password holds a space |
+| `nodetool: ubuntu is not in the nodetool-operators or nodetool-readers group` | The shell started before `ubuntu` joined the group. Log out and in again |
+| `nodetool: ubuntu may not run ...` | The command is not in the list of the tier of `ubuntu`. The message names the list |
+| `Authentication failed! Credentials required` from `nodetool` in a login shell | `nodetool` is not the front door. Check `type nodetool`, and that `/usr/local/bin` comes before `/opt/cassandra/bin` in `echo $PATH` |
+| The run stops with `The nodetool wrapper needs cassandra_bash_profile: false` | `cassandra_bash_profile: false` is missing from `inventory/group_vars/cassandra.yml` |
+| The run stops with `... still has the nodetool alias of the cassandra role in /etc/profile.d/cassandra.sh` | An earlier run wrote the alias. Remove only that line on the node, `sudo sed -i '/^[[:space:]]*alias nodetool=/d' /etc/profile.d/cassandra.sh`, then run again. The file also adds Cassandra to the path, so it stays |
+| The run stops and names users of `nodetool_operator_users` | A name in `nodetool_operator_users` is not a user on that node |
 | A node never becomes `UN` after the restart | Run `sudo journalctl -u cassandra` and read `/var/log/cassandra/system.log` on that node |
-| `sudo nodetool` reports `command not found` on Rocky Linux | `sudo` there does not search `/usr/local/bin`. Use `sudo /usr/local/bin/nodetool` |
-| `nodetool version failed on ...` from `playbooks/database-logins.yml` | The JMX settings in `group_vars` differ from the password file on the node. Run `playbooks/cassandra.yml` first |
+| `playbooks/database-logins.yml` stops with `It ran through the nodetool front door` | A call through the front door failed. The message gives the error. `sudo journalctl -t nodetool -n 5 -o cat` on that node shows the record of the call |
 
 ## Next
 
-The next lessons of this course are not written yet. Go back to the [course page](../cloud.md).
+Next: [AxonOps Cloud account](../../existing-cluster/cloud-account/), then [Connect to AxonOps Cloud](../connect-to-cloud/).
 
-Further reading: [`nodetool` role](../../../roles/nodetool.md), [`cassandra` role, JMX Authentication](../../../roles/cassandra.md#jmx-authentication)
+Further reading: [`nodetool` role](../../../roles/nodetool.md), [nodetool security](../../../roles/nodetool-security.md), [`cassandra` role, JMX Authentication](../../../roles/cassandra.md#jmx-authentication)

@@ -5,7 +5,7 @@
   serial: 1
   any_errors_fatal: true
   tasks:
-    # The wrapper of the nodetool role adds the JMX login.
+    # The front door of the nodetool role adds the JMX login.
     - name: Stop here if any node is not up and normal
       ansible.builtin.command: /usr/local/bin/nodetool status
       register: ring

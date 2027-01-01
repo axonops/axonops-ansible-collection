@@ -12,7 +12,7 @@ Add the `agent` role to the Cassandra playbook, with the AxonOps Cloud settings,
 - The two parts of the agent, and the settings for AxonOps Cloud
 - Why the `agent` role runs before the `cassandra` role
 - A rolling restart through the playbook of lesson 9
-- The `axonops` user and the `nodetool` group
+- The `axonops` user and the agent tier of `nodetool`
 - What to check when the agent cannot connect
 
 ## Before starting
@@ -85,13 +85,13 @@ Why this order:
 
 - `cassandra-env.sh` loads the Java agent at every start of Cassandra. On a new server, the `cassandra` role starts Cassandra in one of its own tasks. The Java agent must be installed by then. Lesson 16 adds such a server.
 - The `cassandra` role puts the `axonops` user in the `cassandra` group, and the `cassandra` user in the `axonops` group, so that the two agents can read each other's files. When it has to change the groups of `axonops` while `axon-agent` runs, it stops `axon-agent` first and starts it again afterwards.
-- The `nodetool` role adds `axonops` to the `nodetool` group, which lets the agent run the wrapper of lesson 11. It needs the user, which the `cassandra` role creates.
+- The `nodetool` role gives `axonops` the agent tier of the front door of lesson 11, by user name. Its `sudo` rule needs the user, which the `cassandra` role creates.
 
-## The axonops user and the nodetool group
+## The axonops user and the agent tier
 
-The `cassandra` role creates the `axonops` user on every run, also before any agent is installed. In lesson 11 the `nodetool` role therefore already added `axonops` to the `nodetool` group. `axon-agent` starts for the first time in this run, after that change, so it has the group from its start.
+The `cassandra` role creates the `axonops` user on every run, also before any agent is installed. In lesson 11 the `nodetool` role therefore already wrote the `sudo` rule that gives `axonops` the agent tier. The tier goes by user name, not by group, so a running `axon-agent` can use it at once, with no restart.
 
-A running program keeps the groups it started with. The `nodetool` role does not restart `axon-agent` when it adds `axonops` to the group. In this run that does not matter: the package install notifies the handler `Restart axon-agent`, and Ansible runs the handlers after all the roles, so after the `nodetool` role. In a later run where only the group changes, restart the agent by hand on each node: `sudo systemctl restart axon-agent`. A restart of `axon-agent` does not restart Cassandra.
+The agent tier allows only the commands in `nodetool_agent_commands`, the ones that the AxonOps agents run. The agent does not read the JMX password: the gatekeeper adds the login. This holds because lesson 11 sets `cassandra_jmx_password_file_mode: "0600"`. With the default `0640`, the `cassandra` group, and so `axonops`, can read the file.
 
 ## Run it
 
@@ -143,8 +143,8 @@ ps -o supgrp= -p "$(systemctl show -p MainPID --value axon-agent)"
 ```
 
 - The first command shows a path under `/usr/share/axonops/`: Cassandra runs the Java agent. Without `| grep axonops`, it also shows the `jamm` agent that Cassandra always loads.
-- `id axonops` lists the groups `cassandra` and `nodetool`.
-- The last command lists the groups of the running `axon-agent`. It is expected to list `cassandra` and `nodetool` too. Without `nodetool`, restart the agent with `sudo systemctl restart axon-agent`.
+- `id axonops` lists the group `cassandra`.
+- The last command lists the groups of the running `axon-agent`. It is expected to list `cassandra` too.
 
 ### The console
 
@@ -174,7 +174,7 @@ What the collection holds for each, as far as this course can tell:
 
 - **CQL with TLS.** The `agent` role has no variable for a CA file for CQL. `axon_agent_tls_cafile` is for the connection to the AxonOps server, not for Cassandra. The CA chain of the nodes is `/etc/cassandra/tls/client-ca-chain.pem`. Its folder is open to the `cassandra` group, which `axonops` is a member of, so the agent can read that file. The keys in the folder are for the `cassandra` user only.
 - **A CQL login.** The `agent` role has no variable for a CQL user or password. The [`cassandra_access` role](../../../roles/cassandra_access.md#the-order) warns that a CQL login of the agent as `cassandra` breaks once `cassandra` is disabled. If the agent needs a CQL login, give it a user of its own with only the rights it needs, in `cassandra_access_users` of lesson 10, not `dbadmin` (opinion of the `cassandra_access` role).
-- **The JMX password.** The `agent` role has no variable for a JMX login. The `nodetool` role puts `axonops` in the `nodetool` group, so the wrapper of lesson 11 adds the JMX login for the agent when the agent runs `/usr/local/bin/nodetool`. Whether the agent runs `nodetool`, and with which path, is not checked here.
+- **The JMX password.** The `agent` role has no variable for a JMX login. The `nodetool` role gives `axonops` the agent tier, so the front door of lesson 11 adds the JMX login when the agent runs `/usr/local/bin/nodetool`, for the commands of that tier. Whether the agent runs `nodetool`, and with which path, is not checked here.
 - **The P-384 group.** Lesson 9 sets `-Djdk.tls.namedGroups=secp384r1` for the whole Java process of Cassandra, and the Java agent runs inside that process. The [AxonOps agent setup](https://axonops.com/docs/get_started/agent_setup/) says that the Java agent "reaches out directly to the AxonOps Agent binary". It does not say how. If that connection uses TLS, the setting applies to it as well. This is something to check, not a known fault. `axon-agent` is a separate program, so the setting does not apply to its connection to AxonOps Cloud.
 
 The `axon-agent.yml` that the `agent` role writes holds no settings for CQL or JMX. If the log shows errors about CQL, a login, JMX or TLS, contact AxonOps support, with the lines from the log. Do not turn TLS, the logins or the JMX password off to make the agent connect.

@@ -32,7 +32,7 @@
     - name: Apply any pending restart now
       ansible.builtin.meta: flush_handlers
 
-    # The wrapper of the nodetool role adds the JMX login.
+    # The front door of the nodetool role adds the JMX login.
     - name: Wait until this node has joined the cluster
       when: not ansible_check_mode
       ansible.builtin.command: /usr/local/bin/nodetool status

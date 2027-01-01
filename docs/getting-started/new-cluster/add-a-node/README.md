@@ -80,7 +80,7 @@ ansible-playbook playbooks/cassandra.yml --limit cass-04
 The playbook of lesson 13 runs on `cass-04` only:
 
 1. The `pre_tasks` create the `cassandra` user and the certificates of `cass-04`. The node makes its keys, and the CA on the control node signs them. The output shows these tasks as `cass-04 -> localhost`.
-2. The roles install Java, the agents, Cassandra and the `nodetool` wrapper, in the order that [lesson 13](../connect-to-cloud/#the-playbook) explains.
+2. The roles install Java, the agents, Cassandra and the `nodetool` front door, in the order that [lesson 13](../connect-to-cloud/#the-playbook) explains.
 3. The `cassandra` role starts Cassandra with TLS, the JMX password and the Java agent. The node contacts `cass-01`, its seed, and joins the cluster.
 4. The handlers run after the roles. On a new server they restart Cassandra once more, as for the new nodes of lesson 9. The node can still be joining at that point. The playbook then waits, as below, for up to 10 minutes.
 5. The playbook waits until `cass-04` is `UN` and accepts client connections.
@@ -127,7 +127,7 @@ nodetool status shop
 
 The keyspace `shop` keeps three copies in `dc1`, so the `Owns (effective)` column adds up to 300%, spread over four nodes.
 
-The new node uses the JMX password and the `nodetool` wrapper like the others. On `cass-04`, `nodetool status` works for `ubuntu`, after a new login. The AxonOps Cloud console is expected to list four nodes for the cluster `learning`. On `cass-04`, `sudo grep bootstrapped /var/log/axonops/axon-agent.log` shows `agent bootstrapped successfully`, as in [lesson 13](../connect-to-cloud/#the-agent-log).
+The new node uses the JMX password and the `nodetool` front door like the others. On `cass-04`, `nodetool status` works for `ubuntu`, after a new login. The AxonOps Cloud console is expected to list four nodes for the cluster `learning`. On `cass-04`, `sudo grep bootstrapped /var/log/axonops/axon-agent.log` shows `agent bootstrapped successfully`, as in [lesson 13](../connect-to-cloud/#the-agent-log).
 
 <!-- TODO(owner): say whether an AxonOps Cloud plan limits the number of nodes, and what the console or the agent log shows when the limit is reached. -->
 
@@ -158,7 +158,7 @@ The Apache Cassandra documentation says: "Run `nodetool cleanup` on the nodes th
   serial: 1
   any_errors_fatal: true
   tasks:
-    # The wrapper of the nodetool role adds the JMX login.
+    # The front door of the nodetool role adds the JMX login.
     - name: Stop here if any node is not up and normal
       ansible.builtin.command: /usr/local/bin/nodetool status
       register: ring
@@ -173,7 +173,7 @@ The Apache Cassandra documentation says: "Run `nodetool cleanup` on the nodes th
 
 - `serial: 1` runs the cleanup on one node at a time, so only one node does the extra work at once.
 - The first task stops the run when a node is not `UN`. `groups['cassandra']` counts every server of the inventory, also with `--limit`, so all four nodes must be `UN`.
-- Both tasks use the wrapper of lesson 11, which adds the JMX login. Each call writes a record to the system log of the node.
+- Both tasks use the front door of lesson 11, which adds the JMX login. They run as `root`, so they use the direct tier. Each call writes a record to the system log of the node.
 - `changed_when: true` reports the cleanup as a change, because Ansible cannot tell whether it removed anything.
 
 Run it on the old nodes:
@@ -187,13 +187,13 @@ The new node holds only the ranges it owns, so it needs no cleanup. The recap sh
 On `cass-02`, the record of the call:
 
 ```bash
-sudo journalctl -t nodetool -o cat | grep cleanup
+sudo journalctl -t nodetool _UID=0 -o cat | grep cleanup
 ```
 
 An example of a record, not from a run of this course:
 
 ```text
-user=root login=ubuntu cwd=/home/ubuntu added_login=yes args=cleanup
+caller=root login=ubuntu tier=direct result=allowed reason=cleanup argc=1 args="cleanup"
 ```
 
 The cleanup does not restart Cassandra. Run the first `diff` of the last section again to see that.
