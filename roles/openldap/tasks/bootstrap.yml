@@ -127,6 +127,18 @@
         path: "{{ _openldap_config_root }}/axonops-bootstrap.ldif"
         state: absent
 
+# The directory created above inherits the label of /etc/openldap, which slapd may
+# not write to. Outside the block, so that it also repairs a host where an
+# earlier run stopped after the bootstrap.
+- name: Restore the SELinux labels of cn=config
+  ansible.builtin.command:
+    argv: [restorecon, -R, -v, "{{ _openldap_config_root }}/slapd.d"]
+  register: _openldap_restorecon
+  changed_when: _openldap_restorecon.stdout | length > 0
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled'
+
 - name: Create data directory
   ansible.builtin.file:
     path: "{{ openldap_data_dir }}"
