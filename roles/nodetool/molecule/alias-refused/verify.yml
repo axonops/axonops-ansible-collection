@@ -1,0 +1,46 @@
+---
+# Checks that the role stopped, left the file of the cassandra role alone
+# and installed nothing.
+- name: Verify that the role refuses the alias and keeps cassandra.sh
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the profile file of the cassandra role
+      ansible.builtin.stat:
+        path: /etc/profile.d/cassandra.sh
+        checksum_algorithm: sha256
+      register: nodetool_verify_profile
+
+    - name: Read the checksum from prepare.yml
+      ansible.builtin.slurp:
+        src: /root/molecule-cassandra-profile.sha256
+      register: nodetool_verify_profile_before
+
+    - name: The file still holds the alias and is unchanged
+      ansible.builtin.assert:
+        that:
+          - nodetool_verify_profile.stat.exists
+          - nodetool_verify_profile.stat.checksum == (nodetool_verify_profile_before.content | b64decode | trim)
+
+    - name: The file still holds the alias
+      ansible.builtin.command: grep -c '^alias nodetool=' /etc/profile.d/cassandra.sh
+      changed_when: false
+
+    - name: Read the files of the wrapper
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/local/bin/nodetool
+        - /usr/local/libexec/nodetool
+        - /etc/sudoers.d/nodetool
+      register: nodetool_verify_wrapper
+
+    - name: Read the groups
+      ansible.builtin.getent:
+        database: group
+
+    - name: The role stopped before it changed anything
+      ansible.builtin.assert:
+        that:
+          - nodetool_verify_wrapper.results | selectattr('stat.exists') | list | length == 0
+          - "'nodetool-readers' not in ansible_facts.getent_group"

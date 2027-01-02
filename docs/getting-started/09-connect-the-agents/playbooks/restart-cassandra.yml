@@ -1,0 +1,45 @@
+---
+- name: Restart Cassandra one node at a time
+  hosts: cassandra
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    nodetool: /opt/cassandra/bin/nodetool
+  tasks:
+    - name: Stop here if any node is already down
+      ansible.builtin.command: "{{ nodetool }} status"
+      register: before
+      check_mode: false
+      changed_when: false
+      failed_when: before.rc != 0 or before.stdout_lines | select('match', 'UN ') | length != groups['cassandra'] | length
+
+    - name: Stop here if node_ip does not accept client connections
+      ansible.builtin.wait_for:
+        host: "{{ node_ip }}"
+        port: 9042
+        timeout: 10
+
+    - name: Flush writes to disk and stop accepting requests
+      ansible.builtin.command: "{{ nodetool }} drain"
+      changed_when: true
+
+    - name: Restart Cassandra
+      ansible.builtin.service:
+        name: cassandra
+        state: restarted
+
+    - name: Wait until Cassandra accepts client connections
+      ansible.builtin.wait_for:
+        host: "{{ node_ip }}"
+        port: 9042
+        timeout: 600
+
+    - name: Wait until every node is up
+      ansible.builtin.command: "{{ nodetool }} status"
+      register: ring
+      check_mode: false
+      changed_when: false
+      until: ring.rc == 0 and ring.stdout_lines | select('match', 'UN ') | length == groups['cassandra'] | length
+      retries: 60
+      delay: 10

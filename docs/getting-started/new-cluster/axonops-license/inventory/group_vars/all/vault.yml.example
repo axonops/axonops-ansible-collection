@@ -1,0 +1,12 @@
+---
+vault_pki_root_ca_passphrase: "ReplaceWithALongRandomPassphrase1"
+vault_pki_internode_ca_passphrase: "ReplaceWithALongRandomPassphrase2"
+vault_pki_client_ca_passphrase: "ReplaceWithALongRandomPassphrase3"
+vault_cassandra_superuser_password: "ReplaceWithALongRandomPassword4"
+vault_shop_report_password: "ReplaceWithALongRandomPassword5"
+vault_shop_app_password: "ReplaceWithALongRandomPassword6"
+vault_ops_dba_password: "ReplaceWithALongRandomPassword7"
+vault_cassandra_jmx_password: "ReplaceWithALongRandomPassword8"
+# AxonOps license, from lesson 12 of the self-hosted course
+vault_axonops_org_name: "example-org"
+vault_axonops_license_key: ""

@@ -1,0 +1,22 @@
+---
+# The cdc_raw folder, when CDC is on (cassandra_cdc_enabled). The role creates it when it is
+# missing, as cassandra:cassandra 0750, so Cassandra does not create it with its own umask.
+# An existing folder keeps its owner and mode: a CDC consumer that runs as another user may need
+# group write to delete the files it has read.
+- name: Read the cdc_raw folder
+  ansible.builtin.stat:
+    path: "{{ cassandra_cdc_raw_directory }}"
+    get_checksum: false
+  register: _cassandra_cdc_raw_stat
+  when: cassandra_cdc_enabled | bool
+
+- name: Create the cdc_raw folder
+  ansible.builtin.file:
+    path: "{{ cassandra_cdc_raw_directory }}"
+    mode: "0750"
+    owner: "cassandra"
+    group: "cassandra"
+    state: directory
+  when:
+    - cassandra_cdc_enabled | bool
+    - not _cassandra_cdc_raw_stat.stat.exists

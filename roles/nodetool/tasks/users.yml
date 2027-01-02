@@ -1,0 +1,38 @@
+---
+# validate.yml read the users and checked that the people exist.
+- name: Create the reader and operator groups
+  ansible.builtin.group:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - "{{ nodetool_reader_group }}"
+    - "{{ nodetool_operator_group }}"
+  register: _nodetool_groups
+
+# append: true keeps the other groups of each user. The role never removes a
+# user from a group and never creates a home folder. In check mode on a new
+# host the groups do not exist yet, so the user module would fail: skip it.
+- name: Add the readers to the reader group
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: "{{ nodetool_reader_group }}"
+    append: true
+    create_home: false
+  loop: "{{ nodetool_reader_users }}"
+  when: not (ansible_check_mode and _nodetool_groups.changed)
+
+- name: Add the operators to the operator group
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: "{{ nodetool_operator_group }}"
+    append: true
+    create_home: false
+  loop: "{{ nodetool_operator_users }}"
+  when: not (ansible_check_mode and _nodetool_groups.changed)
+
+- name: List the agent users that are skipped
+  ansible.builtin.debug:
+    msg: >-
+      These users in nodetool_agent_users do not exist and get no sudo rule:
+      {{ nodetool_agent_users | difference(_nodetool_agent_users_present) | join(', ') }}
+  when: nodetool_agent_users | difference(_nodetool_agent_users_present) | length > 0

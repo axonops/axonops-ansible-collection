@@ -185,7 +185,7 @@ Each OS family needs one more workaround:
 
 | Role | Online source | Offline approach |
 |------|---------------|------------------|
-| `cassandra` | `downloads.apache.org`, cqlai from GitHub, cqlsh virtualenv from PyPI | The tarball and its `.sha512` are copied to the host and `cassandra_download_url: file://...` points at the tarball. `cassandra_cqlai_binary` points at the cqlai package in the bundle. `cassandra_cqlsh_venv_enabled: false` |
+| `cassandra` | `downloads.apache.org`, cqlai from GitHub, cqlsh virtualenv from PyPI | The tarball and its `.sha512` are copied to the host and `cassandra_download_url: file://...` points at the tarball. `cassandra_cqlai_binary` points at the cqlai package in the bundle. `cassandra_cqlsh_venv_enabled: false`. `cassandra_jemalloc_source: os` (the default) installs jemalloc from the OS mirror (EPEL on RHEL) |
 | `opensearch` | `artifacts.opensearch.org`, tlstool from Maven Central | The tarball and its `.sha512` are copied to the host. `opensearch_download_url: file://...` and `opensearch_tlstool_local_archive` point at the copies |
 | `java` | OS repositories, or Zulu from Azul | The role always adds Azul's online repository on EL10, on Debian 13+ and on Ubuntu, so there the playbook skips it and installs the bundled Zulu 17 package. Debian 13 has no OpenJDK 17. EL8/9 and Debian 12 use the distro OpenJDK 17 through the role |
 | `openldap` | OS repositories (+ `epel-release` on RHEL) | `openldap_install_epel: false`. EPEL must already be configured on RHEL |
@@ -321,6 +321,10 @@ These variables are specific to this example. The usual role variables, such as 
 | `cassandra_cqlai_version` | string | `0.4.4` | `0.4.4` |
 | `opensearch_version` | string | `3.8.0` | `3.9.0` |
 | `axon_agent_ntp_server` | string | unset (`pool.ntp.org`) | `ntp.example.internal` |
+| `axonops_version_check_enabled` | bool | `false` in this playbook (`true` in the roles) | `true` |
+| `axonops_version_check_url` | string | `https://version.axonops.cloud/api/public/versions` | `https://mirror.example.internal/axonops/versions.json` |
+| `apache_version_check_enabled` | bool | `false` in this playbook (`true` in the roles) | `true` |
+| `apache_version_check_url` | string | `https://projects.apache.org/json/foundation/releases.json` | `https://mirror.example.internal/apache/releases.json` |
 | `AXON_SERVER_LICENSE_KEY` | environment variable | none, required | `export AXON_SERVER_LICENSE_KEY=...` |
 | `OPENSEARCH_ADMIN_PASSWORD` | environment variable | none, required | `export OPENSEARCH_ADMIN_PASSWORD=...` |
 | `ldap_directory` | dict | sample values | see [Login](#login) |
@@ -329,6 +333,10 @@ These variables are specific to this example. The usual role variables, such as 
 | `LDAP_SUPERUSER_PASSWORD`, `LDAP_ADMIN_USER_PASSWORD`, `LDAP_READONLY_PASSWORD`, `LDAP_BACKUP_PASSWORD` | environment variables | none, required with `install_openldap` | `export LDAP_ADMIN_USER_PASSWORD=...` |
 
 Set the dashboard version with `offline_dash_version`, not `axon_dash_version`. The OS family files derive `axon_dash_version` from it: on Debian it must stay empty, as explained in [How It Works](#how-it-works). The playbook also builds the package paths (`axon_agent_download_path`, `cassandra_cqlai_binary` and the rest) from these versions. You do not need to set them.
+
+The agent, server and dash roles compare the pinned versions with the latest AxonOps releases from the public AxonOps version service. The request runs from the control node. In an air-gapped network it gives up after at most 5 seconds, prints `Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.` and the play goes on. This playbook sets `axonops_version_check_enabled: false`, so no request is made. To get the hints from an internal mirror that serves the same JSON object, set `axonops_version_check_enabled: true` and `axonops_version_check_url` to the mirror. See [version_check](../../docs/roles/version_check.md).
+
+The cassandra role also compares `cassandra_version` with the latest Apache Cassandra releases, from the public `releases.json` of the Apache projects. Without access it also gives up after at most 5 seconds, prints `Could not check the latest Apache releases at <url>: <reason>. No Apache version hints are shown.` and the play goes on. This playbook sets `apache_version_check_enabled: false`, so no request is made. To get the hints, host a copy of `releases.json` (the full file, or one trimmed to the `cassandra` and `kafka` keys), then set `apache_version_check_enabled: true` and `apache_version_check_url` to the copy. The `kafka` role runs the same check.
 
 ## Verification
 

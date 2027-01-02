@@ -1,0 +1,4 @@
+---
+vault_pki_root_ca_passphrase: "ReplaceWithALongRandomPassphrase1"
+vault_pki_internode_ca_passphrase: "ReplaceWithALongRandomPassphrase2"
+vault_pki_client_ca_passphrase: "ReplaceWithALongRandomPassphrase3"

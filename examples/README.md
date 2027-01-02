@@ -2,6 +2,8 @@
 
 This directory contains example playbooks demonstrating how to use the AxonOps Ansible Collection to deploy and manage Apache Cassandra clusters with AxonOps monitoring.
 
+New to Ansible? Start with the [getting started course](../docs/getting-started/README.md), which explains each step and uses its own files.
+
 ## Available Examples
 
 ### Agent Deployment

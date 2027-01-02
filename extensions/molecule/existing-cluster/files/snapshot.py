@@ -5,7 +5,9 @@ import hashlib, json, os, subprocess, sys
 
 SCAN = ["/etc", "/opt", "/srv", "/usr/local", "/usr/share/axonops", "/usr/share/keyrings",
         "/usr/lib/systemd/system", "/var/lib/axonops", "/var/log/axonops"]
-SKIP = ["/srv/cass/data", "/srv/cass/logs", "/etc/ssl/certs"]
+# The playbooks run nodetool as the Cassandra user, and nodetool keeps its
+# command history in that user's home (/srv/cass in the tar test hosts).
+SKIP = ["/srv/cass/data", "/srv/cass/logs", "/srv/cass/.cassandra", "/etc/ssl/certs"]
 
 
 def packages():

@@ -1,0 +1,337 @@
+---
+# Each case runs the role with one wrong setting. The role must fail, and its message must name
+# the variable or the user of the case. verify.yml then checks that no file changed.
+- name: Converge with wrong settings
+  hosts: all
+  gather_facts: true
+  vars:
+    pki_verify_good: "{{ rejected_base }}/pki-good"
+  tasks:
+    - name: Case renew days below 14
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_renew_days: 13
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names pki_renew_days
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('pki_renew_days')
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case renew days not below server days
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_renew_days: 90
+        pki_server_days: 90
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names pki_renew_days and pki_server_days
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.msg is search('pki_renew_days')
+              - ansible_failed_result.msg is search('pki_server_days')
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case server days not below lower CA days
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_server_days: 800
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names pki_server_days and pki_lower_ca_days
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.msg is search('pki_server_days')
+              - ansible_failed_result.msg is search('pki_lower_ca_days')
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case empty root passphrase with an empty pki_dir
+      vars:
+        pki_dir: "{{ rejected_base }}/pki-empty"
+        pki_root_ca_passphrase: ""
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names pki_root_ca_passphrase
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('pki_root_ca_passphrase')
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case empty internode passphrase when a certificate is due
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_root_ca_passphrase: ""
+        pki_internode_ca_passphrase: ""
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names pki_internode_ca_passphrase
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('pki_internode_ca_passphrase')
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case missing user
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_server_owner: molecule-missing-user
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the user and the docs
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.msg is search('The user molecule-missing-user does not exist on ' ~ inventory_hostname)
+              - ansible_failed_result.msg is search('docs/roles/pki.md#the-cassandra-user')
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case internode CA that expires before a new certificate would
+      vars:
+        pki_dir: "{{ rejected_base }}/pki-short"
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the CA file, its expiry and that CA replacement is not available
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.msg is search(rejected_base ~ '/pki-short/internode/ca.crt')
+              - ansible_failed_result.msg is search('expires on [0-9]{4}-[0-9]{2}-[0-9]{2}')
+              - ansible_failed_result.msg is search('CA replacement is not available in this version')
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case relative pki_dir
+      vars:
+        pki_dir: relative/pki
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search('pki_dir is relative/pki. It must be an absolute path')"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case unknown extended key usage
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_server_certificates: [{name: internode, ca: internode, extended_key_usage: [serverAuthh]}]
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search('Unknown extended_key_usage: serverAuthh')"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case missing group
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_server_group: molecule-missing-group
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search('The group molecule-missing-group does not exist on ' ~ inventory_hostname)"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case lost internode CA key next to its certificate
+      vars:
+        pki_dir: "{{ rejected_base }}/pki-nokey"
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search(rejected_base ~ '/pki-nokey/internode/ca.key does not exist')"
+              - "ansible_failed_result.msg is search('ca.crt exists')"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case wrong internode passphrase
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_internode_ca_passphrase: molecule-wrong-passphrase
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search('pki_internode_ca_passphrase does not open ' ~ rejected_base ~ '/pki-good/internode/ca.key')"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case missing CAs while a node trusts an earlier CA
+      vars:
+        pki_dir: "{{ rejected_base }}/pki-empty"
+        pki_server_dir: /opt/pki-guard/tls
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search('pki_allow_new_ca')"
+              - "ansible_failed_result.msg is search('/opt/pki-guard/tls/internode-ca.pem')"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case extra trusted CA file with a private key
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_internode_extra_trusted_cas: ["{{ rejected_base }}/pki-extra/key.pem"]
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search(rejected_base ~ '/pki-extra/key.pem')"
+              - "ansible_failed_result.msg is search('must hold certificates only')"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case root CA that expires before a new lower CA would
+      vars:
+        pki_dir: "{{ rejected_base }}/pki-shortroot"
+        pki_axonops_ca_enabled: true
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search(rejected_base ~ '/pki-shortroot/root/ca.crt expires on [0-9]{4}-[0-9]{2}-[0-9]{2}')"
+              - "ansible_failed_result.msg is search('before a new lower CA of 730 days would')"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case root CA that expires before a new certificate would
+      vars:
+        pki_dir: "{{ rejected_base }}/pki-shortroot"
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+            tasks_from: server
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search('The root CA ' ~ rejected_base ~ '/pki-shortroot/root/ca.crt expires on')"
+              - "ansible_failed_result.msg is search('before a new certificate of 90 days would')"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case IPv6 address in a long form
+      vars:
+        pki_dir: "{{ pki_verify_good }}"
+        pki_server_extra_san: ["IP:fd00:0:0:0:0:0:0:1"]
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search('IP:fd00:0:0:0:0:0:0:1 as IP:fd00::1')"
+            fail_msg: "{{ ansible_failed_result.msg }}"
+
+    - name: Case CA key that cannot be read
+      vars:
+        pki_dir: "{{ rejected_base }}/pki-unread"
+      block:
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: axonops.axonops.pki
+        - name: The role did not fail
+          ansible.builtin.fail:
+            msg: The role did not stop
+      rescue:
+        - name: The message names the cause
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg is search(rejected_base ~ '/pki-unread/internode/ca.key cannot be read')"
+            fail_msg: "{{ ansible_failed_result.msg }}"

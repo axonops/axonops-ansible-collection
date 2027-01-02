@@ -1,0 +1,13 @@
+---
+# From the playbook inspect_cluster. Use the values it printed for these servers.
+axon_java_agent: axon-cassandra5.0-agent-jdk17
+axon_agent_cassandra_config_directory: /etc/cassandra
+cassandra_user: cassandra
+cassandra_group: cassandra
+cassandra_service: cassandra
+cassandra_nodetool: /usr/bin/nodetool
+
+# Self-hosted AxonOps server
+axon_agent_customer_name: mycompany   # must match axon_server_org_name in axonops_server.yml
+axon_agent_server_host: "{{ hostvars['axonops-01'].node_ip }}"
+axon_agent_tls_mode: disabled

@@ -87,6 +87,18 @@ argument_specs:
         description: >-
           Path of nodetool on each host. Defaults to C(cassandra_home_dir)/bin/nodetool of that host when the
           M(axonops.axonops.cassandra) role ran in the same play, else C(nodetool).
+      cassandra_access_nodetool_wrapper:
+        type: bool
+        description: >-
+          Run nodetool through the front door of the M(axonops.axonops.nodetool) role on each host that has it,
+          when only root can change it and every folder above it. A command that fails through the front door
+          stops the role. Without a trusted front door, or with C(false), O(cassandra_access_nodetool) runs as
+          root, as before. Read for each host. Defaults to C(cassandra_nodetool_wrapper), else C(true).
+      cassandra_access_nodetool_wrapper_path:
+        type: str
+        description: >-
+          Path of the front door on each host. Defaults to C(nodetool_wrapper_path), else
+          C(/usr/local/bin/nodetool).
       cassandra_access_cache_wait:
         type: int
         default: 180

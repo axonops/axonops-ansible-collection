@@ -1,0 +1,62 @@
+---
+# Before an install: compare the pinned Apache Cassandra or Kafka version with
+# the latest release of its line, warn and, when asked, fail.
+# Inputs: version_check_component (cassandra or kafka) and version_check_pinned.
+- name: Record that the latest Apache release check is turned off
+  ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+    apache_latest_releases:
+      checked: false
+      reason: the check is turned off
+      url: "{{ _version_check_apache_url_text }}"
+      releases: {}
+      elapsed: 0
+  when: not (apache_version_check_enabled | bool)
+
+- name: Check the Apache version against the latest release of its line
+  when: apache_version_check_enabled | bool
+  block:
+    - name: Fetch the latest Apache releases
+      ansible.builtin.import_tasks: fetch_apache.yml
+
+    - name: Read the installed Apache versions
+      ansible.builtin.import_tasks: apache_installed.yml
+
+    - name: Compare the version with the latest release of its line
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+        apache_latest_releases: "{{ _version_check_latest }}"
+        _version_check_apache_new: >-
+          {{ {version_check_component: version_check_component | axonops.axonops.apache_version_result(
+                version_check_pinned | string,
+                _version_check_apache_installed[version_check_component],
+                _version_check_latest.releases[version_check_component] | default({}))} }}
+      vars:
+        _version_check_latest: "{{ _version_check_apache_result | combine({'url': _version_check_apache_url_text}) }}"
+
+    - name: Record the Apache version check results
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+        apache_version_check_results: "{{ apache_version_check_results | default({}) | combine(_version_check_apache_new) }}"
+
+    - name: Stop on a pin behind the latest release of its line
+      ansible.builtin.fail:
+        msg: >-
+          {{ _version_check_apache_warning }}
+          Set apache_version_check_fail_on_outdated: false to allow it.
+      when:
+        - apache_version_check_fail_on_outdated | bool
+        - _version_check_apache_entry.pinned | length > 0
+        - _version_check_apache_entry.upgrade_available
+
+    - name: Warn about a pin behind the latest release of its line
+      ansible.builtin.debug:
+        msg: "{{ _version_check_apache_warning }}"
+      when:
+        - not (apache_version_check_fail_on_outdated | bool)
+        - _version_check_apache_entry.pinned | length > 0
+        - _version_check_apache_entry.upgrade_available
+
+    - name: Show a newer Apache release line
+      ansible.builtin.debug:
+        msg: >-
+          INFO: A newer Apache {{ _version_check_apache_name }} release line exists:
+          {{ _version_check_apache_entry.newer_line }} (latest {{ _version_check_apache_entry.newer_line_latest }}).
+      when: _version_check_apache_entry.newer_line | length > 0

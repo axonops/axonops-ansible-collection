@@ -1,0 +1,69 @@
+#!/bin/sh
+# {{ ansible_managed }}
+#
+# {{ _nodetool_marker }}.
+#
+# Runs as the caller and holds no secrets. root and
+# {{ nodetool_cassandra_user }} go to the direct gatekeeper, which runs nodetool as
+# {{ nodetool_cassandra_user }}. Everyone else goes through sudo to the gatekeeper of
+# their tier: operator ({{ nodetool_operator_group }}), reader
+# ({{ nodetool_reader_group }}) or agent (the users in nodetool_agent_users).
+# Before sudo, which logs the whole command line, it refuses the JMX login
+# options, so a typed password never reaches a log. The gatekeeper does all
+# other checks. See docs/roles/nodetool-security.md.
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+LIBEXEC={{ nodetool_libexec_dir | quote }}
+CUSER={{ nodetool_cassandra_user | quote }}
+OPERATORS={{ nodetool_operator_group | quote }}
+READERS={{ nodetool_reader_group | quote }}
+AGENTS=' {{ nodetool_agent_users | join(' ') }} '
+
+uid=$(id -u)
+cuid=$(id -u "$CUSER" 2>/dev/null) || { echo "nodetool: user $CUSER does not exist" >&2; exit 1; }
+if [ "$uid" = 0 ] || [ "$uid" = "$cuid" ]; then
+  exec "$LIBEXEC/direct" "$@"
+fi
+
+# The same login options that the gatekeeper refuses, in every form: a short
+# option with pw in it, -u, and any start of the long names. The message names
+# the option, never its value.
+for a in "$@"; do
+  opt=
+  case $a in
+    --) ;;
+    --?*)
+      name=${a%%=*}
+      for r in --username --password --password-file; do
+        case $r in "$name"*) opt=$name ;; esac
+      done
+      ;;
+    -pwf*) opt=-pwf ;;
+    -*pw*) opt=-pw ;;
+    -u*) opt=-u ;;
+  esac
+  if [ -n "$opt" ]; then
+    echo "nodetool: the option $opt is not allowed: the scripts set the JMX host, port and login" >&2
+    exit 1
+  fi
+done
+
+user=$(id -un)
+groups=" $(id -Gn) "
+case $groups in
+  *" $OPERATORS "*) tier=operator ;;
+  *" $READERS "*) tier=reader ;;
+  *)
+    case $AGENTS in
+      *" $user "*) tier=agent ;;
+      *)
+        echo "nodetool: $user is not in the $OPERATORS or $READERS group. A user added to a group must log in again." >&2
+        exit 1
+        ;;
+    esac
+    ;;
+esac
+
+exec sudo -n -u "$CUSER" "$LIBEXEC/$tier" "$@"

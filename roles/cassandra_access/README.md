@@ -58,7 +58,9 @@ The play runs on every host of the group, but the CQL runs once, with `cqlsh` on
 | `cassandra_access_repair` | `true` | Repair `system_auth` after a change of its replication, and while the marker exists. |
 | `cassandra_access_repair_marker` | `/var/lib/cassandra-access/system_auth_repair_pending` | File on the first host that marks a repair of `system_auth` as pending. |
 | `cassandra_access_caches_marker` | `/var/lib/cassandra-access/auth_caches_pending` | File on the first host that marks a clear of the auth caches as pending. |
-| `cassandra_access_nodetool` | `cassandra_home_dir` of each host plus `/bin/nodetool` when the cassandra role ran in the same play, else `nodetool` | `nodetool` to run on each host. A separate play against a tar install needs `/opt/cassandra/bin/nodetool`. |
+| `cassandra_access_nodetool` | `cassandra_home_dir` of each host plus `/bin/nodetool` when the cassandra role ran in the same play, else `nodetool` | `nodetool` to run as root on each host that does not use the front door. A separate play against a tar install needs `/opt/cassandra/bin/nodetool`. |
+| `cassandra_access_nodetool_wrapper` | `cassandra_nodetool_wrapper`, else `true` | Run `nodetool` through the front door of the nodetool role on each host where only root can change it. A command that fails through it stops the role. `false` runs `cassandra_access_nodetool` as root. See [nodetool and the front door](../../docs/roles/cassandra_access.md#nodetool-and-the-front-door). |
+| `cassandra_access_nodetool_wrapper_path` | `nodetool_wrapper_path`, else `/usr/local/bin/nodetool` | Path of the front door. |
 | `cassandra_access_cache_wait` | `180` | Seconds to wait for a change of a login to take effect. |
 | `cassandra_access_keyspaces` | `[]` | Application keyspaces. |
 | `cassandra_access_roles` | `readonly`, `readwrite`, `dba`, `security` | Roles without a login. See [Fields of a role](../../docs/roles/cassandra_access.md#fields-of-a-role). The four roles are an opinion. Grants are additive. |
@@ -82,4 +84,4 @@ cd roles/cassandra_access
 molecule test -s default
 ```
 
-The scenarios are `default`, `interrupted`, `tls`, `keep-default`, `rejected` and `two-nodes`. Each one installs Cassandra 5.0.9 in `prepare.yml`, on one node, or on two for `two-nodes`. CI runs `two-nodes` on `rockylinux9` and `debian12` only, and does not test several datacenters.
+The scenarios are `default`, `interrupted`, `tls`, `keep-default`, `rejected`, `frontdoor` and `two-nodes`. Each one installs Cassandra 5.0.9 in `prepare.yml`, on one node, or on two for `two-nodes`. CI runs `two-nodes` on `rockylinux9` and `debian12` only, and does not test several datacenters.

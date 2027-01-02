@@ -1,0 +1,13 @@
+---
+- name: First playbook
+  hosts: localhost
+  tasks:
+    - name: Show the operating system
+      ansible.builtin.debug:
+        msg: "This machine runs {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}"
+
+    - name: Create a file
+      ansible.builtin.copy:
+        dest: /tmp/hello-ansible.txt
+        content: "Written by Ansible\n"
+        mode: "0644"

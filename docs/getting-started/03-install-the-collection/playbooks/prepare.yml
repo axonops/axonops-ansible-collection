@@ -1,0 +1,7 @@
+---
+- name: Prepare the servers
+  hosts: cassandra
+  become: true
+  roles:
+    - role: axonops.axonops.chrony
+    - role: axonops.axonops.preflight

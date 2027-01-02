@@ -1,0 +1,174 @@
+---
+# The stub on the control node says axon-agent 2.0.36 is the latest release.
+# 38081 answers, 38082 waits 10 seconds, 38083 is closed, 38084 answers but
+# is only used with the check turned off. verify.yml counts the requests.
+# verify.yml reads the log from this play on; a serial play prints its header once per batch.
+- name: Version check converge
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Mark the start of the converge run
+      ansible.builtin.debug:
+        msg: Version check converge
+      run_once: true  # noqa: run-once[task] a marker in the log
+
+- name: Version check with serial batches
+  hosts: all
+  serial: 1
+  gather_facts: false
+  vars:
+    axonops_version_check_url: http://127.0.0.1:38081/api/public/versions
+  tasks:
+    - name: Compare an old pin
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: axonops
+      vars:
+        version_check_packages:
+          - {package: axon-agent, pinned: "2.0.30", variable: axon_agent_version}
+          - {package: "", pinned: "", variable: axon_java_agent_version}
+
+    - name: Assert every batch has the result
+      ansible.builtin.assert:
+        that:
+          - axonops_latest_versions.checked
+          - axonops_latest_versions.url == axonops_version_check_url
+          - axonops_latest_versions.versions['axon-agent'] == '2.0.36'
+          - axonops_version_check_results.keys() | list == ['axon-agent']
+          - axonops_version_check_results['axon-agent'].upgrade_available
+          - axonops_version_check_results['axon-agent'].latest == '2.0.36'
+
+- name: Version check in a later play of the same run
+  hosts: all
+  gather_facts: false
+  vars:
+    axonops_version_check_url: http://127.0.0.1:38081/api/public/versions
+  tasks:
+    - name: Compare a pin equal to the latest release
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: axonops
+      vars:
+        version_check_packages:
+          - {package: axon-agent, pinned: "2.0.36", variable: axon_agent_version}
+
+    - name: Assert the result of the first play is reused
+      ansible.builtin.assert:
+        that:
+          - axonops_latest_versions.checked
+          - axonops_version_check_results['axon-agent'].status == 'up_to_date'
+
+    - name: Fail on an old pin
+      block:
+        - name: Compare an old pin with axonops_version_check_fail_on_outdated
+          ansible.builtin.include_role:
+            name: axonops.axonops.version_check
+            tasks_from: axonops
+          vars:
+            axonops_version_check_fail_on_outdated: true
+            version_check_packages:
+              - {package: axon-agent, pinned: "2.0.30", variable: axon_agent_version}
+
+        - name: Fail if the check went on
+          ansible.builtin.fail:
+            msg: The check did not fail on an old pin
+      rescue:
+        - name: Assert the failure message
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.msg == _expected
+          vars:
+            _expected: >-
+              WARNING: axon-agent 2.0.30 is pinned (axon_agent_version), but the latest release is 2.0.36.
+              Set axonops_version_check_fail_on_outdated: false to allow it.
+
+- name: Version check against a service that does not answer
+  hosts: all
+  gather_facts: false
+  vars:
+    axonops_version_check_url: http://127.0.0.1:38082/api/public/versions
+  tasks:
+    - name: Note the time before the fetch
+      ansible.builtin.set_fact:
+        version_check_started: "{{ now(fmt='%s.%f') }}"
+
+    - name: Fetch the latest versions
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: fetch_axonops
+
+    - name: Note the time after the fetch
+      ansible.builtin.set_fact:
+        version_check_seconds: "{{ now(fmt='%s.%f') | float - version_check_started | float }}"
+
+    - name: Compare an old pin
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: axonops
+      vars:
+        version_check_packages:
+          - {package: axon-agent, pinned: "2.0.30", variable: axon_agent_version}
+
+    # The module's own time for the fetch. The wall clock around the include
+    # also counts role loading and the module start, so it only guards a hang.
+    - name: Assert the check gave up within 5 seconds and the play goes on
+      ansible.builtin.assert:
+        that:
+          - axonops_latest_versions.elapsed | float <= 5.5
+          - version_check_seconds | float < 15
+          - not axonops_latest_versions.checked
+          - axonops_latest_versions.reason == 'no answer within 5 seconds'
+          - axonops_version_check_results['axon-agent'].status == 'unknown'
+          - not axonops_version_check_results['axon-agent'].upgrade_available
+
+- name: Version check against a stopped service with fail on outdated
+  hosts: all
+  gather_facts: false
+  vars:
+    axonops_version_check_url: http://127.0.0.1:38083/api/public/versions
+    axonops_version_check_fail_on_outdated: true
+  tasks:
+    - name: Compare an old pin
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: axonops
+      vars:
+        version_check_packages:
+          - {package: axon-agent, pinned: "2.0.30", variable: axon_agent_version}
+
+    - name: Assert the check did not fail
+      ansible.builtin.assert:
+        that:
+          - not axonops_latest_versions.checked
+          - axonops_version_check_results['axon-agent'].status == 'unknown'
+
+- name: Version check turned off
+  hosts: all
+  gather_facts: false
+  vars:
+    axonops_version_check_url: http://127.0.0.1:38084/api/public/versions
+    axonops_version_check_enabled: false
+  tasks:
+    - name: Start from empty results
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] the fact the role sets
+        axonops_version_check_results: {}
+
+    - name: Compare an old pin
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: axonops
+      vars:
+        version_check_packages:
+          - {package: axon-agent, pinned: "2.0.30", variable: axon_agent_version}
+
+    - name: Run the report
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: axonops_report
+
+    - name: Assert nothing was checked
+      ansible.builtin.assert:
+        that:
+          - not axonops_latest_versions.checked
+          - axonops_latest_versions.reason == 'the check is turned off'
+          - axonops_version_check_results == {}

@@ -1,0 +1,19 @@
+---
+- name: Create the CAs and the node certificates
+  hosts: cassandra
+  become: true
+  pre_tasks:
+    # The pki role needs the cassandra user. The cassandra role creates it with the
+    # same arguments, so it reports no change later.
+    - name: Create the cassandra user
+      ansible.builtin.user:
+        name: cassandra
+        home: /var/lib/cassandra
+        shell: /bin/bash
+        comment: "Created by Ansible"
+  roles:
+    - role: axonops.axonops.pki
+      vars:
+        pki_root_ca_passphrase: "{{ vault_pki_root_ca_passphrase }}"
+        pki_internode_ca_passphrase: "{{ vault_pki_internode_ca_passphrase }}"
+        pki_client_ca_passphrase: "{{ vault_pki_client_ca_passphrase }}"

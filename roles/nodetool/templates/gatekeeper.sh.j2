@@ -1,0 +1,338 @@
+#!/bin/sh
+# {{ ansible_managed }}
+#
+# nodetool gatekeeper, tier {{ _nodetool_tier }} ({{ _nodetool_marker }}).
+#
+# The agent, reader and operator tiers run as {{ nodetool_cassandra_user }}
+# through sudo. The direct tier is run by the front door for root and
+# {{ nodetool_cassandra_user }}. Each call: check the arguments, check the
+# command against the list of the tier, check that {{ nodetool_cassandra_user }}
+# owns the JMX port, take a slot, write a syslog record, then run the real
+# nodetool with a clean environment, the JMX login and this host only.
+# See docs/roles/nodetool-security.md.
+
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+LC_ALL=C
+export PATH LC_ALL
+umask 077
+cd / || exit 1
+
+TIER={{ _nodetool_tier | quote }}
+REAL={{ (nodetool_cassandra_home ~ '/bin/nodetool') | quote }}
+CHOME={{ nodetool_cassandra_home | quote }}
+CUSER={{ nodetool_cassandra_user | quote }}
+CHOMEDIR={{ _nodetool_cassandra_user_home | quote }}
+JMX_HOST={{ nodetool_jmx_host | quote }}
+JMX_PORT={{ nodetool_jmx_port | string | quote }}
+JMX_USER={{ nodetool_jmx_user | quote }}
+PWFILE={{ nodetool_jmx_password_file | quote }}
+JAVA_HOME_VALUE={{ nodetool_java_home | quote }}
+LOG_PRIORITY={{ (nodetool_log_facility ~ '.notice') | quote }}
+LOG_TAG={{ nodetool_log_tag | quote }}
+REQUIRE_LOG={{ 'yes' if nodetool_require_log | bool else 'no' }}
+{% if _nodetool_tier == 'agent' %}
+SLOTS={{ (nodetool_slots_dir ~ '/agent') | quote }}
+MAX={{ nodetool_agent_max_concurrent | int }}
+MAX_VAR=nodetool_agent_max_concurrent
+ALLOW_ALL=no
+LIST_VAR=nodetool_agent_commands
+COMMANDS=' {{ nodetool_agent_commands | join(' ') }} '
+SUB_LIMITED=' {{ _nodetool_read_only_subcommands.keys() | list | intersect(nodetool_agent_commands) | join(' ') }} '
+{% elif _nodetool_tier == 'reader' %}
+SLOTS={{ (nodetool_slots_dir ~ '/readers') | quote }}
+MAX={{ nodetool_max_concurrent | int }}
+MAX_VAR=nodetool_max_concurrent
+ALLOW_ALL=no
+LIST_VAR=nodetool_reader_commands
+COMMANDS=' {{ (nodetool_reader_commands if nodetool_reader_commands | length > 0 else _nodetool_read_only_commands) | join(' ') }} '
+SUB_LIMITED=' {{ _nodetool_read_only_subcommands.keys() | list | join(' ') }} '
+{% elif _nodetool_tier == 'operator' %}
+SLOTS={{ (nodetool_slots_dir ~ '/operators') | quote }}
+MAX={{ nodetool_max_concurrent | int }}
+MAX_VAR=nodetool_max_concurrent
+ALLOW_ALL={{ 'yes' if nodetool_operator_allow_all | bool else 'no' }}
+LIST_VAR=nodetool_operator_commands
+COMMANDS=' {{ (nodetool_operator_commands + (nodetool_reader_commands if nodetool_reader_commands | length > 0 else _nodetool_read_only_commands)) | unique | join(' ') }} '
+# With a list, operators get every subcommand of the commands in nodetool_operator_commands.
+SUB_LIMITED=' {{ ([] if nodetool_operator_allow_all | bool else (_nodetool_read_only_subcommands.keys() | list | difference(nodetool_operator_commands))) | join(' ') }} '
+{% else %}
+SLOTS=''
+MAX=0
+MAX_VAR=''
+ALLOW_ALL=yes
+LIST_VAR=''
+COMMANDS=''
+SUB_LIMITED=''
+{% endif %}
+MAX_WAIT={{ nodetool_max_concurrent_wait | int }}
+REFUSED_COMMANDS=' {{ _nodetool_refused_commands | join(' ') }} '
+SAFE_SHORT=' {% for c, opts in _nodetool_safe_short_options.items() %}{% for o in opts %}{{ c }}:{{ o }} {% endfor %}{% endfor %}'
+REFUSED_LONG='{{ _nodetool_refused_long_options | join(' ') }}'
+OPERATOR_ONLY='{{ _nodetool_operator_only_options | join(' ') }}'
+
+me=$(id -un 2>/dev/null) || me=unknown
+cuid=$(id -u "$CUSER" 2>/dev/null) || { echo "nodetool: user $CUSER does not exist" >&2; exit 1; }
+
+if [ "$TIER" = direct ]; then
+  caller=$me
+  login=${SUDO_USER:-$me}
+else
+  caller=${SUDO_USER:-}
+  login=$caller
+  if [ -z "$caller" ] || [ "$(id -u)" != "$cuid" ]; then
+    echo "nodetool: this gatekeeper runs only through sudo as $CUSER. Run nodetool." >&2
+    exit 1
+  fi
+fi
+
+# One line, printable characters only, so an argument cannot start a second
+# record. Long records are cut.
+record() {
+  _result=$1
+  _reason=$2
+  shift 2
+  # The password of a caller who gives their own login is never written.
+  _masked=
+  _next=
+  for _a in "$@"; do
+    if [ -n "$_next" ]; then
+      _a='****'
+      _next=
+    else
+      case $_a in
+        -pw) _next=yes ;;
+        -pwf | -pwf=*) ;;
+        -pw?*) _a='-pw****' ;;
+        --?*)
+          # Any start of --password, also one that nodetool does not know.
+          _name=${_a%%=*}
+          case --password in
+            "$_name"*)
+              case $_a in
+                *=*) _a="$_name=****" ;;
+                *) _next=yes ;;
+              esac
+              ;;
+          esac
+          ;;
+      esac
+    fi
+    _masked="$_masked $_a"
+  done
+  # One line of printable characters without quotes, so an argument cannot
+  # start a second record or close the quoted args field.
+  _args=$(printf '%s' "${_masked# }" | tr -c '[:print:]' '?' | tr '"' '?')
+  _msg="caller=$caller login=$login tier=$TIER result=$_result reason=$_reason argc=$# args=\"$_args\""
+  timeout 5 logger --socket-errors=on --size 4096 -p "$LOG_PRIORITY" -t "$LOG_TAG" -- "$_msg" 2>/dev/null
+}
+
+refuse() {
+  _why=$1
+  shift
+  record refused "$(printf '%s' "$_why" | tr ' ' '_')" "$@" || true
+  echo "nodetool: $_why" >&2
+  exit 1
+}
+
+{% if _nodetool_tier != 'direct' %}
+if [ "$#" -eq 1 ] && [ "$1" = --nodetool-selftest ]; then
+  [ -d "$SLOTS" ] || mkdir -p "$SLOTS" || refuse "cannot create the slot folder $SLOTS"
+  if [ -e "$PWFILE" ] && [ ! -r "$PWFILE" ]; then
+    refuse "$CUSER cannot read the JMX password file $PWFILE"
+  fi
+  if ! record selftest ok "$@" && [ "$REQUIRE_LOG" = yes ]; then
+    echo "nodetool: could not write the record to the system log (nodetool_require_log)" >&2
+    exit 1
+  fi
+  echo "nodetool gatekeeper $TIER: ok"
+  exit 0
+fi
+
+{% endif %}
+# Runs the real nodetool as the Cassandra user with a clean environment.
+# Root first becomes the Cassandra user in a session of its own, so the files
+# of the install, which that user owns, cannot type into the terminal of
+# root. setsid -f always forks and waits, so setsid is the parent of nodetool:
+# a script that starts nodetool in the background can end first. Ctrl-C ends
+# setsid, and the parent-death signal then ends nodetool.
+run_real() {
+  set -- PATH=/usr/bin:/bin HOME="$CHOMEDIR" LANG=C.UTF-8 CASSANDRA_HOME="$CHOME" \
+    CASSANDRA_INCLUDE="$CHOME/bin/cassandra.in.sh" "$REAL" "$@"
+  [ -n "$JAVA_HOME_VALUE" ] && set -- JAVA_HOME="$JAVA_HOME_VALUE" "$@"
+  if [ "$(id -u)" = 0 ]; then
+    exec setsid -f -w setpriv --reuid="$cuid" --regid="$(id -g "$CUSER")" --init-groups \
+      --pdeathsig=TERM env -i "$@"
+  fi
+  exec env -i "$@"
+}
+
+# A caller who gives a login uses their own credentials: the direct tier then
+# adds nothing and checks nothing. The sudo tiers refuse any login.
+own_login=no
+for a in "$@"; do
+  case $a in
+    -u | -u?* | -pw | -pw?* | --username | --username=* | --password | --password=* | --password-file | --password-file=*)
+      own_login=yes
+      ;;
+  esac
+done
+
+# A longer record would be cut, and could hide the last arguments.
+[ "$(( $(printf '%s ' "$@" | wc -c) ))" -le 2000 ] ||
+  refuse "the arguments are longer than 2000 characters" "$@"
+
+if [ "$TIER" != direct ] || [ "$own_login" = no ]; then
+  for a in "$@"; do
+    [ "$a" = -- ] && continue
+    case $a in
+      '' | *[!A-Za-z0-9._,:=/+-]*)
+        refuse "an argument holds characters that are not allowed (allowed: letters, digits and . _ , : = / + -)" "$@"
+        ;;
+      @*)
+        refuse "arguments that start with @ are not allowed" "$@"
+        ;;
+      -D*)
+        refuse "-D options are not allowed" "$@"
+        ;;
+      --*)
+        name=${a%%=*}
+        if [ "$TIER" = agent ] || [ "$TIER" = reader ]; then
+          for r in $OPERATOR_ONLY; do
+            [ "$name" = "$r" ] && refuse "the option $name is for operators only" "$@"
+          done
+        fi
+        for r in $REFUSED_LONG; do
+          case $r in
+            "$name"*)
+              case $r in
+                --ssl) refuse "the option $name is not allowed: it reads SSL settings from a file in HOME" "$@" ;;
+                --archive-command) refuse "the option $name is not allowed: it makes Cassandra run a program" "$@" ;;
+                *) refuse "the option $name is not allowed: the scripts set the JMX host, port and login" "$@" ;;
+              esac
+              ;;
+          esac
+        done
+        ;;
+      -[0-9]*)
+        ;;
+      -*[hpu]*)
+        # Allowed only with the command that has the option: see SAFE_SHORT.
+        case $SAFE_SHORT in
+          *" ${1:-}:$a "*) ;;
+          *) refuse "the option $a is not allowed: the scripts set the JMX host, port and login" "$@" ;;
+        esac
+        ;;
+    esac
+  done
+fi
+
+if [ "$TIER" = direct ] && [ "$own_login" = yes ]; then
+  record allowed own_login "$@" || {
+    if [ "$REQUIRE_LOG" = yes ]; then
+      echo "nodetool: could not write the record to the system log, so the command was not run (nodetool_require_log)" >&2
+      exit 1
+    fi
+  }
+  run_real "$@"
+fi
+
+cmd=${1:-help}
+case $cmd in
+  -*) refuse "the first argument must be the nodetool command" "$@" ;;
+esac
+case $REFUSED_COMMANDS in
+  *" $cmd "*) refuse "the command $cmd is not allowed in any tier" "$@" ;;
+esac
+if [ "$ALLOW_ALL" = no ]; then
+  case $COMMANDS in
+    *" $cmd "*) ;;
+    *) refuse "$caller may not run $cmd ($LIST_VAR)" "$@" ;;
+  esac
+fi
+# A read-only tier may run a command with subcommands only with a read-only
+# subcommand, right after the command. nodetool reads the word after the
+# group name as the subcommand.
+case $SUB_LIMITED in
+  *" $cmd "*)
+    case "$cmd:${2:-}" in
+{% for c, subs in _nodetool_read_only_subcommands.items() %}
+      {{ subs | map('regex_replace', '^', c ~ ':') | join('|') }}) ;;
+{% endfor %}
+      *) refuse "$caller may run $cmd only with a read-only subcommand ({{ _nodetool_read_only_subcommands.items() | map('last') | flatten | unique | join(', ') }})" "$@" ;;
+    esac
+    ;;
+esac
+
+add_login=no
+# Only connect when the JMX port belongs to Cassandra. Any other owner
+# could take the password, or send objects that run code in nodetool. Only
+# listeners that a connection to JMX_HOST reaches count: the same port on
+# another address does not.
+out=$(ss -Htlne "sport = :$JMX_PORT" 2>/dev/null) || refuse "ss failed, so the owner of port $JMX_PORT is unknown" "$@"
+owner=$(printf '%s\n' "$out" | awk -v h="$JMX_HOST" -v p="$JMX_PORT" -v u="uid:$cuid" '
+  NF >= 4 {
+    la = $4
+    n = split(la, part, ":")
+    if (part[n] != p) next
+    addr = substr(la, 1, length(la) - length(p) - 1)
+    gsub(/%[^]:]*/, "", addr)
+    hit = (addr == "*" || addr == "0.0.0.0" || addr == "[::]")
+    if (h == "localhost")
+      hit = hit || addr == "127.0.0.1" || addr == "[::1]" || addr == "[::ffff:127.0.0.1]"
+    else
+      hit = hit || addr == h || addr == "[" h "]" || addr == "[::ffff:" h "]"
+    if (!hit) next
+    if (index(" " $0 " ", " " u " ")) mine++
+    else other++
+  }
+  END { if (other) print "other"; else if (mine) print "cassandra"; else print "none" }')
+case $owner in
+  cassandra) ;;
+  none) refuse "nothing listens on JMX port $JMX_PORT of $JMX_HOST: Cassandra is not running" "$@" ;;
+  *) refuse "a program that does not belong to $CUSER listens on JMX port $JMX_PORT" "$@" ;;
+esac
+[ -r "$PWFILE" ] && add_login=yes
+
+if [ "$MAX" -gt 0 ]; then
+  [ -d "$SLOTS" ] || mkdir -p "$SLOTS" 2>/dev/null || refuse "cannot create the slot folder $SLOTS" "$@"
+  deadline=$(( $(date +%s) + MAX_WAIT ))
+  got=no
+  while :; do
+    i=1
+    while [ "$i" -le "$MAX" ]; do
+      # command exec: a file that cannot be opened must not end the script. It
+      # is not a busy slot: say so, with the path (#351).
+      if ! { command exec 9>"$SLOTS/slot.$i"; } 2>/dev/null; then
+        refuse "$CUSER cannot open the slot file $SLOTS/slot.$i, so the command was not run. Check the owner and mode of the file and its folder. On a host with SELinux, a confined user such as staff_u gets this error" "$@"
+      fi
+      if flock -n 9; then
+        got=yes
+        break
+      fi
+      exec 9>&-
+      i=$((i + 1))
+    done
+    [ "$got" = yes ] && break
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      refuse "$MAX nodetool commands are already running on this host ($MAX_VAR). Try again when one finishes." "$@"
+    fi
+    sleep 1
+  done
+fi
+
+if ! record allowed "$cmd" "$@"; then
+  if [ "$REQUIRE_LOG" = yes ]; then
+    echo "nodetool: could not write the record to the system log, so the command was not run (nodetool_require_log)" >&2
+    exit 1
+  fi
+  echo "nodetool: warning: could not write the record to the system log" >&2
+fi
+
+if [ "$add_login" = yes ]; then
+  set -- -h "$JMX_HOST" -p "$JMX_PORT" -u "$JMX_USER" -pwf "$PWFILE" "$@"
+else
+  set -- -h "$JMX_HOST" -p "$JMX_PORT" "$@"
+fi
+
+run_real "$@"
