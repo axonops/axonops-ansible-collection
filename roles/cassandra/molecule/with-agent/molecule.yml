@@ -19,6 +19,11 @@ platforms:
     pre_build_image: true
 provisioner:
   name: ansible
+  inventory:
+    group_vars:
+      all:
+        # Tests never call the real Apache release list.
+        apache_version_check_enabled: false
   playbooks:
     prepare: prepare.yml
     converge: converge.yml

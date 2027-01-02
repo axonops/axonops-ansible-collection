@@ -1,0 +1,42 @@
+---
+- name: Start a stub releases.json in the instance
+  hosts: all
+  gather_facts: false
+  tasks:
+    # 38383 is left closed: it stands for a stopped site.
+    - name: Start the stub releases.json
+      ansible.builtin.include_tasks: ../../../version_check/molecule/shared/tasks/start_stub.yml
+      vars:
+        version_stub_ports: [38381, 38382, 38384, 38385]
+        version_stub_body:
+          kafka:
+            Kafka-4.4.1: "2026-12-01"
+            Kafka-4.3.2: "2026-10-20"
+            Kafka-4.0.0-rc2: "2025-03-01"
+
+    # The install in (b) finds a stand-in tarball where the role downloads to,
+    # and kafka_checksum matches it, so get_url skips the download and no test
+    # calls an Apache site. The role runs only bin/kafka-storage.sh from it.
+    - name: Create the stand-in Kafka folders
+      ansible.builtin.file:
+        path: "/srv/kafka-build/kafka_2.13-4.4.0/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [bin, config, libs]
+
+    - name: Write a stand-in kafka-storage.sh
+      ansible.builtin.copy:
+        dest: /srv/kafka-build/kafka_2.13-4.4.0/bin/kafka-storage.sh
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # A stand-in for the Kafka storage tool in the version_check scenario.
+          case "$1" in
+            random-uuid) echo MkU3OEVBNTcwNTJENDM2Qg ;;
+            *) exit 0 ;;
+          esac
+
+    - name: Pack the stand-in Kafka tarball where the role downloads to  # noqa: command-instead-of-module unarchive cannot pack
+      ansible.builtin.command:
+        cmd: tar -czf /opt/kafka_2.13-4.4.0.tgz -C /srv/kafka-build kafka_2.13-4.4.0
+        creates: /opt/kafka_2.13-4.4.0.tgz

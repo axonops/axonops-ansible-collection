@@ -1,0 +1,53 @@
+---
+# The Apache release check of the kafka role, against a stub releases.json
+# that runs in the instance. The fetch runs from the instance
+# (apache_version_check_host), so no test calls the real release list, and the
+# install uses a stand-in tarball (prepare.yml). Each case
+# uses its own port, because the result is kept per URL for the whole run.
+dependency:
+  name: galaxy
+  options:
+    ignore-errors: true
+driver:
+  name: docker
+platforms:
+  - name: ${MOLECULE_INSTANCE_NAME:-"kafka-version-check"}
+    image: "geerlingguy/docker-${MOLECULE_DISTRO:-rockylinux9}-ansible:latest"
+    command: ${MOLECULE_DOCKER_COMMAND:-""}
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+provisioner:
+  name: ansible
+  env:
+    # verify.yml reads the messages of the converge run from this log.
+    ANSIBLE_LOG_PATH: ${MOLECULE_EPHEMERAL_DIRECTORY}/ansible.log
+  inventory:
+    group_vars:
+      all:
+        apache_version_check_host: "{{ inventory_hostname }}"
+        # Tests never call the real AxonOps version service.
+        axonops_version_check_enabled: false
+        version_stub_log: /tmp/version-stub.log
+  connection_options:
+    ansible_user: root
+    ansible_become_method: su
+  config_options:
+    defaults:
+      pipelining: true
+  playbooks:
+    prepare: prepare.yml
+    converge: converge.yml
+    verify: verify.yml
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - destroy

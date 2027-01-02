@@ -1,0 +1,26 @@
+---
+# Report Apache Cassandra and Kafka on each host against the latest release of
+# their line. It changes nothing and never fails.
+#
+#   ansible-playbook -i inventory axonops.axonops.check_apache_versions
+#
+# Both reports in one run:
+#
+#   ansible-playbook -i inventory axonops.axonops.check_versions axonops.axonops.check_apache_versions
+#
+# Variables:
+#   apache_version_check_hosts   hosts to report on (default: all)
+#   apache_version_check_enabled false makes no request and prints one line that the check is off
+#   apache_version_check_url     an internal mirror of releases.json
+#   apache_version_check_host    the host the request runs from (default: localhost)
+#   cassandra_install_root       where the cassandra symlink is (default: /opt)
+#   kafka_install_root           where the kafka symlink is (default: /opt)
+- name: Check installed Apache Cassandra and Kafka versions against the latest releases
+  hosts: "{{ apache_version_check_hosts | default('all') }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Report Apache versions
+      ansible.builtin.include_role:
+        name: axonops.axonops.version_check
+        tasks_from: apache_report

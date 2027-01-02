@@ -26,6 +26,8 @@ provisioner:
   inventory:
     group_vars:
       all:
+        # Tests never call the real Apache release list.
+        apache_version_check_enabled: false
         cassandra_version: "3.11.17"
         # Managed by the operator: cassandra_jmx_access is not set.
         cassandra_jmx_access_file: /etc/jmxremote.access

@@ -1,0 +1,56 @@
+---
+# Before a package install: compare pinned (or installed) versions with the
+# latest releases, warn about old pins and, when asked, fail.
+- name: Record that the latest version check is turned off
+  ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+    axonops_latest_versions:
+      checked: false
+      reason: the check is turned off
+      url: "{{ _version_check_url_text }}"
+      versions: {}
+      elapsed: 0
+  when: not (axonops_version_check_enabled | bool)
+
+- name: Check AxonOps versions against the latest releases
+  when: axonops_version_check_enabled | bool
+  block:
+    - name: Fetch the latest AxonOps versions
+      ansible.builtin.import_tasks: fetch_axonops.yml
+
+    - name: Gather installed packages for the version check
+      ansible.builtin.package_facts:
+        manager: auto
+      # The check must never stop an install: without package facts the pins are still compared.
+      failed_when: false
+
+    - name: Compare the versions with the latest releases
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+        axonops_latest_versions: "{{ _version_check_latest }}"
+        _version_check_new: >-
+          {{ version_check_packages | axonops.axonops.axonops_version_results(
+               _version_check_latest.versions, ansible_facts.packages | default({})) }}
+      vars:
+        _version_check_latest: "{{ _version_check_axonops_result | combine({'url': _version_check_url_text}) }}"
+
+    - name: Record the version check results
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+        axonops_version_check_results: "{{ axonops_version_check_results | default({}) | combine(_version_check_new) }}"
+
+    - name: Stop on a pinned version older than the latest release
+      ansible.builtin.fail:
+        msg: >-
+          {{ _version_check_outdated | map('axonops.axonops.axonops_pinned_warning') | join(' ') }}
+          Set axonops_version_check_fail_on_outdated: false to allow it.
+      vars:
+        _version_check_outdated: "{{ _version_check_new.values() | selectattr('pinned') | selectattr('upgrade_available') | list }}"
+      when:
+        - axonops_version_check_fail_on_outdated | bool
+        - _version_check_outdated | length > 0
+
+    - name: Warn about a pinned version older than the latest release
+      ansible.builtin.debug:
+        msg: "{{ item | axonops.axonops.axonops_pinned_warning }}"
+      loop: "{{ _version_check_new.values() | selectattr('pinned') | selectattr('upgrade_available') | list }}"
+      loop_control:
+        label: "{{ item.package }}"
+      when: not (axonops_version_check_fail_on_outdated | bool)
