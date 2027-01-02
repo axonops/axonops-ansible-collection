@@ -99,6 +99,13 @@ Replaces the default Cassandra superuser, sets the replication of `system_auth`,
 
 ### Security Roles (continued)
 
+#### [pki](pki.md)
+Private CA and Cassandra node certificates, created and renewed by Ansible.
+
+**Use when**: Cassandra nodes need TLS certificates and there is no company CA or OpenBao. The CA keys stay on the CA host, the node keys stay on the nodes.
+
+The playbook `axonops.axonops.issue_client_certificate` creates the CA files and truststores for an application. See [Files for an application](pki.md#files-for-an-application).
+
 #### [pki_agent](pki_agent.md)
 Automated PKI certificate management using OpenBao Agent.
 
@@ -147,6 +154,7 @@ Deploys an AxonOps stack (OpenSearch, axon-server, axon-dash, one to three Cassa
 | **elastic** | Elasticsearch installation (legacy / existing deployments) | Server |
 | **java** | Java installation | Cassandra, Elastic |
 | **openldap** | LDAP directory for people who have none (optional) | Server |
+| **pki** | Private CA and node certificates | Cassandra nodes |
 | **pki_agent** | OpenBao-managed certificates | Cassandra, OpenSearch nodes |
 | **cassandra_access** | Superuser, database roles and users | Cassandra nodes (runs once) |
 | **preflight** | System validation | Before any installation |

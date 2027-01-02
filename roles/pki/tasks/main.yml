@@ -1,0 +1,11 @@
+---
+- name: Check the settings
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Create the missing CAs on the CA host
+  ansible.builtin.import_tasks: ca.yml
+
+- name: Create, renew and install the node certificates
+  ansible.builtin.import_tasks: server.yml
+  vars:
+    _pki_from_main: true

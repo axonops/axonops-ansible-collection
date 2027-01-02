@@ -1,0 +1,9 @@
+---
+- name: Converge with short-lived certificates
+  hosts: all
+  gather_facts: true
+  vars:
+    pki_server_days: 30
+    pki_renew_days: 14
+  roles:
+    - role: axonops.axonops.pki

@@ -1,0 +1,21 @@
+---
+# Started by side_effect.yml with --check.
+- name: Force a renewal in check mode
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: Run the role with pki_force_renew
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+      vars:
+        pki_server_days: 90
+        pki_renew_days: 45
+        pki_force_renew: true
+
+    - name: Write what the check run would renew to the CA host
+      ansible.builtin.copy:
+        dest: "{{ renew_state }}/{{ inventory_hostname }}-check.json"
+        mode: "0600"
+        content: "{{ pki_renewed_files | to_json }}"
+      delegate_to: localhost
+      check_mode: false

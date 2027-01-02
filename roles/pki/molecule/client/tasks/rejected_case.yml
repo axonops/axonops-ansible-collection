@@ -1,0 +1,57 @@
+---
+# Runs tasks_from client with the settings of pki_verify_case, and checks that the role stops,
+# that its message holds each text of pki_verify_case.want and none of pki_verify_case.not_want,
+# and that no file in pki_dir changed. With created true, files of the application may be new.
+- name: Read the checksums of pki_dir before the case {{ pki_verify_case.app }}  # noqa: run-once[task]
+  ansible.builtin.find:
+    paths: "{{ pki_dir }}"
+    recurse: true
+    file_type: any
+    get_checksum: true
+  delegate_to: localhost
+  run_once: true
+  register: pki_verify_case_before
+
+- name: Run the case {{ pki_verify_case.app }}
+  block:
+    - name: Run tasks_from client for {{ pki_verify_case.app }}
+      ansible.builtin.include_role:
+        name: axonops.axonops.pki
+        tasks_from: client
+      vars:
+        pki_client_name: "{{ pki_verify_case.app }}"
+        pki_client_truststore_password: "{{ pki_verify_case.vars.pki_client_truststore_password | default('molecule-truststore-password') }}"
+        pki_keytool_path: "{{ pki_verify_case.vars.pki_keytool_path | default('keytool') }}"
+        pki_client_extra_trusted_cas: "{{ pki_verify_case.vars.pki_client_extra_trusted_cas | default([]) }}"
+        pki_cassandra_group: "{{ pki_verify_case.vars.pki_cassandra_group | default('cassandra') }}"
+
+    - name: Record that the role did not stop for the case {{ pki_verify_case.app }}
+      ansible.builtin.set_fact:
+        pki_verify_case_msg: NOT STOPPED
+  rescue:
+    - name: Record the message of the case {{ pki_verify_case.app }}
+      ansible.builtin.set_fact:
+        pki_verify_case_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+- name: Read the checksums of pki_dir after the case {{ pki_verify_case.app }}  # noqa: run-once[task]
+  ansible.builtin.find:
+    paths: "{{ pki_dir }}"
+    recurse: true
+    file_type: any
+    get_checksum: true
+  delegate_to: localhost
+  run_once: true
+  register: pki_verify_case_after
+
+- name: Check the message and pki_dir after the case {{ pki_verify_case.app }}
+  ansible.builtin.assert:
+    that:
+      - pki_verify_case_msg != 'NOT STOPPED'
+      - pki_verify_case.want | reject('in', pki_verify_case_msg) | list == []
+      - pki_verify_case.not_want | default([]) | select('in', pki_verify_case_msg) | list == []
+      - pki_verify_old | map(attribute='path') | sort == pki_verify_case_before.files | map(attribute='path') | sort
+      - pki_verify_old | selectattr('checksum', 'defined') | items2dict(key_name='path', value_name='checksum') == pki_verify_case_before.files | selectattr('checksum', 'defined') | items2dict(key_name='path', value_name='checksum')
+      - pki_verify_case.created or pki_verify_old | length == pki_verify_case_after.files | length
+    fail_msg: "{{ pki_verify_case.app }}: {{ pki_verify_case_msg }}"
+  vars:
+    pki_verify_old: "{{ pki_verify_case_after.files | rejectattr('path', 'search', '/clients/' ~ pki_verify_case.app ~ '(/|$)') | list }}"

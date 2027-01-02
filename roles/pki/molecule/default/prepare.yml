@@ -1,0 +1,32 @@
+---
+- name: Start with an empty pki_dir on the CA host
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Remove the pki_dir of an earlier run
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/pki"
+        state: absent
+
+- name: Prepare the nodes
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: Refresh the apt cache (Debian family)
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Install openssl for the checks
+      ansible.builtin.package:
+        name: openssl
+        state: present
+
+    # The same arguments as roles/cassandra/tasks/install-tar.yml. The group comes with the user.
+    - name: Create the cassandra user
+      ansible.builtin.user:
+        name: cassandra
+        home: /var/lib/cassandra
+        shell: /bin/bash
+        comment: "Created by Ansible"
