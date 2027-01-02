@@ -80,3 +80,26 @@
           ansible.builtin.file:
             path: /usr/local/bin/free
             state: absent
+
+    # The CI matrix has no AlmaLinux image, so these tests set the distribution fact.
+    - name: OS check accepts AlmaLinux by default
+      ansible.builtin.include_role:
+        name: preflight
+      vars:
+        ansible_distribution: AlmaLinux
+
+    - name: Test with an unsupported distribution
+      block:
+        - name: Run the role on an unsupported distribution
+          ansible.builtin.include_role:
+            name: preflight
+          vars:
+            ansible_distribution: Unsupported
+
+        - name: Fail when the role accepted it
+          ansible.builtin.fail:
+            msg: The OS check accepted an unsupported distribution.
+      rescue:
+        - name: OS check refuses an unsupported distribution
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg == 'Unsupported OS for Apache Cassandra.'
