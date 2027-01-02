@@ -143,6 +143,8 @@ None (Java installation is handled by the role)
   become: true
   vars:
     install_cassandra: true
+    # AxonOps Server needs Cassandra running
+    cassandra_start_on_install: true
     install_elastic: true
     java_pkg: java-17-openjdk-headless
 

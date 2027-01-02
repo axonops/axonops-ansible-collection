@@ -7,6 +7,16 @@
     cassandra_install_root: /opt
     cassandra_conf_dir: "/opt/apache-cassandra-{{ cassandra_version }}/conf"
   tasks:
+    - name: Read when Cassandra was last started
+      ansible.builtin.command: systemctl show cassandra --property=ActiveEnterTimestampMonotonic --value
+      register: verify_last_start
+      changed_when: false
+
+    - name: Cassandra was never started
+      ansible.builtin.assert:
+        that: verify_last_start.stdout == '0'
+        fail_msg: "Cassandra was started although cassandra_start_on_install is false"
+
     - name: Tar extracted to versioned dir
       ansible.builtin.stat:
         path: "{{ cassandra_install_root }}/apache-cassandra-{{ cassandra_version }}"

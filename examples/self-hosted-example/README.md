@@ -176,6 +176,7 @@ Defines the `axonops_cassandra` nodes plus an `axonops_server` group so agents k
 | `cassandra_cluster_name` | Cassandra cluster name |
 | `cassandra_dc` / `cassandra_rack` | Topology. `cassandra_dc` must match `axon_server_local_dc` |
 | `cassandra_seeds` | Derived from the `axonops_cassandra` group |
+| `cassandra_start_on_install` | `true`, because AxonOps Server needs Cassandra running. The role default is `false` |
 | `axon_agent_server_host` | Derived from the `axonops_server` group. Remove it to use the SaaS environment (role default `agents.axonops.cloud`) |
 | `axon_agent_customer_name` | Must match `axon_server_org_name` on the AxonOps Server. Lowercase letters, digits and dashes only; must start with a letter and must not end with a dash. |
 | `axon_java_agent` | Agent JAR matching your Cassandra and JDK version |

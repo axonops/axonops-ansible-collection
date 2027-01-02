@@ -18,6 +18,11 @@
   ansible.builtin.systemd:
     state: restarted
     name: cassandra
+  # The last role in a play that defines this handler wins, so keep the rule of the cassandra role:
+  # a stopped node stays stopped. The default covers plays without that role.
+  when: >-
+    cassandra_start_on_install | default(true) | bool or
+    (ansible_facts.services['cassandra.service'] | default({})).state | default('') == 'running'
 
 - name: Reload systemd
   ansible.builtin.systemd:

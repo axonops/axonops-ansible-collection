@@ -228,6 +228,9 @@ OpenSearch and Elasticsearch endpoints.
   hosts: axon-server
   become: true
   vars:
+    # AxonOps Server needs Cassandra running
+    cassandra_start_on_install: true
+
     # OpenSearch
     opensearch_cluster_name: axonops
     opensearch_cluster_type: single-node
@@ -265,6 +268,8 @@ OpenSearch and Elasticsearch endpoints.
   become: true
   vars:
     install_cassandra: true
+    # AxonOps Server needs Cassandra running
+    cassandra_start_on_install: true
     install_elastic: true
     java_pkg: java-17-openjdk-headless
     axon_server_org_name: example

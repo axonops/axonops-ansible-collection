@@ -319,6 +319,7 @@ using `single-node` mode with automatically generated TLS certificates:
     axon_agent_server_host: localhost
     axon_agent_tls_mode: "disabled"
     axon_agent_customer_name: "mycompany"
+    cassandra_start_on_install: true
     cassandra_start_on_boot: true
     cassandra_listen_address: "localhost"
     cassandra_rpc_address: "localhost"

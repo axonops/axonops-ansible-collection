@@ -7,3 +7,7 @@
     daemon_reload: true
     state: restarted
     name: cassandra
+  # restarted also starts a stopped unit, so leave a stopped node alone unless asked to start it.
+  when: >-
+    cassandra_start_on_install | bool or
+    (ansible_facts.services['cassandra.service'] | default({})).state | default('') == 'running'

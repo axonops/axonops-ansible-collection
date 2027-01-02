@@ -205,6 +205,8 @@ OpenSearch is preferred for new on-premises deployments:
     opensearch_admin_password: "{{ vault_opensearch_admin_password }}"
     opensearch_domain_name: example.com
     axon_server_org_name: example
+    # AxonOps Server needs Cassandra running
+    cassandra_start_on_install: true
     axon_server_searchdb_hosts:
       - "https://127.0.0.1:9200"
     axon_server_searchdb_username: admin
@@ -231,6 +233,8 @@ For existing deployments using Elasticsearch:
 - hosts: axon-server
   vars:
     axon_server_org_name: example
+    # AxonOps Server needs Cassandra running
+    cassandra_start_on_install: true
   roles:
     - role: axonops.axonops.java
     - role: axonops.axonops.elastic
@@ -258,6 +262,8 @@ Deploy both AxonOps Server and a monitored Cassandra cluster. OpenSearch is the 
     opensearch_admin_password: "{{ vault_opensearch_admin_password }}"
     opensearch_domain_name: example.com
     axon_server_org_name: example
+    # AxonOps Server needs Cassandra running
+    cassandra_start_on_install: true
     axon_server_searchdb_hosts:
       - "https://127.0.0.1:9200"
     axon_server_searchdb_username: admin

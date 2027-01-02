@@ -140,7 +140,7 @@ Use `http://` and drop the credentials when `opensearch_security_enabled` is `fa
 
 ### What the role does
 
-With `cassandra_install_format: tar`, a new `cassandra_version` is extracted to its own `apache-cassandra-<version>` directory and the `cassandra_home_dir` symlink is pointed at it. The configuration is rendered for the new version and the service is restarted through the handler.
+With `cassandra_install_format: tar`, a new `cassandra_version` is extracted to its own `apache-cassandra-<version>` directory and the `cassandra_home_dir` symlink is pointed at it. The configuration is rendered for the new version and the service is restarted through the handler. With `cassandra_start_on_install: false`, a node that was stopped before the upgrade stays stopped, so start it yourself afterwards.
 
 The role does not drain the node, wait for it to rejoin the ring, or run `nodetool upgradesstables`. Do those steps in your playbook.
 

@@ -222,6 +222,9 @@ To turn the check off, set `axonops_version_check_enabled: false`, or skip it fo
   hosts: axon-server
   become: true
   vars:
+    # AxonOps Server needs Cassandra running
+    cassandra_start_on_install: true
+
     # Server configuration
     axon_server_listen_address: 0.0.0.0
     axon_server_listen_port: 8080

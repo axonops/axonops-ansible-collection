@@ -108,6 +108,7 @@ complete playbook including AxonOps agent.
 | `cassandra_cqlsh_venv_enabled` | `true` | Install `cqlsh` into a Python venv and expose it through a wrapper |
 | `cassandra_cqlsh_venv_path` | `/opt/cassandra-cqlsh-venv` | cqlsh venv location |
 | `cassandra_cqlsh_wrapper_path` | `/usr/local/bin/cqlsh` | cqlsh wrapper script path |
+| `cassandra_start_on_install` | `false` | Start Cassandra during the play. When `false`, a new or stopped node stays stopped, and a node that is already running still restarts when its configuration changes |
 | `cassandra_start_on_boot` | `false` | Enable Cassandra to start on boot |
 
 ### Memory Configuration
