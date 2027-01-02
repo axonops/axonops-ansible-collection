@@ -34,6 +34,7 @@ ship the relevant OpenJDK package.
 ## Requirements
 
 - Java must be installed before running this role (use `axonops.axonops.java`).
+- The role includes `axonops.axonops.version_check` for the latest version check, so install the collection (`ansible-galaxy collection install axonops.axonops`), not only the role folder.
 
 ## Configuration
 
@@ -92,6 +93,19 @@ The SSL folder is `cassandra:cassandra 0700` and the files copied from `cassandr
 (`cassandra_ssl_path_mode`, `cassandra_ssl_files_mode`; set `"0750"` and `"0640"` for the old modes). The data,
 commit log, hints, saved caches and log folders are `cassandra:cassandra 0750`. See
 [Cassandra file ownership](../../docs/roles/cassandra-file-ownership.md) for the reasons and the attack paths.
+
+### Latest version check
+
+Before the install, the role compares `cassandra_version` with the newest Apache release of the same `major.minor` line, from the public Apache `releases.json`. A pin behind it prints a `WARNING` line, and a higher release line prints an `INFO` line. The check never stops the install, unless `apache_version_check_fail_on_outdated` is `true`.
+
+| Variable | Type | Default | Purpose |
+|----------|------|---------|---------|
+| `apache_version_check_enabled` | bool | `true` | `false` makes no request and shows no hints |
+| `apache_version_check_url` | str | `https://projects.apache.org/json/foundation/releases.json` | The release list, or a mirror that serves the same JSON object |
+| `apache_version_check_host` | str | `localhost` | The host the request runs from |
+| `apache_version_check_fail_on_outdated` | bool | `false` | `true` fails on a pin behind the latest release of its line, before any download or package change |
+
+`ansible-playbook -i inventory axonops.axonops.check_apache_versions` reports the installed version against the latest releases. See [Latest version check](../../docs/roles/cassandra.md#latest-version-check) for the messages and the rules.
 
 ## cqlsh on modern Python (3.12+)
 
@@ -223,6 +237,28 @@ See `defaults/main.yml` for the full list of PEM variables (`cassandra_ssl_inter
 ## Upgrade Notes
 
 For a rolling version upgrade without an outage, see [Upgrading Existing Deployments](../../docs/upgrading.md).
+
+### After 0.8.0 — Cassandra 4.1 durations and sizes corrected
+
+Earlier versions wrote wrong values to `cassandra.yaml` on Cassandra 4.1. Some
+stopped Cassandra starting (`credentials_validity: 2mms`), and others were too
+small, for example `read_request_timeout: 5ms` instead of 5 seconds. The role now
+converts each value to the unit the template writes. See
+[Durations and sizes](../../docs/roles/cassandra.md#durations-and-sizes).
+
+On a running 4.1 node, the next run changes these settings in `cassandra.yaml`
+and restarts Cassandra: `read_request_timeout`, `range_request_timeout`,
+`write_request_timeout`, `counter_write_request_timeout`,
+`cas_contention_timeout`, `truncate_request_timeout`, `request_timeout`,
+`roles_validity`, `roles_update_interval`, `permissions_validity`,
+`permissions_update_interval`, `credentials_validity`,
+`credentials_update_interval`, `commitlog_sync_period`,
+`dynamic_snitch_reset_interval`, `trickle_fsync_interval`, `counter_cache_size`,
+`counter_cache_save_period` and the two `entire_sstable_*_throughput_outbound`
+settings. Run it one node at a time (`serial: 1`).
+
+If you worked around the bug by setting plain numbers on 4.1 hosts, those still
+mean the same thing and need no change.
 
 ### 0.6.0 — `cassandra_data_directory` default changed (breaking)
 

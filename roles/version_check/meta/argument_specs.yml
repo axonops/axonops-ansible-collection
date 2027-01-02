@@ -1,0 +1,150 @@
+---
+# One entry point per tasks_from file.
+argument_specs:
+  main:
+    short_description: Report installed AxonOps versions against the latest releases
+    description:
+      - The same as O(axonops_report). It changes nothing.
+    options: &check_options
+      axonops_version_check_enabled:
+        type: bool
+        default: true
+        description: With V(false) no request is made and no hint is shown.
+      axonops_version_check_url:
+        type: str
+        default: https://version.axonops.cloud/api/public/versions
+        description: The version service URL, or an internal mirror that serves the same JSON object.
+      axonops_version_check_host:
+        type: str
+        default: localhost
+        description: The host the request runs from.
+      axonops_version_check_fail_on_outdated:
+        type: bool
+        default: false
+        description:
+          - With V(true) a pinned version older than the latest release fails before any package changes.
+          - It never fails when the service could not be checked.
+  axonops_report:
+    short_description: Report installed AxonOps versions against the latest releases
+    description:
+      - Prints one line per AxonOps package installed on the host. It changes nothing and never fails.
+    options: *check_options
+  fetch_axonops:
+    short_description: Fetch the latest AxonOps versions once per run
+    description:
+      - Runs the request once per run for each URL and check host, and keeps the result in the facts of that host.
+    options: *check_options
+  axonops:
+    short_description: Compare pinned and installed AxonOps versions before an install
+    description:
+      - Sets C(axonops_latest_versions) and C(axonops_version_check_results), warns about old pins and,
+        with O(axonops_version_check_fail_on_outdated), fails.
+    options: &package_options
+      axonops_version_check_enabled:
+        type: bool
+        default: true
+        description: With V(false) no request is made and no hint is shown.
+      axonops_version_check_url:
+        type: str
+        default: https://version.axonops.cloud/api/public/versions
+        description: The version service URL, or an internal mirror that serves the same JSON object.
+      axonops_version_check_host:
+        type: str
+        default: localhost
+        description: The host the request runs from.
+      axonops_version_check_fail_on_outdated:
+        type: bool
+        default: false
+        description:
+          - With V(true) a pinned version older than the latest release fails before any package changes.
+          - It never fails when the service could not be checked.
+      version_check_packages:
+        type: list
+        elements: dict
+        required: true
+        description: The packages the calling role installs. An entry with an empty package is skipped.
+        options:
+          package:
+            type: str
+            required: true
+            description: The package name, for example C(axon-agent).
+          pinned:
+            type: raw
+            default: ""
+            description: The pinned version, or an empty string when the package is not pinned.
+          variable:
+            type: str
+            default: ""
+            description: The variable that holds the pin, for the warning.
+  axonops_installed:
+    short_description: Report the installed version of unpinned AxonOps packages after an install
+    description:
+      - Refreshes C(axonops_version_check_results) and prints one line for each unpinned package.
+    options: *package_options
+  # Apache Cassandra and Kafka against the latest release of their line.
+  apache_report:
+    short_description: Report installed Apache Cassandra and Kafka versions against the latest releases
+    description:
+      - Prints one line per component installed on the host. It changes nothing and never fails.
+    options: &apache_options
+      apache_version_check_enabled:
+        type: bool
+        default: true
+        description: With V(false) no request is made and no hint is shown.
+      apache_version_check_url:
+        type: str
+        default: https://projects.apache.org/json/foundation/releases.json
+        description: The Apache release list, or an internal mirror that serves the same JSON object.
+      apache_version_check_host:
+        type: str
+        default: localhost
+        description: The host the request runs from.
+      apache_version_check_fail_on_outdated:
+        type: bool
+        default: false
+        description:
+          - With V(true) a pin behind the latest release of its line fails before any download or package change.
+          - It never fails when the release list could not be checked, or for a newer line alone.
+  fetch_apache:
+    short_description: Fetch the latest Apache releases once per run
+    description:
+      - Runs the request once per run for each URL and check host, and keeps the result in the facts of that host.
+    options: *apache_options
+  apache_installed:
+    short_description: Read the installed Apache Cassandra and Kafka versions
+    description:
+      - Sets the internal fact C(_version_check_apache_installed). It changes nothing.
+    options: *apache_options
+  apache:
+    short_description: Compare a pinned Apache Cassandra or Kafka version before an install
+    description:
+      - Sets C(apache_latest_releases) and C(apache_version_check_results), warns about a pin behind the latest
+        release of its line, shows a newer line and, with O(apache_version_check_fail_on_outdated), fails.
+    options:
+      apache_version_check_enabled:
+        type: bool
+        default: true
+        description: With V(false) no request is made and no hint is shown.
+      apache_version_check_url:
+        type: str
+        default: https://projects.apache.org/json/foundation/releases.json
+        description: The Apache release list, or an internal mirror that serves the same JSON object.
+      apache_version_check_host:
+        type: str
+        default: localhost
+        description: The host the request runs from.
+      apache_version_check_fail_on_outdated:
+        type: bool
+        default: false
+        description:
+          - With V(true) a pin behind the latest release of its line fails before any download or package change.
+          - It never fails when the release list could not be checked, or for a newer line alone.
+      version_check_component:
+        type: str
+        required: true
+        choices: [cassandra, kafka]
+        description: The component the calling role installs.
+      version_check_pinned:
+        type: raw
+        required: true
+        description: The pinned version, for example the value of C(cassandra_version).

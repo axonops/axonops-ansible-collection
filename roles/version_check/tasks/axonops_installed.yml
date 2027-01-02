@@ -1,0 +1,30 @@
+---
+# After a package install: refresh the installed versions and print one line
+# for each package that is not pinned. The pins come from the results recorded
+# before the install, because a role may rewrite its version variable.
+- name: Report the installed AxonOps versions
+  when: axonops_version_check_enabled | bool
+  block:
+    - name: Gather installed packages for the version check
+      ansible.builtin.package_facts:
+        manager: auto
+      failed_when: false
+
+    - name: Refresh the version check results
+      ansible.builtin.set_fact:
+        _version_check_new: >-
+          {{ version_check_packages | axonops.axonops.axonops_version_results(
+               (axonops_latest_versions | default({})).versions | default({}),
+               ansible_facts.packages | default({}),
+               axonops_version_check_results | default({})) }}
+
+    - name: Record the version check results
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+        axonops_version_check_results: "{{ axonops_version_check_results | default({}) | combine(_version_check_new) }}"
+
+    - name: Show the installed version of packages that are not pinned
+      ansible.builtin.debug:
+        msg: "{{ item.package }} {{ item.installed }} installed (latest release: {{ item.latest or 'unknown' }})."
+      loop: "{{ _version_check_new.values() | rejectattr('pinned') | selectattr('installed') | list }}"
+      loop_control:
+        label: "{{ item.package }}"

@@ -32,7 +32,7 @@ model: sonnet
 
 The issue-writer agent enforces these for Ansible work:
 - Testing requirements must name molecule scenarios and all six platforms (`rockylinux9`, `rockylinux10`, `ubuntu2204`, `ubuntu2404`, `debian12`, `debian13`)
-- Documentation requirements must name specific files (role README, CHANGELOG)
+- Documentation requirements must name specific files (role README, example playbook, docs/roles/<role>.md)
 - New role issues must specify target OS, service management, defaults variables, and galaxy dependencies
 - Bug reports must include reproduction steps, expected vs actual behaviour, and environment details
 - Security findings must include vulnerability class, affected file, severity, and specific remediation

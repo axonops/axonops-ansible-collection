@@ -78,6 +78,7 @@ This collection provides the following Ansible roles. Click on each role for det
 ### Utilities
 
 - **[preflight](docs/roles/preflight.md)** - Run pre-installation system checks
+- **[version_check](docs/roles/version_check.md)** - Check installed and pinned AxonOps versions against the latest releases (used by `agent`, `server` and `dash`)
 - **[docker](roles/docker/README.md)** - Install Docker CE and the Compose plugin (used by `devcluster`)
 
 ### Development and demo
@@ -127,6 +128,7 @@ ansible-galaxy collection install -r requirements.yml
 
 Download the latest release from [GitHub](https://github.com/axonops/axonops-ansible-collection/releases/). Then use `ansible-galaxy`
 to install the tarball into a directory configured in [COLLECTIONS_PATHS](https://docs.ansible.com/ansible/latest/reference_appendices/config.html#collections-paths).
+Release notes for each version are on the [GitHub Releases](https://github.com/axonops/axonops-ansible-collection/releases) page.
 
 ```sh
 ansible-galaxy collection install <downloaded_tar>
@@ -146,6 +148,24 @@ in the [./examples](./examples) directory. There are two sections:
 
 - axon-server: list here the IP address or hostname of the server where you would like to install AxonOps
 - cassandra: these are the Apache Cassandra nodes where the agent will be installed
+
+### Collection playbooks
+
+| Playbook | Purpose |
+|----------|---------|
+| `axonops.axonops.check_versions` | Report the AxonOps packages installed on each host against the latest releases. Changes nothing. See [version_check](docs/roles/version_check.md) |
+| `axonops.axonops.check_apache_versions` | Report Apache Cassandra and Kafka on each host against the latest release of their line. Changes nothing. See [version_check](docs/roles/version_check.md#apache-cassandra-and-kafka) |
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_versions
+ansible-playbook -i inventory axonops.axonops.check_apache_versions
+```
+
+Both reports run in one command, with one request for each source:
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_versions axonops.axonops.check_apache_versions
+```
 
 ## Container image
 

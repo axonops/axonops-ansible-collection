@@ -1,0 +1,42 @@
+---
+# A read-only report of the AxonOps packages installed on each host. It never fails.
+- name: Say that the latest version check is turned off
+  ansible.builtin.debug:
+    msg: The latest version check is turned off (axonops_version_check_enabled is false).
+  run_once: true  # noqa: run-once[task] one line for the play
+  when: not (axonops_version_check_enabled | bool)
+
+- name: Report AxonOps versions against the latest releases
+  when: axonops_version_check_enabled | bool
+  block:
+    - name: Fetch the latest AxonOps versions
+      ansible.builtin.import_tasks: fetch_axonops.yml
+
+    - name: Gather installed packages
+      ansible.builtin.package_facts:
+        manager: auto
+      failed_when: false
+
+    - name: Compare the installed versions with the latest releases
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+        axonops_latest_versions: "{{ _version_check_latest }}"
+        _version_check_new: >-
+          {{ (ansible_facts.packages | default({})).keys()
+             | select('match', '^axon-(server|dash|agent|cassandra.*|kafka.*|dse.*)$')
+             | sort
+             | axonops.axonops.axonops_version_results(_version_check_latest.versions, ansible_facts.packages | default({})) }}
+      vars:
+        _version_check_latest: "{{ _version_check_axonops_result | combine({'url': _version_check_url_text}) }}"
+
+    - name: Record the version check results
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+        axonops_version_check_results: "{{ axonops_version_check_results | default({}) | combine(_version_check_new) }}"
+
+    - name: Show each installed AxonOps package against the latest release
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.package }} {{ item.installed }}, latest {{ item.latest or 'unknown' }}:
+          {{ item.status | replace('_', ' ') }}
+      loop: "{{ _version_check_new.values() | sort(attribute='package') }}"
+      loop_control:
+        label: "{{ item.package }}"

@@ -1,4 +1,16 @@
 ---
+- name: Check the AxonOps dashboard version against the latest release
+  ansible.builtin.include_role:
+    name: axonops.axonops.version_check
+    tasks_from: axonops
+    apply:
+      tags: [always]
+  vars:
+    version_check_packages:
+      - {package: axon-dash, pinned: "{{ axon_dash_version | default('', true) }}", variable: axon_dash_version}
+  when: axon_dash_state != 'absent'
+  tags: [version_check]
+
 # Online installation
 - name: Import OS specific variables
   ansible.builtin.include_tasks: "repo/{{ ansible_os_family }}.yml"
@@ -60,6 +72,18 @@
         state: present
       notify:
         - restart axon-dash
+
+- name: Show the installed AxonOps dashboard version
+  ansible.builtin.include_role:
+    name: axonops.axonops.version_check
+    tasks_from: axonops_installed
+    apply:
+      tags: [always]
+  vars:
+    version_check_packages:
+      - {package: axon-dash, pinned: "{{ axon_dash_version | default('', true) }}", variable: axon_dash_version}
+  when: axon_dash_state != 'absent'
+  tags: [version_check]
 
 - name: Gather installed packages for the axon-dash compatibility check
   ansible.builtin.package_facts:

@@ -1,0 +1,43 @@
+---
+# A read-only report of Apache Cassandra and Kafka on each host. It never fails.
+- name: Say that the latest Apache release check is turned off
+  ansible.builtin.debug:
+    msg: The latest Apache release check is turned off (apache_version_check_enabled is false).
+  run_once: true  # noqa: run-once[task] one line for the play
+  when: not (apache_version_check_enabled | bool)
+
+- name: Report Apache versions against the latest release of their line
+  when: apache_version_check_enabled | bool
+  block:
+    - name: Fetch the latest Apache releases
+      ansible.builtin.import_tasks: fetch_apache.yml
+
+    - name: Read the installed Apache versions
+      ansible.builtin.import_tasks: apache_installed.yml
+
+    - name: Start the Apache report
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+        apache_latest_releases: "{{ _version_check_apache_result | combine({'url': _version_check_apache_url_text}) }}"
+        _version_check_apache_new: {}
+
+    - name: Compare each installed component with the latest release of its line
+      ansible.builtin.set_fact:
+        _version_check_apache_new: >-
+          {{ _version_check_apache_new | combine({item: item | axonops.axonops.apache_version_result(
+               '', _version_check_apache_installed[item], apache_latest_releases.releases[item] | default({}))}) }}
+      loop: "{{ _version_check_apache_installed | dict2items | selectattr('value') | map(attribute='key') | sort }}"
+
+    - name: Record the Apache version check results
+      ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix] shared fact, read by other roles and playbooks
+        apache_version_check_results: "{{ apache_version_check_results | default({}) | combine(_version_check_apache_new) }}"
+
+    - name: Show each installed component against the latest release of its line
+      ansible.builtin.debug:
+        msg: >-
+          Apache {{ {'cassandra': 'Cassandra', 'kafka': 'Kafka'}[item.component] }} {{ item.installed }}:
+          latest {{ item.line or 'unknown' }} release {{ item.latest_in_line or 'unknown' }}:
+          {{ 'unknown' if not item.latest_in_line else ('upgrade available' if item.upgrade_available else 'up to date') }}{{
+             ('; newer line ' ~ item.newer_line ~ ' (' ~ item.newer_line_latest ~ ')') if item.newer_line else '' }}
+      loop: "{{ _version_check_apache_new.values() | sort(attribute='component') }}"
+      loop_control:
+        label: "{{ item.component }}"

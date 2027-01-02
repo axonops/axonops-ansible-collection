@@ -181,8 +181,30 @@ Once every node is on the new version, rewrite the SSTables on each node, one no
 nodetool upgradesstables
 ```
 
+### What the role reports
+
+Before the install, the role compares `cassandra_version` with the newest Apache Cassandra release of the same `major.minor` line, from the public Apache `releases.json`:
+
+```text
+WARNING: Apache Cassandra 4.1.10 is pinned (cassandra_version), but the latest 4.1 release is 4.1.12.
+INFO: A newer Apache Cassandra release line exists: 5.0 (latest 5.0.9).
+```
+
+- The `WARNING` line means a patch release of the same line is out. `apache_version_check_fail_on_outdated: true` turns it into a failure before any download or package change.
+- The `INFO` line names the highest newer line. It is information only and never fails. A move to a new line is a bigger step than a patch release: read the upgrade notes of the target version first.
+- Pre-releases never count.
+
+To see where each host stands before an upgrade:
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_apache_versions
+```
+
+It prints one line per installed component, for example `Apache Cassandra 4.1.10: latest 4.1 release 4.1.12: upgrade available; newer line 5.0 (5.0.9)`, and changes nothing. `apache_version_check_hosts` limits the hosts (default `all`). See [Latest version check](roles/cassandra.md#latest-version-check).
+
 ### Things to know
 
+- The `cassandra` role now includes `axonops.axonops.version_check` and uses the module and filters of the collection. Install the collection (`ansible-galaxy collection install axonops.axonops`). A copy of the role folders on `roles_path` alone does not work any more.
 - Upgrade one major version at a time and read the Cassandra `NEWS.txt` for the target version first.
 - Do not change the schema, add or remove nodes, or run repairs while the cluster has mixed versions.
 - Take a snapshot before starting: `nodetool snapshot -t pre-upgrade`.
@@ -229,6 +251,27 @@ The tar install extracts the new `kafka_version` to its own directory and update
 - For KRaft clusters, upgrade the controllers first, then the brokers, and finalise the metadata version at the end with `kafka-features.sh`.
 - Follow the upgrade notes in the Apache Kafka documentation for the target version.
 - The tarball is checked against the `.sha512` file next to it on `archive.apache.org`. When the hosts cannot reach it, set `kafka_checksum` to the hash of the new version.
+
+### What the role reports
+
+Before the install, the role compares `kafka_version` with the newest Apache Kafka release of the same `major.minor` line, from the public Apache `releases.json`:
+
+```text
+WARNING: Apache Kafka 4.3.1 is pinned (kafka_version), but the latest 4.3 release is 4.3.2.
+INFO: A newer Apache Kafka release line exists: 4.4 (latest 4.4.0).
+```
+
+- The `WARNING` line means a patch release of the same line is out. `apache_version_check_fail_on_outdated: true` turns it into a failure before any download or package change.
+- The `INFO` line names the highest newer line. It is information only and never fails. A move to a new line is a bigger step than a patch release: read the upgrade notes of the target version first.
+- Pre-releases never count.
+
+To see where each host stands before an upgrade:
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_apache_versions
+```
+
+It prints one line per installed component, for example `Apache Kafka 4.3.1: latest 4.3 release 4.3.2: upgrade available; newer line 4.4 (4.4.0)`, and changes nothing. `apache_version_check_hosts` limits the hosts (default `all`). See [Latest version check](roles/kafka.md#latest-version-check).
 
 ## AxonOps agents
 
@@ -419,6 +462,42 @@ The `server` role now writes `/etc/axonops/axon-server.yml` with mode `0640`, ow
 - On the first run after the upgrade, the template task reports a change on every host whose file still has mode `0644`, and the handler restarts `axon-server`. Agents lose their connection for a short time and reconnect. Run that first play at a quiet time, or with `serial` when there is more than one server.
 - Scripts or tools that read `axon-server.yml` as a user outside the `axonops` group (for example backup or health check scripts) can no longer read it. Add that user to the `axonops` group, or read the file as root.
 - The template task has `diff: false`, so `--check --diff` no longer shows any change to `axon-server.yml`, not only the secrets. Review changes to TLS, retention or other settings in the inventory instead.
+
+## AxonOps components
+
+### What the roles report
+
+The `agent`, `server` and `dash` roles compare each AxonOps package with the latest release before they install it. The latest releases come from the public AxonOps version service. The Kafka role installs the agent through the `agent` role, so it reports the same way.
+
+- A pinned version (`axon_server_version` when it is not `latest`, `axon_dash_version`, `axon_agent_version` or `axon_java_agent_version` when they are not empty) older than the latest release prints:
+
+  ```text
+  WARNING: axon-agent 2.0.30 is pinned (axon_agent_version), but the latest release is 2.0.36.
+  ```
+
+- A version that is not pinned gives no warning. After the install the role prints `axon-agent 2.0.36 installed (latest release: 2.0.36).`
+- `axonops_version_check_fail_on_outdated: true` turns the warning into a failure before the role changes any package. The message ends with `Set axonops_version_check_fail_on_outdated: false to allow it.`
+- `axon_server_version` defaults to the pinned `2.1.0`, so the server role warns once a newer server release exists.
+- The results are in the `axonops_version_check_results` fact of each host, for later tasks to read.
+
+### Report before an upgrade
+
+```bash
+ansible-playbook -i inventory axonops.axonops.check_versions
+```
+
+It prints one line per AxonOps package installed on each host, for example `axon-agent 2.0.30, latest 2.0.36: upgrade available`, and changes nothing. `axonops_version_check_hosts` limits the hosts (default `all`).
+
+### Things to know
+
+- The request runs from the control node by default (`axonops_version_check_host`). The request itself gives up after 5 seconds. A slow or failed request prints `Could not check the latest AxonOps versions at <url>: <reason>. No version hints are shown.` once, and the play goes on without hints. It never fails then, also with `axonops_version_check_fail_on_outdated: true`.
+- At most one request is made per run, also with `serial: 1`.
+- Only the leading `x.y.z` is compared, part by part as numbers. Development builds, `0.0.0` and `1.0.0`, never get a hint. `1.0.0` is also a real past release of some Java agents, and those get no hint at `1.0.0` either.
+- DSE Java agents, Java agents whose releases stopped at 1.0.x (`axon-cassandra3.0-agent`, `axon-cassandra2.2-agent`, `axon-kafka2-agent`), `axon-reporting` and `cqlai` get no hints.
+- The service lists only the latest release of each component. Check the AxonOps release notes before a major upgrade.
+- `axonops_version_check_enabled: false` turns the check off. `axonops_version_check_url` points it at an internal mirror. See [version_check](roles/version_check.md).
+- The `agent`, `server` and `dash` roles include `axonops.axonops.version_check`, and use the module and filters of the collection. Install the collection (`ansible-galaxy collection install axonops.axonops`). A copy of the role folders on `roles_path` alone does not work any more.
+- In the `kafka` role, Java and Kafka are installed before the agent role runs. With `axonops_version_check_fail_on_outdated: true` an old agent pin fails after those changes.
 
 ## Recovery after a failed upgrade
 

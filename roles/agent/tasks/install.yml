@@ -1,5 +1,19 @@
 ---
 
+# Before any package changes (needrestart and the repository tasks install packages).
+- name: Check the AxonOps agent versions against the latest releases
+  ansible.builtin.include_role:
+    name: axonops.axonops.version_check
+    tasks_from: axonops
+    apply:
+      tags: [always]
+  vars:
+    version_check_packages:
+      - {package: axon-agent, pinned: "{{ axon_agent_version }}", variable: axon_agent_version}
+      - {package: "{{ axon_java_agent }}", pinned: "{{ axon_java_agent_version }}", variable: axon_java_agent_version}
+  when: axon_agent_state != 'absent'
+  tags: [version_check]
+
 # Before the first apt run: needrestart would restart the JVM holding the Java agent jar.
 - name: Configure needrestart exclusions
   when: ansible_os_family == "Debian"
@@ -137,6 +151,19 @@
         state: present
       when: ansible_os_family == "Debian" and axon_java_agent != ''
       notify: Restart axon-agent
+
+- name: Show the installed AxonOps agent versions
+  ansible.builtin.include_role:
+    name: axonops.axonops.version_check
+    tasks_from: axonops_installed
+    apply:
+      tags: [always]
+  vars:
+    version_check_packages:
+      - {package: axon-agent, pinned: "{{ axon_agent_version }}", variable: axon_agent_version}
+      - {package: "{{ axon_java_agent }}", pinned: "{{ axon_java_agent_version }}", variable: axon_java_agent_version}
+  when: axon_agent_state != 'absent'
+  tags: [version_check]
 
 - name: Set up proxy for the axon-agent
   when: axon_agent_proxy_addr is defined and axon_agent_proxy_addr != ""
