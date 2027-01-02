@@ -1,57 +1,19 @@
-- name: Start or restart Cassandra and AxonOps Agent (SEEDS Only)
-  hosts: "cassandra"
-  become: true
-  serial: 1
-  vars:
-    state: started
+---
+# Drains each node, restarts it, and waits until every node is up before the next one.
+# It stops if a node is already down, so it does not start stopped nodes.
+
+# The imported playbook does not read the group_vars of this folder, so hand over the JMX login.
+- name: Read the JMX login from group_vars
+  hosts: cassandra
+  gather_facts: false
   tasks:
-    - name: Exist if not a seed node
-      meta: end_play
-      when: not inventory_hostname in cassandra_seeds
+    - name: Keep the JMX login for the restart
+      ansible.builtin.set_fact:
+        cassandra_jmx_user: "{{ cassandra_jmx_user | default('cassandra') }}"
+        cassandra_jmx_password: "{{ cassandra_jmx_password | default('') }}"
+      no_log: true
 
-    - name: Start Cassandra service
-      ansible.builtin.service:
-        name: cassandra
-        state: "{{ state }}"
-
-    - name: Start AxonOps Agent
-      ansible.builtin.service:
-        name: axon-agent
-        state: "{{ state }}"
-
-    - name: Wait for Cassandra to be up and running
-      ansible.builtin.wait_for:
-        port: 9042
-        host: "{{ cassandra_rpc_address | default(ansible_default_ipv4.address) | default('localhost') }}"
-        timeout: 300
-        state: started
-
-- name: Start or restart Cassandra and AxonOps Agent (Non Seeds)
-  hosts: "cassandra"
-  become: true
-  serial: 1
-  vars:
-    state: started
-  tasks:
-    - name: Exist if a seed node
-    - meta: end_play
-      when: inventory_hostname in cassandra_seeds
-
-    - name: Start Cassandra service
-      ansible.builtin.service:
-        name: cassandra
-        state: "{{ state }}"
-
-    - name: Start AxonOps Agent
-      ansible.builtin.service:
-        name: axon-agent
-        state: "{{ state }}"
-
-    - name: Wait for Cassandra to be up and running
-      ansible.builtin.wait_for:
-        port: 9042
-        host: "{{ cassandra_rpc_address | default(ansible_default_ipv4.address) | default('localhost') }}"
-        timeout: 300
-        state: started
+- name: Restart Cassandra one node at a time
+  ansible.builtin.import_playbook: axonops.axonops.rolling_restart
 
 # code: language=ansible

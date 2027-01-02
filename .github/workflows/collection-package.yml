@@ -71,6 +71,7 @@ jobs:
           ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/collections
         run: |
           ansible-playbook --syntax-check -i localhost, "$GITHUB_WORKSPACE/examples/cassandra-5.0.yml"
+          ansible-playbook --syntax-check -i localhost, "$GITHUB_WORKSPACE/examples/full-example/rolling-restart.yml"
           shopt -s nullglob
           for playbook in "$GITHUB_WORKSPACE"/playbooks/*.yml; do
             name="$(basename "$playbook" .yml)"
