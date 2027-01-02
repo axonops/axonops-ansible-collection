@@ -68,9 +68,11 @@ cassandra_jmx_password_file_mode: "0600"
 # The nodetool alias of the cassandra role would pass the JMX login itself.
 cassandra_bash_profile: false
 # The nodetool front door, and the people who may run nodetool.
-# Each user must exist on every node.
+# Each user must exist on every node, or the role stops.
 nodetool_wrapper_enabled: true
 nodetool_operator_users:
+  # The login user of the Ubuntu hosts of this course. Replace it with the
+  # users who may run nodetool, for example rocky on Rocky Linux.
   - ubuntu
 ```
 
@@ -109,7 +111,7 @@ The [`nodetool` role](../../../roles/nodetool.md) lets people and the AxonOps ag
 | Bash completion | `/etc/bash_completion.d/nodetool` |
 | The `tailcass` alias | `/etc/profile.d/nodetool.sh` |
 
-The front door holds no password and no rules. It picks a tier for the caller:
+The front door holds no password. It picks a tier for the caller:
 
 | Caller | Tier |
 |---|---|
@@ -119,7 +121,7 @@ The front door holds no password and no rules. It picks a tier for the caller:
 | `axonops`, the user of the AxonOps agents | agent: the short list of commands that the agents run |
 | Everyone else | refused |
 
-For the operator, reader and agent tiers, the front door runs the gatekeeper of the tier as `cassandra` through `sudo`. The `sudo` rules allow only the gatekeepers. For each call, the gatekeeper:
+For the operator, reader and agent tiers, the front door first refuses the options that give a JMX login, such as `-u` and `-pw`, because `sudo` writes the whole command line to the system log. Then it runs the gatekeeper of the tier as `cassandra` through `sudo`. The `sudo` rules allow only the gatekeepers. For each call, the gatekeeper:
 
 1. checks the arguments, and refuses the options that set the JMX host, port or login;
 2. checks the command against the list of the tier;
