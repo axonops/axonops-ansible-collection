@@ -7,3 +7,4 @@
     daemon_reload: true
     state: restarted
     name: cassandra
+  when: cassandra_restart_on_change | bool

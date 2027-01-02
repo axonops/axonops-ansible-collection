@@ -26,6 +26,9 @@ cassandra_use_statements_enabled: true
 
 cassandra_start_on_boot: false
 
+# The role would restart all changed nodes together. Apply changes with `make rolling-restart` instead.
+cassandra_restart_on_change: false
+
 cassandra_audit_log_enabled: true
 cassandra_audit_logging_options:
   enabled: true

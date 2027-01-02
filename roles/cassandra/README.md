@@ -51,7 +51,8 @@ cassandra_max_heap_size: 1G
 
 | Variable | Default | Effect |
 |----------|---------|--------|
-| `cassandra_start_on_install` | `false` | When `false`, the role installs and (per `cassandra_start_on_boot`) enables the `cassandra` service but does **not** start it on first install — the node is left for an external operator to bootstrap. When `true`, the role starts the service. A node that is already running is always (re)started so a config change takes effect, regardless of this flag. |
+| `cassandra_start_on_install` | `false` | When `false`, the role installs and (per `cassandra_start_on_boot`) enables the `cassandra` service but does **not** start it on first install — the node is left for an external operator to bootstrap. When `true`, the role starts the service. A node that is already running restarts when its configuration changes, unless `cassandra_restart_on_change` is `false`. |
+| `cassandra_restart_on_change` | `true` | When `true`, a configuration change restarts Cassandra. All changed nodes of a play restart together, without a drain, unless the play sets `serial`. When `false`, the change takes effect at the next restart; use the playbook `axonops.axonops.rolling_restart` to restart one node at a time. |
 | `cassandra_start_on_boot` | `false` | Controls boot-time enablement only (`systemctl enable`). Independent of `cassandra_start_on_install` — enabling at boot does not start the node during the play. |
 
 ### Download verification

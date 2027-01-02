@@ -42,6 +42,11 @@ cassandra_start_on_boot: false
 # It is recommended to leave this as false as brand new clusters of more than 1 node will not start correctly
 cassandra_start_on_install: false
 
+# When false, a configuration change does not restart Cassandra. The change takes effect at the next restart.
+# The role restarts all changed nodes of a play together, so set it to false for clusters that
+# must stay up, and restart them with the playbook axonops.axonops.rolling_restart.
+cassandra_restart_on_change: true
+
 # valid options: tar or pkg
 cassandra_install_format: tar
 cassandra_install_root: /opt
