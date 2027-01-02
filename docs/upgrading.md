@@ -207,6 +207,16 @@ nodetool upgradesstables
 - The tarball is checked against the `.sha512` file next to it. If `cassandra_download_url` points to a mirror without `.sha512` files, set `cassandra_checksum` to the hash of the new version, or the install fails.
 - For the `cassandra_data_directory` default change in 0.6.0, see "Upgrade Notes" in the [cassandra role README](../roles/cassandra/README.md).
 
+### File owners and modes
+
+The `cassandra` role now gives the config files it writes to `root` (`root:cassandra 0640`), sets the commit log
+folder to `0750`, and sets `cassandra_ssl_path` to `0700` and the files of `cassandra_ssl_files` to `0600`. The first
+run after the upgrade reports these changes and does not restart Cassandra.
+
+A tool that reads keys in `cassandra_ssl_path` as a member of the `cassandra` group, for example cqlai, can no longer
+read them. Set `cassandra_ssl_path_mode: "0750"` and `cassandra_ssl_files_mode: "0640"` to keep the old modes. The
+reasons and the full list are in [Cassandra file ownership](roles/cassandra-file-ownership.md).
+
 ## Kafka
 
 ### What the role does
