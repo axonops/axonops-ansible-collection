@@ -5,13 +5,13 @@ cassandra_ssl_client_keystore_pass: "{{ vault_cassandra_ssl_client_keystore_pass
 
 cassandra_ssl_client_encryption_enabled: true
 cassandra_ssl_client_encryption_optional: false
-cassandra_ssl_client_keystore_file: "/opt/ssl/{{ ansible_hostname }}.jks"
+cassandra_ssl_client_keystore_file: "/opt/ssl/{{ inventory_hostname }}.jks"
 cassandra_ssl_client_require_client_auth: false
 cassandra_ssl_client_truststore_file: /opt/ssl/truststore.jks
 cassandra_ssl_client_truststore_pass: "{{ vault_cassandra_ssl_client_truststore_pass }}"
 
 cassandra_ssl_internode_encryption: all
-cassandra_ssl_internode_keystore_file: "/opt/ssl/{{ ansible_hostname }}.jks"
+cassandra_ssl_internode_keystore_file: "/opt/ssl/{{ inventory_hostname }}.jks"
 cassandra_ssl_truststore_file: /opt/ssl/truststore.jks
 cassandra_require_endpoint_verification: false
 

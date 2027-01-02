@@ -364,7 +364,7 @@ make rolling-restart ENVIRONMENT=prd-01
 
 SSL/TLS for both client-to-node and node-to-node encryption is configured via [group_vars/\<env\>/ssl.yml](group_vars/stg-01/ssl.yml).
 
--   **Certificate Files**: Keystores and truststores are placed in `files/<env>/ssl/`. The `cassandra_ssl_files` variable in `ssl.yml` tells Ansible which files to copy to the nodes.
+-   **Certificate Files**: Keystores and truststores are placed in `files/<env>/ssl/`. The `cassandra_ssl_files` variable in `ssl.yml` tells Ansible which files to copy to the nodes. Each node uses the keystore `/opt/ssl/<name>.jks`, where `<name>` is the inventory host name. In the `stg-01` and `prd-01` inventories that is the IP address of the node.
 -   **Automatic Certificate Generation**: For quick setup or development, you can set `cassandra_ssl_create: true` in your `group_vars`. If set, the [_keystore.yml](_keystore.yml) playbook will automatically generate self-signed certificates and keystores for your cluster. **This is not recommended for production.**
 
 ## 🚀 Production Go-Live Checklist
