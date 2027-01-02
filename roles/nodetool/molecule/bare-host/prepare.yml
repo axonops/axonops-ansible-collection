@@ -1,0 +1,18 @@
+---
+# A fresh host: no Cassandra role and, on Debian and Ubuntu, an apt cache
+# that was never updated. A fake nodetool lets the role run.
+- name: Prepare a bare host with a fake Cassandra home
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Create the fake Cassandra home
+      ansible.builtin.file:
+        path: /opt/molecule-fake-cassandra/bin
+        state: directory
+        mode: "0755"
+
+    - name: Create a fake nodetool
+      ansible.builtin.copy:
+        dest: /opt/molecule-fake-cassandra/bin/nodetool
+        content: "#!/bin/sh\nexit 0\n"
+        mode: "0755"

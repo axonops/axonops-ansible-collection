@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+{% if nodetool_tailcass_enabled %}
+alias tailcass='tail -100f {{ nodetool_cassandra_log_dir }}/system.log'
+{% endif %}
+{% if nodetool_completion_keyspaces %}
+# Keyspace and table completion of nodetool, with cqlsh.
+export NODETOOL_COMPLETE_KEYSPACES=1
+{% endif %}

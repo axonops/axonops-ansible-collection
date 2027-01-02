@@ -1,0 +1,24 @@
+---
+# Gives a file or a folder of the front door a mode that lets others change it, runs the role,
+# and checks that it ran the real nodetool. Needs verify_untrusted: {path, mode, user}.
+- name: Keep the mode of {{ verify_untrusted.path }}
+  ansible.builtin.stat:
+    path: "{{ verify_untrusted.path }}"
+  register: verify_untrusted_stat
+
+- name: Run the role when others can change {{ verify_untrusted.path }}
+  block:
+    - name: Give {{ verify_untrusted.path }} the mode {{ verify_untrusted.mode }}
+      ansible.builtin.file:
+        path: "{{ verify_untrusted.path }}"
+        mode: "{{ verify_untrusted.mode }}"
+
+    - name: Run the role with {{ verify_untrusted.path }} that others can change
+      ansible.builtin.include_tasks: run.yml
+      vars:
+        verify_run: {name: "the role runs the real nodetool, {{ verify_untrusted.path }}", user: "{{ verify_untrusted.user }}", frontdoor: false}
+  always:
+    - name: Give {{ verify_untrusted.path }} its mode back
+      ansible.builtin.file:
+        path: "{{ verify_untrusted.path }}"
+        mode: "{{ verify_untrusted_stat.stat.mode }}"

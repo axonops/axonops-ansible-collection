@@ -1,0 +1,144 @@
+---
+name: nodetool Molecule
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'roles/nodetool/**'
+      - 'roles/cassandra/**'
+      - '.github/workflows/nodetool-molecule.yml'
+  pull_request:
+    paths:
+      - 'roles/nodetool/**'
+      - 'roles/cassandra/**'
+      - '.github/workflows/nodetool-molecule.yml'
+
+defaults:
+  run:
+    working-directory: roles/nodetool
+
+jobs:
+  molecule:
+    name: Molecule nodetool (${{ matrix.scenario }} / ${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro:
+          - rockylinux9
+          - rockylinux10
+          - ubuntu2204
+          - ubuntu2404
+          - ubuntu2604
+          - debian12
+          - debian13
+        scenario:
+          - default
+          - alias-refused
+          - rejected
+          - bare-host
+
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install test dependencies.
+        run: pip3 install ansible molecule molecule-plugins[docker] docker
+
+      # Tasks in a file pulled in with include_tasks do not get the tags of the
+      # include, so a run with --tags nodetool_wrapper would skip them.
+      - name: Check that a run limited to nodetool_wrapper still sets up the groups
+        if: matrix.scenario == 'default'
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/coll/ansible_collections/axonops"
+          ln -sfn "$GITHUB_WORKSPACE" "$RUNNER_TEMP/coll/ansible_collections/axonops/axonops"
+          printf -- '- hosts: localhost\n  gather_facts: false\n  roles: [axonops.axonops.nodetool]\n' > "$RUNNER_TEMP/tags.yml"
+          ANSIBLE_COLLECTIONS_PATH="$RUNNER_TEMP/coll" ansible-playbook -i localhost, --tags nodetool_wrapper \
+            --list-tasks "$RUNNER_TEMP/tags.yml" | tee tags.log
+          grep -F 'Create the reader and operator groups' tags.log
+
+      - name: Run Molecule destroy (ignore failures)
+        run: molecule -v destroy -s ${{ matrix.scenario }}
+        continue-on-error: true
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      # create also runs prepare.yml. create.log, check.log and converge.log
+      # are all searched for secrets below.
+      - name: Run Molecule create
+        shell: bash
+        run: molecule -v create -s ${{ matrix.scenario }} 2>&1 | tee create.log
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule converge in check mode on a new host
+        if: matrix.scenario == 'default'
+        shell: bash
+        run: molecule -v converge -s ${{ matrix.scenario }} -- --check 2>&1 | tee check.log
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Run Molecule converge
+        shell: bash
+        run: molecule -v converge -s ${{ matrix.scenario }} 2>&1 | tee converge.log
+        env:
+          PY_COLORS: '1'
+          COLUMNS: '10000'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Check that converge did not print the JMX password
+        run: "test -s converge.log && ! grep -F molecule-jmx-password converge.log create.log $(ls check.log 2>/dev/null)"
+
+      - name: Check that converge did not print a private key
+        run: "test -s converge.log && ! grep -F 'PRIVATE KEY' converge.log create.log $(ls check.log 2>/dev/null)"
+
+      - name: Run Molecule idempotence
+        if: matrix.scenario == 'default' || matrix.scenario == 'bare-host'
+        run: molecule -v idempotence -s ${{ matrix.scenario }}
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      # verify.yml runs the role again and prints the output of many calls,
+      # so its output is checked for the password too.
+      - name: Run Molecule verify
+        if: matrix.scenario != 'rejected'
+        shell: bash
+        run: molecule -v verify -s ${{ matrix.scenario }} 2>&1 | tee verify.log
+        env:
+          PY_COLORS: '1'
+          COLUMNS: '10000'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          ANSIBLE_ROLES_PATH: $GITHUB_WORKSPACE/roles
+          MOLECULE_INSTANCE_NAME: nodetool-${{ matrix.scenario }}-${{ matrix.distro }}
+
+      - name: Check that verify did not print the JMX password
+        if: matrix.scenario != 'rejected'
+        run: "test -s verify.log && ! grep -F molecule-jmx-password verify.log"

@@ -5,6 +5,12 @@
   vars:
     verify_home: "/opt/apache-cassandra-{{ cassandra_version }}"
     verify_password_file: "{{ verify_home }}/conf/jmxremote.password"
+    # The files that the role writes, as in Deploy configuration of tasks/main.yml.
+    verify_conf_files: >-
+      {{ ['cassandra-env.sh', 'cassandra-rackdc.properties', 'cassandra.yaml', 'logback.xml']
+         + (['jvm.options'] if cassandra_version.startswith('3.11')
+            else ['jvm-server.options', 'jvm11-server.options', 'jvm-clients.options', 'jvm11-clients.options']
+                 + (['jvm17-server.options', 'jvm17-clients.options'] if cassandra_version.startswith('5.') else [])) }}
   tasks:
     - name: Check the syntax of cassandra-env.sh
       ansible.builtin.command: "sh -n {{ verify_home }}/conf/cassandra-env.sh"
@@ -90,3 +96,52 @@
             that:
               - verify_without_password.rc != 0
               - "'Credentials required' in verify_without_password.stdout ~ verify_without_password.stderr"
+
+    - name: Read the owners of the config files
+      ansible.builtin.stat:
+        path: "{{ verify_home }}/conf/{{ item }}"
+        get_checksum: false
+      loop: "{{ verify_conf_files }}"
+      register: verify_conf_stat
+
+    - name: Root owns the config files and the cassandra group may only read them
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.pw_name == 'root'
+          - item.stat.gr_name == 'cassandra'
+          - item.stat.mode == '0640'
+        fail_msg: "{{ item.item }}: {{ item.stat.pw_name | default('missing') }}:{{ item.stat.gr_name | default('') }} {{ item.stat.mode | default('') }}"
+      loop: "{{ verify_conf_stat.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Check whether the cassandra user can read and change the config files
+      ansible.builtin.shell: >-
+        set -e; cd {{ (verify_home ~ '/conf') | quote }};
+        for f in {{ verify_conf_files | map('quote') | join(' ') }}; do
+        runuser -u cassandra -- test -r "$f" || echo "cannot read $f";
+        if runuser -u cassandra -- test -w "$f"; then echo "can change $f"; fi;
+        done
+      register: verify_conf_access
+      changed_when: false
+
+    - name: The cassandra user reads the config files and cannot change them
+      ansible.builtin.assert:
+        that: verify_conf_access.stdout_lines == []
+        fail_msg: "{{ verify_conf_access.stdout_lines }}"
+
+    - name: Read the process ID that converge kept before the second run of the role
+      ansible.builtin.slurp:
+        src: /root/molecule-cassandra-pid
+      register: verify_pid_before
+
+    - name: Read the process ID of Cassandra now
+      ansible.builtin.systemd_service:
+        name: cassandra
+      register: verify_pid_now
+
+    - name: Giving the old files to root did not restart Cassandra
+      ansible.builtin.assert:
+        that: (verify_pid_before.content | b64decode | trim) == (verify_pid_now.status.MainPID | string)
+        fail_msg: "Cassandra was {{ verify_pid_before.content | b64decode | trim }}, now {{ verify_pid_now.status.MainPID }}"

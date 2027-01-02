@@ -1,0 +1,167 @@
+---
+- name: Verify how the role runs nodetool with the front door on the host
+  hosts: cassandra
+  gather_facts: true
+  vars:
+    cassandra_access_superuser_name: molecule_admin
+    cassandra_access_superuser_password: molecule-admin-password
+    cassandra_access_nodetool: /opt/cassandra/bin/nodetool
+    cassandra_access_keyspaces: [molecule_app]
+  tasks:
+    - name: Read the records of the front door
+      ansible.builtin.command: journalctl -t nodetool _UID=0 -o cat --no-pager
+      register: verify_converge_journal
+      changed_when: false
+
+    # Converge set the replication of system_auth, repaired it and cleared the caches.
+    - name: Converge ran version, repair and the cache clears through the front door as root
+      ansible.builtin.assert:
+        that:
+          - "'caller=root login=root tier=direct result=allowed reason=version ' in _j"
+          - "'caller=root login=root tier=direct result=allowed reason=repair argc=3 args=\"repair --full system_auth\"' in _j"
+          - "'caller=root login=root tier=direct result=allowed reason=invalidaterolescache ' in _j"
+          - "'reason=own_login' not in _j"
+          - cassandra_jmx_password not in _j
+        fail_msg: "{{ _j }}"
+      vars:
+        _j: "{{ verify_converge_journal.stdout }}"
+
+    - name: Check that no login file is left
+      ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml
+
+    - name: Run the role with the front door on and off for the play
+      ansible.builtin.include_tasks: tasks/run.yml
+      loop:
+        - {name: the front door is used by default, user: molecule_on, frontdoor: true}
+        - {name: cassandra_access_nodetool_wrapper false runs the real nodetool, user: molecule_off_role, frontdoor: false, switch: role}
+        - {name: cassandra_nodetool_wrapper false runs the real nodetool, user: molecule_off_shared, frontdoor: false, switch: shared}
+        - {name: a file without the marker is not the front door, user: molecule_no_marker, frontdoor: false, switch: path}
+      loop_control:
+        loop_var: verify_run
+        label: "{{ verify_run.name }}"
+
+    - name: A direct gatekeeper or a folder that others can change is not used
+      ansible.builtin.include_tasks: tasks/untrusted.yml
+      loop:
+        - {path: /usr/local/libexec/nodetool/direct, mode: "0775", user: molecule_untrusted_file}
+        - {path: /usr/local/libexec, mode: "0777", user: molecule_untrusted_parent}
+      loop_control:
+        loop_var: verify_untrusted
+        label: "{{ verify_untrusted.path }} {{ verify_untrusted.mode }}"
+
+    # With the default cassandra_access_nodetool, nodetool, the PATH leads to the front door. The
+    # role must not run a front door that it does not trust as root.
+    - name: The role stops when the nodetool to run as root is an untrusted front door
+      block:
+        - name: Let the group change the direct gatekeeper
+          ansible.builtin.file:
+            path: /usr/local/libexec/nodetool/direct
+            mode: "0775"
+
+        - name: Run the role with the default nodetool
+          ansible.builtin.include_role:
+            name: cassandra_access
+          vars:
+            cassandra_access_nodetool: nodetool
+            cassandra_access_users:
+              - {name: molecule_pathfd, password: molecule-pathfd-password, roles: [readonly]}
+
+        - name: The role went on
+          ansible.builtin.set_fact:
+            verify_pathfd_error: ""
+      rescue:
+        - name: Keep the error
+          ansible.builtin.set_fact:
+            verify_pathfd_error: "{{ ansible_failed_result.msg | default('') }}"
+      always:
+        - name: Give the gatekeeper its mode back
+          ansible.builtin.file:
+            path: /usr/local/libexec/nodetool/direct
+            mode: "0755"
+
+    - name: The role stopped, and named the front door
+      ansible.builtin.assert:
+        that:
+          - "'the nodetool front door, and the role does not use the front door on this host' in verify_pathfd_error"
+        fail_msg: "The role did not stop as expected: {{ verify_pathfd_error | default('no error', true) }}"
+
+    # With no system log, the front door runs nothing (nodetool_require_log), so nodetool fails
+    # through it. A trusted front door is final: the role stops and does not run nodetool as root.
+    - name: The role stops when nodetool fails through a trusted front door
+      block:
+        - name: Count the calls of root through the front door before the run
+          ansible.builtin.include_tasks: tasks/count.yml
+
+        - name: Keep the count
+          ansible.builtin.set_fact:
+            verify_count_before: "{{ verify_count }}"
+            verify_nolog_error: ""
+
+        - name: Stop the journal
+          ansible.builtin.systemd:
+            name: "{{ item }}"
+            state: stopped
+          loop: &verify_journal_units
+            - systemd-journald-dev-log.socket
+            - systemd-journald.socket
+            - systemd-journald.service
+
+        # Not on every systemd. It can start journald again.
+        - name: Stop the audit socket of the journal
+          ansible.builtin.command: systemctl stop systemd-journald-audit.socket
+          changed_when: false
+          failed_when: false
+
+        - name: The front door fails without a system log
+          ansible.builtin.command: /usr/local/bin/nodetool version
+          register: verify_nolog_probe
+          changed_when: false
+          failed_when: verify_nolog_probe.rc == 0
+
+        - name: Run the role without a system log
+          ansible.builtin.include_role:
+            name: cassandra_access
+          vars:
+            cassandra_access_users:
+              - {name: molecule_nolog, password: molecule-nolog-password, roles: [readonly]}
+      rescue:
+        - name: Keep the error of the role
+          ansible.builtin.set_fact:
+            verify_nolog_error: "{{ ansible_failed_result.msg | default('') }}"
+      always:
+        - name: Start the journal
+          ansible.builtin.systemd:
+            name: "{{ item }}"
+            state: started
+          loop: *verify_journal_units
+
+        - name: Start the audit socket of the journal
+          ansible.builtin.command: systemctl start systemd-journald-audit.socket
+          changed_when: false
+          failed_when: false
+
+    - name: Count the calls of root through the front door after the run
+      ansible.builtin.include_tasks: tasks/count.yml
+
+    - name: The role stopped, kept the front door, and did not run nodetool as root
+      ansible.builtin.assert:
+        that:
+          - "'It ran through the nodetool front door' in verify_nolog_error"
+          - (verify_count | int) == (verify_count_before | int)
+          - _cassandra_access_frontdoor[inventory_hostname]
+        fail_msg: >-
+          error: {{ verify_nolog_error | default('none', true) }}, calls before {{ verify_count_before }},
+          after {{ verify_count }}, decision {{ _cassandra_access_frontdoor | default('none') }}.
+
+    - name: The user of the run without a system log was not created
+      ansible.builtin.include_tasks: ../resources/tasks/cql_case.yml
+      vars:
+        verify_case: {user: molecule_nolog, password: molecule-nolog-password, cql: "SELECT release_version FROM system.local;", allowed: false, error: AuthenticationFailed}
+
+    - name: Check that no login file is left after the runs that stopped
+      ansible.builtin.include_tasks: ../resources/tasks/leftovers.yml
+
+    - name: The front door is used again once it works
+      ansible.builtin.include_tasks: tasks/run.yml
+      vars:
+        verify_run: {name: the front door is used again, user: molecule_again, frontdoor: true}

@@ -7,10 +7,14 @@ on:
       - main
     paths:
       - 'roles/cassandra_access/**'
+      # The frontdoor scenario installs the front door with the nodetool role.
+      - 'roles/nodetool/**'
       - '.github/workflows/cassandra-access-molecule.yml'
   pull_request:
     paths:
       - 'roles/cassandra_access/**'
+      # The frontdoor scenario installs the front door with the nodetool role.
+      - 'roles/nodetool/**'
       - '.github/workflows/cassandra-access-molecule.yml'
 
 defaults:
@@ -38,6 +42,7 @@ jobs:
           - tls
           - keep-default
           - rejected
+          - frontdoor
         # Two Cassandra nodes per job, so on two distributions only: one of each family.
         include:
           - distro: rockylinux9

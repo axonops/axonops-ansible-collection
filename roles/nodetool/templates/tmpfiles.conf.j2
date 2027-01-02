@@ -1,0 +1,4 @@
+# {{ ansible_managed }}
+# {{ _nodetool_marker }}.
+# Slot folder of the nodetool gatekeepers. /run is empty after each boot.
+d {{ nodetool_slots_dir }} 0700 {{ nodetool_cassandra_user }} {{ _nodetool_cassandra_user_group }} -

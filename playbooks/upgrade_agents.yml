@@ -146,7 +146,7 @@
         - name: Read the running Cassandra process
           ansible.builtin.include_tasks: tasks/read_cassandra.yml
 
-        - name: Write the JMX login to a file that only root can read
+        - name: Decide how to run nodetool, and write the JMX login if it needs one
           ansible.builtin.include_tasks: tasks/jmx_login.yml
 
         # Also on nodes where nothing changes, so that the run stops at the first node down.

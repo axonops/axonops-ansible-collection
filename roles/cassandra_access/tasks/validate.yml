@@ -196,6 +196,15 @@
              + ((_markers.cassandra_access_repair_marker == _markers.cassandra_access_caches_marker)
                 | ternary(['the same file for both'], [])) }}
 
+    - name: The nodetool front door has a full path
+      ansible.builtin.assert:
+        that:
+          - (cassandra_access_nodetool_wrapper_path | string) is match('^/[^\s]*[^/\s]\Z')
+        fail_msg: >-
+          cassandra_access_nodetool_wrapper_path must be a full path to a file, without spaces.
+          Wrong: {{ cassandra_access_nodetool_wrapper_path }}
+        quiet: true
+
     # A role that is absent is dropped. Granting it as well would fail after the cluster changed.
     - name: Granted roles are not marked absent
       ansible.builtin.assert:

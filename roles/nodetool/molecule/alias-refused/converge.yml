@@ -1,0 +1,19 @@
+---
+# The cassandra role ran with cassandra_bash_profile: true, so
+# /etc/profile.d/cassandra.sh holds alias nodetool=... The wrapper must stop
+# before it changes anything, in both cases below.
+- name: Converge with the nodetool alias of the cassandra role
+  hosts: all
+  tasks:
+    - name: Run the role with each case
+      ansible.builtin.include_tasks: tasks/refuse.yml
+      loop:
+        - name: cassandra_bash_profile is true
+          bash_profile: true
+          words: [needs cassandra_bash_profile, "false"]
+        - name: cassandra_bash_profile is false but the alias is still in the file
+          bash_profile: false
+          words: [still has the nodetool alias, /etc/profile.d/cassandra.sh, "Remove only the alias nodetool= line", keep the file]
+      loop_control:
+        loop_var: nodetool_alias_case
+        label: "{{ nodetool_alias_case.name }}"

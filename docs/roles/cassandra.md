@@ -134,7 +134,7 @@ complete playbook including AxonOps agent.
 |----------|---------|-------------|
 | `cassandra_data_directory` | `/var/lib/cassandra/data` | Data (SSTable) directory |
 | `cassandra_data_directory_check` | `true` | Fail the play if `cassandra_data_directory` has no `system` keyspace but its parent does (unmigrated pre-0.6.0 layout) |
-| `cassandra_commitlog_directory` | `/var/lib/cassandra/commitlog` | Commit log directory |
+| `cassandra_commitlog_directory` | `/var/lib/cassandra/commitlog` | Commit log directory. The role creates it as `cassandra:cassandra` with mode `0750`, so that Cassandra does not create it with its own umask |
 | `cassandra_saved_caches_directory` | `/var/lib/cassandra/saved_caches` | Saved caches directory |
 | `cassandra_hints_directory` | `/var/lib/cassandra/hints` | Hints directory |
 | `cassandra_log_dir` | `/var/log/cassandra` | Log directory |
@@ -145,6 +145,12 @@ Point both at a directory on an `exec`-capable filesystem when `/tmp` is
 mounted `noexec` — Cassandra cannot unpack its native libraries otherwise.
 The role never touches `/tmp` itself: leave either variable at its default and
 no directory task runs for it.
+
+The role creates the data, commit log, saved caches, hints, log and GC log folders as `cassandra:cassandra` with mode
+`0750`, and sets that owner and mode at each run. When `cassandra_cdc_enabled` is true, it also creates
+`cassandra_cdc_raw_directory` as `cassandra:cassandra` `0750`, but only when the folder does not exist. An existing
+`cdc_raw` folder keeps its owner and mode, because a CDC consumer that runs as another user may need group write to
+delete the files it has read.
 
 > **Behaviour change:** `cassandra_java_tmp_dir` was previously created with
 > mode `1777` (world-writable, sticky). It is now created with mode `0750`.
@@ -288,7 +294,7 @@ Cassandra 4.1 introduced `PEMBasedSslContextFactory`, which accepts PEM-encoded 
 | `cassandra_ssl_client_keystore_file` | Key and certificates for client connections |
 | `cassandra_ssl_client_truststore_file` | Trusted client certificates, needed only with `cassandra_ssl_client_require_client_auth: true` |
 
-`cassandra_ssl_files` can copy these files from the control node with mode `0640` and the group `cassandra`. The `axonops` user is in that group when the agent is installed, so it can read them too. A play run with `--diff` does not show the content of these files.
+`cassandra_ssl_files` can copy these files from the control node into `cassandra_ssl_path`. The folder and the files belong to `cassandra:cassandra`, with no access for the group (`0700` and `0600`), so only the `cassandra` user and `root` can read the keys. The AxonOps agent is in the `cassandra` group and does not need them. To let members of the group read them, for example for `cqlai` or a `cqlshrc` that points at these files, set `cassandra_ssl_path_mode: "0750"` and `cassandra_ssl_files_mode: "0640"`, the modes that older versions of the role used. A play run with `--diff` does not show the content of these files.
 
 Cassandra also reads the files when TLS is off: if the key file exists, it accepts both encrypted and unencrypted connections.
 
@@ -361,6 +367,8 @@ The settings between nodes and for clients are separate. The last column shows t
 | `cassandra_ssl_internode_store_type` | not set | Type of the keystore and truststore between nodes: `JKS` or `PKCS12` | 5.0 |
 | `cassandra_ssl_client_store_type` | `JKS` | Type of the keystore and truststore for clients: `JKS` or `PKCS12` | 5.0 |
 | `cassandra_ssl_files` | not set | Files on the control node that the role copies to `cassandra_ssl_path` (`/opt/ssl`) when TLS is on between nodes or for clients | all |
+| `cassandra_ssl_path_mode` | `0700` | Mode of `cassandra_ssl_path`. Older versions of the role used `0750` | all |
+| `cassandra_ssl_files_mode` | `0600` | Mode of the files copied from `cassandra_ssl_files`. Older versions of the role used `0640` | all |
 
 On 3.11 the role uses its own fixed list of cipher suites and ignores both cipher suite variables when they are set in an inventory or playbook.
 
@@ -743,6 +751,7 @@ cassandra_jmx_password: "{{ vault_jmx_password }}"
 | `cassandra_jmx_password` | - | JMX password. Turns on JMX authentication |
 | `cassandra_jmx_user` | `cassandra` | JMX user |
 | `cassandra_jmx_password_file` | `jmxremote.password` in the Cassandra `conf` directory | File that holds the user and password |
+| `cassandra_jmx_password_file_mode` | `0640` | Mode of the password file. `0600` keeps the password from the `cassandra` group |
 | `cassandra_jmx_access_file` | - | File that limits what each user can do. On 4.1 and 5.0, used only together with `cassandra_jmx_access` |
 | `cassandra_jmx_access` | - | Content of the access file. If not set on 3.11, the file must already exist |
 
@@ -753,7 +762,10 @@ the user and password:
 nodetool -u cassandra -pwf /opt/cassandra/conf/jmxremote.password status
 ```
 
-Only `root` and the `cassandra` user and group can read the password file.
+With the default mode `0640`, `root`, the `cassandra` user and every member of the `cassandra` group can read the
+password file. The AxonOps agent is a member of that group. Set `cassandra_jmx_password_file_mode: "0600"` so that only
+`root` and `cassandra` can read it. The alias that `cassandra_bash_profile` writes then works only for them. The
+[nodetool role](nodetool.md) gives other people and the agent nodetool through `sudo`, without the password.
 
 Keep `cassandra_jmx_password` in Ansible Vault. The role does not show the password in `--diff` or verbose output.
 
@@ -764,6 +776,20 @@ cassandra_jmx_access_file: "/opt/cassandra/conf/jmxremote.access"
 cassandra_jmx_access: |
   cassandra readwrite
 ```
+
+### File ownership
+
+| What | Owner and group | Mode |
+|---|---|---|
+| Program files of a tar install | `root:root` (`cassandra_binary_owner`, `cassandra_binary_group`) | as in the tar file |
+| Config files the role writes (`cassandra.yaml`, `cassandra-env.sh`, `cassandra-rackdc.properties`, `logback.xml`, the `jvm*.options` files) | `root:cassandra` | `0640` |
+| JMX password file and access file | `cassandra:cassandra` | `cassandra_jmx_password_file_mode` (`0640`) for the password file, `0640` for the access file |
+| SSL folder and the files copied from `cassandra_ssl_files` | `cassandra:cassandra` | `cassandra_ssl_path_mode` (`0700`), `cassandra_ssl_files_mode` (`0600`) |
+| Data, commit log, hints, saved caches, logs | `cassandra:cassandra` | `0750` |
+
+Cassandra only reads its config, and other users run the Cassandra tools that load it, so `root` owns it. A run over
+an install from an older version of the role changes the owner without a restart. See
+[Cassandra file ownership](cassandra-file-ownership.md) for the reasons, the attack paths and the common errors.
 
 ## Tags
 
