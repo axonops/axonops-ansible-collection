@@ -101,10 +101,21 @@ record() {
       _next=
     else
       case $_a in
-        -pw | --password) _next=yes ;;
-        --password=*) _a='--password=****' ;;
+        -pw) _next=yes ;;
         -pwf | -pwf=*) ;;
         -pw?*) _a='-pw****' ;;
+        --?*)
+          # Any start of --password, also one that nodetool does not know.
+          _name=${_a%%=*}
+          case --password in
+            "$_name"*)
+              case $_a in
+                *=*) _a="$_name=****" ;;
+                *) _next=yes ;;
+              esac
+              ;;
+          esac
+          ;;
       esac
     fi
     _masked="$_masked $_a"
@@ -142,13 +153,15 @@ fi
 # Runs the real nodetool as the Cassandra user with a clean environment.
 # Root first becomes the Cassandra user in a session of its own, so the files
 # of the install, which that user owns, cannot type into the terminal of
-# root. Ctrl-C ends setsid, and the parent-death signal then ends nodetool.
+# root. setsid -f always forks and waits, so setsid is the parent of nodetool:
+# a script that starts nodetool in the background can end first. Ctrl-C ends
+# setsid, and the parent-death signal then ends nodetool.
 run_real() {
   set -- PATH=/usr/bin:/bin HOME="$CHOMEDIR" LANG=C.UTF-8 CASSANDRA_HOME="$CHOME" \
     CASSANDRA_INCLUDE="$CHOME/bin/cassandra.in.sh" "$REAL" "$@"
   [ -n "$JAVA_HOME_VALUE" ] && set -- JAVA_HOME="$JAVA_HOME_VALUE" "$@"
   if [ "$(id -u)" = 0 ]; then
-    exec setsid -w setpriv --reuid="$cuid" --regid="$(id -g "$CUSER")" --init-groups \
+    exec setsid -f -w setpriv --reuid="$cuid" --regid="$(id -g "$CUSER")" --init-groups \
       --pdeathsig=TERM env -i "$@"
   fi
   exec env -i "$@"
@@ -288,8 +301,12 @@ if [ "$MAX" -gt 0 ]; then
   while :; do
     i=1
     while [ "$i" -le "$MAX" ]; do
-      # command exec: a file that cannot be opened must not end the script.
-      if { command exec 9>"$SLOTS/slot.$i"; } 2>/dev/null && flock -n 9; then
+      # command exec: a file that cannot be opened must not end the script. It
+      # is not a busy slot: say so, with the path (#351).
+      if ! { command exec 9>"$SLOTS/slot.$i"; } 2>/dev/null; then
+        refuse "$CUSER cannot open the slot file $SLOTS/slot.$i, so the command was not run. Check the owner and mode of the file and its folder. On a host with SELinux, a confined user such as staff_u gets this error" "$@"
+      fi
+      if flock -n 9; then
         got=yes
         break
       fi

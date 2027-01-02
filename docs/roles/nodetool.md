@@ -177,7 +177,9 @@ gatekeeper cannot read the password file, or when it cannot write its record and
 ### What each call does
 
 The front door runs as the caller and holds no secrets. `root` and `cassandra` go to the direct tier. Everyone else
-goes through `sudo -n -u cassandra` to the gatekeeper of their tier. The gatekeeper:
+goes through `sudo -n -u cassandra` to the gatekeeper of their tier. Before it calls `sudo`, the front door refuses
+the login options `-u`, `-pw`, `-pwf`, `--username`, `--password` and `--password-file`, also with the value attached:
+`sudo` writes the whole command line to the system log, so a typed password would end up there. The gatekeeper:
 
 1. refuses arguments with characters other than letters, digits and `. _ , : = / + -`, arguments that start with `@`,
    `-D` options, and arguments longer than 2000 characters in total;
@@ -192,14 +194,16 @@ goes through `sudo -n -u cassandra` to the gatekeeper of their tier. The gatekee
 4. checks with `ss` that the program on the JMX port belongs to `cassandra`;
 5. takes a slot. Readers, operators and the agent each have their own slots: `nodetool_max_concurrent` for readers,
    the same number for operators, and `nodetool_agent_max_concurrent` for the agent. A call waits up to
-   `nodetool_max_concurrent_wait` seconds;
+   `nodetool_max_concurrent_wait` seconds. A slot file that the gatekeeper cannot open stops the call at once, with an
+   error that names the file;
 6. writes the record;
 7. runs the real `nodetool` with a clean environment, `-h <nodetool_jmx_host> -p <nodetool_jmx_port>`, and
    `-u <nodetool_jmx_user> -pwf <nodetool_jmx_password_file>` when the password file is readable.
 
 For `root`, the direct tier first becomes `cassandra` in a session of its own, so nothing that `nodetool` loads runs
 as `root`. In the direct tier, `root` and `cassandra` may give their own login with `-u`, `-pw` or `-pwf`. The
-gatekeeper then adds nothing and checks nothing else. The `sudo` tiers refuse any login.
+gatekeeper then adds nothing and checks nothing else. For the other tiers, the front door refuses any login before
+`sudo`.
 
 ### PATH and sudo
 
@@ -281,8 +285,9 @@ caller=support1 login=support1 tier=reader result=refused reason=support1_may_no
 
 - `result` is `allowed`, `refused` or `selftest`. For an allowed call, `reason` is the command, or `own_login` when
   `root` or `cassandra` gave their own login.
-- A password after `-pw` or `--password` shows as `****`. Characters that are not printable, and `"`, show as `?`, so
-  an argument cannot start a second record.
+- In the direct tier, a password after `-pw`, `--password` or a shortened `--password`, such as `--pass`, shows as
+  `****`. In the other tiers, the front door refuses these options before `sudo`, so the call writes no record.
+  Characters that are not printable, and `"`, show as `?`, so an argument cannot start a second record.
 - With `nodetool_require_log: true` (default), a call whose record cannot be written does not run. With `false`, the
   gatekeeper prints a warning and runs the call.
 
@@ -343,6 +348,10 @@ JMX restart race (#338) and operators who may run every command.
 
   The real `nodetool` stays at `$CASSANDRA_HOME/bin/nodetool` for these cases.
 - Completion of `removenode` runs `nodetool status`, so it writes a record for each completion.
+- SELinux: a user confined as `user_u` cannot run `sudo`, so the front door refuses them in every tier but the
+  direct one. A user confined as `staff_u` can run `sudo`, but the gatekeeper stays in the `staff_t` domain and cannot
+  open its slot files, so the call stops with `cassandra cannot open the slot file ...`. Unconfined users and the agent
+  are not affected. A policy for the role is tracked in #337.
 
 ## Compatibility
 

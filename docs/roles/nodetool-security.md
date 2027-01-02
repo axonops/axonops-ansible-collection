@@ -12,8 +12,9 @@ wrapper allows. So the password must stay with the `cassandra` user, and the peo
 
 ## How the front door works
 
-1. `/usr/local/bin/nodetool` (`nodetool_wrapper_path`) is the front door. It runs as the caller, holds no rules and no
-   secrets, and only picks a tier:
+1. `/usr/local/bin/nodetool` (`nodetool_wrapper_path`) is the front door. It runs as the caller, holds no secrets,
+   and picks a tier. For every tier but the direct one, it first refuses the JMX login options (`-u`, `-pw`, `-pwf`
+   and their long forms), because `sudo` logs the whole command line:
    - `root` and the `cassandra` user go to the direct tier.
    - Members of `nodetool_operator_group` go to the operator tier.
    - Members of `nodetool_reader_group` go to the reader tier.
@@ -106,9 +107,19 @@ With `nodetool_operator_allow_all: true` (the default), operators may run every 
   is `root` or `cassandra`, and `login=` is `SUDO_USER` when `root` came through `sudo`. `root` can set that value to
   anything, so for `root` the reliable records are those of `sudo` and auditd.
 
+### Passwords typed on the command line
+
+The front door refuses `-pw` and the other login options before `sudo`, so a typed password does not reach the log
+of `sudo` or a record of a gatekeeper. It is still on the command line of the front door for a moment:
+
+- with `nodetool_auditd_enabled: true`, auditd records that run of the front door with its arguments;
+- the shell history of the caller keeps what they typed.
+
+Nobody needs to type the JMX password: the gatekeeper adds the login. A password that was typed should be changed.
+
 ### Callers with their own login
 
 In the direct tier, `root` or `cassandra` can give their own JMX login (`-u`, `-pw`, `-pwf`). The gatekeeper then
 adds nothing and checks nothing: not the arguments and not the owner of the JMX listener. The login is the caller's
-own, and both users can read the JMX password file anyway. The run still drops from `root` to `cassandra`. The sudo
-tiers refuse a login.
+own, and both users can read the JMX password file anyway. The run still drops from `root` to `cassandra`. For the
+other tiers, the front door refuses a login before `sudo`.

@@ -18,11 +18,17 @@
 # cassandra-5.0.9. Changes: the script loads when nodetool is found, without
 # _have and without cqlsh; cur and prev come from COMP_WORDS instead of
 # _get_comp_words_by_ref; egrep is grep -E; keyspace, table and datacenter
-# names are completed with cqlsh only when NODETOOL_COMPLETE_KEYSPACES=1.
+# names are completed with cqlsh only when NODETOOL_COMPLETE_KEYSPACES=1;
+# cf is declared as a global associative array, so each keyspace keeps its
+# own tables.
 #
 #
 command -v nodetool > /dev/null 2>&1 &&
 {
+    # The tables of each keyspace. Global, because bash-completion loads this
+    # file inside a function.
+    declare -gA cf
+
 
     show_keyspaces()
     {

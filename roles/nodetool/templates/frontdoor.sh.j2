@@ -3,12 +3,14 @@
 #
 # {{ _nodetool_marker }}.
 #
-# Runs as the caller and holds no rules or secrets. root and
+# Runs as the caller and holds no secrets. root and
 # {{ nodetool_cassandra_user }} go to the direct gatekeeper, which runs nodetool as
 # {{ nodetool_cassandra_user }}. Everyone else goes through sudo to the gatekeeper of
 # their tier: operator ({{ nodetool_operator_group }}), reader
 # ({{ nodetool_reader_group }}) or agent (the users in nodetool_agent_users).
-# See docs/roles/nodetool-security.md.
+# Before sudo, which logs the whole command line, it refuses the JMX login
+# options, so a typed password never reaches a log. The gatekeeper does all
+# other checks. See docs/roles/nodetool-security.md.
 
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
@@ -24,6 +26,29 @@ cuid=$(id -u "$CUSER" 2>/dev/null) || { echo "nodetool: user $CUSER does not exi
 if [ "$uid" = 0 ] || [ "$uid" = "$cuid" ]; then
   exec "$LIBEXEC/direct" "$@"
 fi
+
+# The same login options that the gatekeeper refuses, in every form: a short
+# option with pw in it, -u, and any start of the long names. The message names
+# the option, never its value.
+for a in "$@"; do
+  opt=
+  case $a in
+    --) ;;
+    --?*)
+      name=${a%%=*}
+      for r in --username --password --password-file; do
+        case $r in "$name"*) opt=$name ;; esac
+      done
+      ;;
+    -pwf*) opt=-pwf ;;
+    -*pw*) opt=-pw ;;
+    -u*) opt=-u ;;
+  esac
+  if [ -n "$opt" ]; then
+    echo "nodetool: the option $opt is not allowed: the scripts set the JMX host, port and login" >&2
+    exit 1
+  fi
+done
 
 user=$(id -un)
 groups=" $(id -Gn) "
